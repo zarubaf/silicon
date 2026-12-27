@@ -3555,7 +3555,7 @@ def partArms (a b : Value) : String :=
 #guard partArms (.int 1) (.int 1) == s!"hardware (Int, UInt[8]) {1 + 1 + 3 + 2 + 1 + 1 + 2 + 1 + 5}"
 #guard partArms (.int 1) (.int 2) ==
   "S011 1:1 the arms of a hardware `match` differ in a static part: 1 and 2; give each number " ++
-  "a hardware type, for example `UInt[8](1)`, or move the part out of the `match`"
+  "a width, for example `1.u(8)`, or move the part out of the `match`"
 
 #guard
   let p : Pos := Pos.root 1 1
@@ -3576,11 +3576,10 @@ def sides (kw : String) (x y : Value) : String :=
   | .ok (v, _) => v.text
   | .error e => e.msg
 #guard sides "if" (.int 3) (.int 4) == "the arms of a hardware `if` differ in a static part: " ++
-  "3 and 4; give each number a hardware type, for example `UInt[8](1)`, or move the part out " ++
-  "of the `if`"
+  "3 and 4; give each number a width, for example `1.u(8)`, or move the part out of the `if`"
 #guard sides "match" (.int (-(2 ^ 300))) (.int 2) == "the arms of a hardware `match` " ++
-  "differ in a static part: a negative integer of 301 bits and 2; give each number a hardware " ++
-  "type, for example `UInt[8](1)`, or move the part out of the `match`"
+  "differ in a static part: a negative integer of 301 bits and 2; give each number a width, " ++
+  "for example `1.u(8)`, or move the part out of the `match`"
 #guard sides "match" (.bool true) (.bool false) == "the arms of a hardware `match` differ in " ++
   "a static part: true and false; give the part one value and type in each arm, or move it " ++
   "out of the `match`"
@@ -4522,5 +4521,137 @@ width above 65536 is `S012` at the node.
 #guard bits "() ## true" == "S010 1:1 an operand of `##` needs a UInt or a Bool, not Unit; " ++
   "give the value a width first, for example `n.u(8)`"
 #guard exact "" "UInt[4](10) ## UInt[4](5)" 26
+
+/-!
+A select of integers (section 5.1, F84): a hardware `if` or `match` whose arms are static integers
+that differ waits for its type. A typed use at `UInt[W]` or `SInt[W]` builds it, and its core
+equals the core of the same `if` or `match` with typed arms. `selMod` is a module with the
+hardware inputs `c`, `d`, `k`, and `x`, and the output `y: UInt[4]`.
+-/
+def selMod (body : String) (decls : String := "") : String :=
+  "module M() {\n  input c: Bool;\n  input d: Bool;\n  input k: UInt[2];\n  input x: UInt[4];\n" ++
+  "  output y: UInt[4];\n" ++ decls ++ body ++ "\n}\n"
+
+/-! The core text of the top `M`, or the code, the position, and the text of the error. -/
+def coreOf (src : String) (t : String := "M") : String :=
+  match Cli.elabText {} src t with
+  | .ok text => text
+  | .error e => s!"{e.code} {e.pos.line}:{e.pos.col} {e.msg}"
+  | _ => "other"
+
+/-! The last core line of the top `M`, without its indent and its closing parentheses. -/
+def lastCore (src : String) (t : String := "M") : String :=
+  let l := (((coreOf src t).splitOn "\n").filter (· != "")).getLastD ""
+  String.ofList ((l.toList.dropWhile (· == ' ')).reverse.dropWhile (· == ')')).reverse
+
+/-! The core text of the top `M` holds the line `line`. -/
+def coreHas (src line : String) (t : String := "M") : Bool :=
+  ((coreOf src t).splitOn line).length > 1
+
+/-! The text of the `S011` "Select of integers without a type" (section 6.2). -/
+def noTypeText (kw : String) (x y : Nat) : String :=
+  s!"the arms of a hardware `{kw}` are the integers {x} and {y}, and no use gives them a type; " ++
+    "give the `let` a type, or give one arm a width, for example `1.u(8)`"
+
+-- A `:=`, a typed `let`, a register, a `match`, and a nested select build at the typed use.
+#guard lastCore (selMod "  y := if (c) { 3 } else { 5 };") ==
+  "(assign y (mux c (const 4 3) (const 4 5"
+#guard coreOf (selMod "  y := if (c) { 3 } else { 5 };") ==
+  coreOf (selMod "  y := if (c) { UInt[4](3) } else { UInt[4](5) };")
+#guard top (selMod "  y := if (c) { 3 } else { 5 };") "M" == "total 110\nM 82\n"
+#guard top (selMod "  let v: UInt[4] = if (c) { 3 } else { 5 };\n  y := v;") "M" ==
+  "total 123\nM 95\n"
+#guard coreOf (selMod "  y := match (k) { 1 => 4, 2 => 6, _ => 0 };") ==
+  coreOf (selMod "  y := match (k) { 1 => UInt[4](4), 2 => UInt[4](6), _ => UInt[4](0) };")
+#guard top (selMod "  y := match (k) { 1 => 4, 2 => 6, _ => 0 };") "M" == "total 174\nM 146\n"
+#guard coreOf (selMod "  y := if (c) { if (d) { 1 } else { 2 } } else { x };") ==
+  coreOf (selMod "  y := if (c) { if (d) { UInt[4](1) } else { UInt[4](2) } } else { x };")
+#guard lastCore (selMod "  y := if (c) { if (d) { 1 } else { 2 } } else { 0 };") ==
+  "(assign y (mux c (mux d (const 4 1) (const 4 2)) (const 4 0"
+def regSel : String :=
+  "module R() {\n  input c: Bool;\n  output y: UInt[4];\n  reg r: UInt[4] = 0;\n" ++
+  "  r := if (c) { 1 } else { 2 };\n  y := r;\n}\n"
+#guard coreHas regSel "(next r (mux c (const 4 1) (const 4 2)))" "R"
+
+-- An argument, a return, a field of a constructor, an element, and a tuple at a typed use.
+#guard coreHas ("fn f(a: UInt[4]) -> UInt[4] { return a; }\n" ++
+  selMod "  y := f(if (c) { 1 } else { 2 });")
+  "(let f$0c$a (bits 4) (mux c (const 4 1) (const 4 2)))"
+#guard coreHas ("fn g(c: Bool) -> UInt[4] { return if (c) { 1 } else { 2 }; }\n" ++
+  selMod "  y := g(c);") "(let g$0c$0ret (bits 4) (mux g$0c$c (const 4 1) (const 4 2)))"
+#guard coreHas ("struct P { a: UInt[4], b: UInt[4] }\n" ++
+  selMod "  let p = P(1, if (c) { 1 } else { 2 });\n  y := p.b;")
+  "(let p$b (bits 4) (mux c (const 4 1) (const 4 2)))"
+#guard coreHas (selMod "  let b: [UInt[4]; 2] = [if (c) { 1 } else { 2 }, 3];\n  y := b[1];")
+  "(let b$0e (bits 4) (mux c (const 4 1) (const 4 2)))"
+#guard coreHas (selMod "  let t: (UInt[4], Bool) = (if (c) { 1 } else { 2 }, d);\n  y := t.0;")
+  "(let t$0e (bits 4) (mux c (const 4 1) (const 4 2)))"
+
+-- The operand rule: an element, an operand, and an arm next to a value of a finite type.
+#guard coreHas (selMod "  let b = [x, if (c) { 1 } else { 2 }];\n  y := b[1];")
+  "(let b$1e (bits 4) (mux c (const 4 1) (const 4 2)))"
+#guard lastCore (selMod "  y := x +% (if (c) { 1 } else { 2 });") ==
+  "(assign y (add x (mux c (const 4 1) (const 4 2"
+#guard lastCore (selMod "  z := x == (if (c) { 1 } else { 2 });\n  y := x;" "  output z: Bool;\n")
+  == "(assign z (icmp eq x (mux c (const 4 1) (const 4 2"
+#guard coreHas (selMod "  y := match (k) { 0 => if (c) { 1 } else { 2 }, 1 => 3, _ => x };")
+  "(and (replicate y$0t 4) (mux c (const 4 1) (const 4 2)))"
+
+-- A short call: the other argument fixes `W`, in each order of the arguments.
+def hSel : String :=
+  "fn h(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] { return a +% b; }\n"
+#guard coreHas (hSel ++ selMod "  y := h(x, if (c) { 1 } else { 2 });")
+  "(let h$0c$b (bits 4) (mux c (const 4 1) (const 4 2)))"
+#guard coreHas (hSel ++ selMod "  y := h(if (c) { 1 } else { 2 }, x);")
+  "(let h$0c$a (bits 4) (mux c (const 4 1) (const 4 2)))"
+
+-- Equal integer arms keep the static value. A part of a container keeps `S011` with the width fix.
+#guard top (selMod "  let v = if (c) { 1 } else { 1 };\n  y := x;") "M" == "total 102\nM 74\n"
+#guard coreOf (selMod "  let p = if (c) { (d, 1) } else { (d, 2) };\n  y := x;") ==
+  "S011 7:11 the arms of a hardware `if` differ in a static part: 1 and 2; give each number a " ++
+  "width, for example `1.u(8)`, or move the part out of the `if`"
+
+-- Positions without a type: `S011` at the `if` or `match` keyword of the outermost select.
+#guard coreOf (selMod "  let v = if (c) { 3 } else { 5 };\n  y := x;") ==
+  s!"S011 7:11 {noTypeText "if" 3 5}"
+#guard coreOf (selMod "  let v = match (k) { 1 => 4, 2 => 6, _ => 0 };\n  y := x;") ==
+  s!"S011 7:11 {noTypeText "match" 4 6}"
+#guard coreOf (selMod "  let v: Int = if (c) { 1 } else { 4 };\n  y := x;") ==
+  s!"S011 7:16 {noTypeText "if" 1 4}"
+#guard coreOf (selMod "  let b = [if (c) { 1 } else { 2 }, 3];\n  y := x;") ==
+  s!"S011 7:12 {noTypeText "if" 1 2}"
+#guard coreOf (selMod "  y := (if (c) { 1 } else { 2 }) +% 3;") ==
+  s!"S011 7:9 {noTypeText "if" 1 2}"
+#guard coreOf (selMod "  y := ~(if (c) { 1 } else { 2 });") == s!"S011 7:10 {noTypeText "if" 1 2}"
+#guard coreOf (selMod "  y := x << (if (c) { 1 } else { 2 });") ==
+  s!"S011 7:14 {noTypeText "if" 1 2}"
+-- The concatenation `##` of ADR 0049 gives its operands no type.
+#guard coreOf (selMod "  y := x ## (if (c) { 1 } else { 2 });") ==
+  s!"S011 7:14 {noTypeText "if" 1 2}"
+#guard coreOf (selMod "  y := if (if (c) { 0 } else { 1 }) { x } else { x };") ==
+  s!"S011 7:12 {noTypeText "if" 0 1}"
+#guard coreOf (selMod "  if (c) { 1 } else { 2 };\n  y := x;") == s!"S011 7:3 {noTypeText "if" 1 2}"
+#guard coreOf (selMod "  let t = (if (c) { 1 } else { 2 }, []);\n  y := x;") ==
+  s!"S011 7:12 {noTypeText "if" 1 2}"
+#guard coreOf (selMod "  let t = ([], if (c) { 1 } else { 2 });\n  y := x;") ==
+  "S010 7:12 `[]` needs the type [T; 0] from its context"
+
+-- An arm that does not fit is `S012` at the arm. Another type is `S010` as for a static integer.
+#guard coreOf (selMod "  let v: UInt[2] = if (c) { 1 } else { 4 };\n  y := x;") ==
+  "S012 7:40 4 does not fit UInt[2]; use a value in the range of UInt[2]"
+#guard coreOf (selMod "  y := match (k) { 0 => 1, 1 => 16, _ => 2 };") ==
+  "S012 7:33 16 does not fit UInt[4]; use a value in the range of UInt[4]"
+#guard coreOf (selMod "  let v: Bool = if (c) { 1 } else { 4 };\n  y := x;") ==
+  "S010 7:3 expected Bool, but the value is Int"
+#guard coreOf (selMod "  let v = if (c) { if (d) { 1 } else { 2 } } else { true };\n  y := x;") ==
+  "S010 7:11 the arms of an `if` have one type, not Int and Bool"
+#guard coreOf (selMod "  let b = [true, if (c) { 1 } else { 2 }];\n  y := x;") ==
+  "S010 7:11 the elements of an array have no common type"
+
+-- A select in a literal that waits builds in source order, before the type checks of the later
+-- elements: the arm `4` is `S012`, not the `S010` of `true`.
+def fitFirst : String := "  let t: (UInt[2], UInt[2]) = (if (c) { 1 } else { 4 }, true);"
+#guard coreOf (selMod (fitFirst ++ "\n  y := x;")) ==
+  "S012 7:52 4 does not fit UInt[2]; use a value in the range of UInt[2]"
 
 end Silicon.Source.Test.Eval
