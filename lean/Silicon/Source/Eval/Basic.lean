@@ -1187,20 +1187,21 @@ inductive Public where
   | family (input : Bool)
 
 /-!
-A binding of a part of a resource. `keys` holds the numbers of the path of the part from the
-resource, and a whole binding has the empty path. `site` holds the position of the `:=` and the
-number of its call frame (`Ctx.call`).
+A binding of a part of a resource (ADR 0052). `keys` holds the numbers of the path of the part,
+first step first, and a whole binding has the empty path. `site` holds the position of the `:=` and
+the number of its call frame (`Ctx.call`). `leaves` is the leaf count of the part.
 -/
 structure Bound where
   keys : List Nat
   site : Pos × Nat
+  leaves : Nat
 
 /-!
-A resource that needs one binding, by its number: its kind, its declaration, and its bindings in
-evaluation order. `clash` is true after the first binding that overlaps an earlier one, which
-records the only `S018` of an overlap of the resource. An output entry of a family has its key.
-An own output has its public name, and an output with an `as` key has its `binder` for the fix
-of its `S018` text (section 6.2).
+A resource that needs one binding of each leaf, by its number: its kind, its declaration, its
+type, and its bindings in evaluation order. `clash` is true after the first binding that overlaps
+an earlier one, which records the only `S018` of an overlap of the resource. An output entry of a
+family has its key. An own output has its public name, and an output with an `as` key has its
+`binder` for the fix of its `S018` text (section 6.2).
 -/
 structure Need where
   name : String
@@ -1208,6 +1209,7 @@ structure Need where
   kind : Kind
   binder : Option String := none
   pos : Pos
+  ty : Ty
   parts : Array Bound := #[]
   clash : Bool := false
 
