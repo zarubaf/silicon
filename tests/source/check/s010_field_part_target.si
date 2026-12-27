@@ -1,0 +1,13 @@
+// S010: `@field` of a register selects a part, as a field does (ADR 0052), and a `UInt` is no base of `@field`. The
+// error is at the base.
+// TOP M()
+module M() {
+    input x: UInt[4];
+    output o: UInt[4];
+    reg r: UInt[4] = 0;
+    // expected-error S010 @+2
+    // expected-message: `@field` selects in a record, an array, a list, a tuple, or an instance, not a value of `UInt[4]`; select from such a value
+    @field(r, "a") := x;
+    r := x;
+    o := read(r);
+}

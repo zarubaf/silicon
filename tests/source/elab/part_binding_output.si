@@ -1,0 +1,35 @@
+// A part binding of an output gives the core IR of a whole binding (ADR 0052): one `assign` for each leaf of each part,
+// with the leaf names of the output. The parts are a field, a nested field, a tuple element, and `@field`. A part without
+// a leaf, a field of type `()` or of an empty struct, needs no binding.
+// TOP M()
+// CHECK: (assign o$a$a (xor x (const 1 1)))
+// CHECK: (assign o$a$b n$a$b)
+// CHECK: (assign o$c$0e n$c$0e)
+// CHECK: (assign o$c$1e n$c$1e)
+// CHECK: (assign o$c$2e x)
+// CHECK: (assign y$a x)
+// CHECK: (assign y$b (xor x (const 1 1)))
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+struct N {
+    a: Q,
+    c: (Bool, Bool, Bool),
+    u: (),
+    e: E0,
+}
+struct E0 {}
+module M() {
+    input x: Bool;
+    input n: N;
+    output o: N;
+    output y: Q;
+    o.c.2 := x;
+    @field(o, "a").b := n.a.b;
+    o.a.a := !x;
+    o.c.0 := n.c.0;
+    @field(o.c, 1) := n.c.1;
+    y.b := !x;
+    y.a := x;
+}

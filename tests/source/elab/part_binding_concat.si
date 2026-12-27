@@ -1,0 +1,17 @@
+// The forms of ADR 0049 as the values of part bindings: a bit range of an input binds one field, and a concatenation
+// `##` binds the other (ADR 0052). Each part binding gives one `assign` with the leaf name of the output.
+// TOP M()
+// CHECK: (assign y$hi
+// CHECK: (assign y$lo
+struct H {
+    hi: UInt[4],
+    lo: UInt[8],
+}
+module M() {
+    input x: UInt[8];
+    input a: UInt[4];
+    input b: UInt[4];
+    output y: H;
+    y.hi := x[7:4];
+    y.lo := a ## b;
+}

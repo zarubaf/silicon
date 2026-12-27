@@ -1,0 +1,10 @@
+// S017: a bit index of a `UInt` part is no part of a resource, because a `UInt` is one leaf.
+// TOP M()
+module M() {
+    input x: Bool;
+    output o: (UInt[4], Bool);
+    o.1 := x;
+    // expected-error S017 @+2
+    // expected-message: a bit range or a bit index is not a `:=` target; drive the whole value, for example `r := r[7:4] ## x;`
+    o.0[1] := x;
+}

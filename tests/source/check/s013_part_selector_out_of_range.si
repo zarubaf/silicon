@@ -1,0 +1,9 @@
+// S013: a selector of a tuple part is in range, at its number.
+// TOP M()
+module M() {
+    input x: Bool;
+    output t: (Bool, Bool);
+    // expected-error S013 @+2
+    // expected-message: the selector 2 is out of range for hardware (Bool, Bool)
+    t.2 := x;
+}

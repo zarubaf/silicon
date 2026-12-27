@@ -285,8 +285,9 @@ unlisted | S016 unscannable lean/Silicon/Source/Eval/Observe.lean | 354 | 1
 unlisted | S016 unscannable lean/Silicon/Source/Eval/Basic.lean | 354 | 1
 unlisted | S017 unscannable crates/elab/src/eval/data.rs | 354 | 1
 unlisted | S017 unscannable crates/elab/src/eval/inst/stmt.rs | 354 | 1
-unlisted | S017 unscannable lean/Silicon/Source/Eval/Target.lean | 354 | 4
-unlisted | S018 the input `{}` of the instance `{}` has no bindi | 354
+unlisted | S017 unscannable crates/elab/src/eval/target.rs | 354 | 1
+unlisted | S017 unscannable lean/Silicon/Source/Eval/Target.lean | 354 | 6
+unlisted | S018 unscannable crates/elab/src/eval/inst/bind.rs | 354 | 1
 unlisted | S018 unscannable lean/Silicon/Source/Eval/Inst/Bind.lean | 354 | 1
 unlisted | S019 the enum `{}` depends on itself | 354
 unlisted | S019 the extern `{}` is not in the table | 354

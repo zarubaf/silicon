@@ -1,0 +1,16 @@
+// S018: a whole binding after a part binding of a wire overlaps the part (ADR 0052).
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module M() {
+    input x: Q;
+    output o: Q;
+    wire w: Q;
+    w.b := x.b;
+    // expected-error S018 @+2
+    // expected-message: `w` overlaps the binding of `w.b` at 11:5, and the declaration is at 10:5; bind each part of `w` once
+    w := x;
+    o := w;
+}

@@ -1,0 +1,12 @@
+// S018: a free element of an array register between two bound elements.
+// TOP M()
+module M() {
+    input x: UInt[8];
+    output o: UInt[8];
+    // expected-error S018 @+2
+    // expected-message: the register part `line[1]` has no binding and does not hold; bind it, keep it with `line[1] := line[1];`, or write `..line` in a whole binding
+    reg line: [UInt[8]; 3] = [0, 0, 0];
+    line[0] := x;
+    line[2] := line[0];
+    o := line[2];
+}

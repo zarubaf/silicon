@@ -1,0 +1,10 @@
+// S017: a step on an entry of an own input family is the text of the `:=` target kind.
+// TOP M()
+module M() {
+    input req[0]: (Bool, Bool);
+    output o: Bool;
+    o := req[0].0;
+    // expected-error S017 @+2
+    // expected-message: a `:=` target is a wire, a register, an own output, or a child input, not a value of `(Bool, Bool)`; select one of these, or assign a local with `=`
+    req[0].1 := true;
+}

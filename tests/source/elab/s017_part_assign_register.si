@@ -1,10 +1,11 @@
-// S017: a `:=` target is a whole register, not a field of a record register.
+// A `:=` binds each field of a record register, one part at a time (ADR 0052).
 // TOP M()
+// CHECK: (next r$a x)
+// CHECK: (next r$b x)
 struct P { a: Bool, b: Bool }
 module M() {
     input x: Bool;
     reg r: P = P(false, false);
-    // expected-error S017 @+1
     r.a := x;
     r.b := x;
 }

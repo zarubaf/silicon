@@ -1,0 +1,23 @@
+// S018: a whole field after two bindings of its parts overlaps the first of them in evaluation order. The path of a part
+// runs from the resource outward, so `y.a` is a prefix of `y.a.c` and of `y.a.b`, and not of `y.d`.
+// TOP M()
+struct C {
+    b: Bool,
+    c: Bool,
+}
+struct A {
+    a: C,
+    d: Bool,
+}
+module M() {
+    input x: Bool;
+    input z: Bool;
+    input w: C;
+    output y: A;
+    y.d := x;
+    y.a.c := z;
+    y.a.b := x;
+    // expected-error S018 @+2
+    // expected-message: `y.a` overlaps the binding of `y.a.c` at 18:5, and the declaration is at 16:5; bind each part of `y` once
+    y.a := w;
+}

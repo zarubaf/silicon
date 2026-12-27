@@ -1,0 +1,12 @@
+// S017: a bit range of a `UInt` field of a register is no part of the register.
+// TOP M()
+struct S {
+    a: UInt[8],
+}
+module M() {
+    input x: UInt[8];
+    reg r: S = S(0);
+    // expected-error S017 @+2
+    // expected-message: a bit range or a bit index is not a `:=` target; drive the whole value, for example `r := r[7:4] ## x;`
+    r.a[3:0] := x[3:0];
+}

@@ -1,0 +1,33 @@
+// A step through a container of handles selects a resource, and the next steps select a part of it. A helper binds a
+// part through its handle formal, and a `comptime if` selects a binding of the other part.
+// TOP M(true)
+// CHECK: (next r$a first$2c$v)
+// CHECK: (next r$b r$a)
+// CHECK: (next s$a x)
+// CHECK: (next s$b (xor x (const 1 1)))
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+fn first(r: Reg[Q], v: Bool) -> () {
+    r.a := v;
+    return ();
+}
+module M(comptime K: Bool) {
+    input x: Bool;
+    output o: Q;
+    output p: Q;
+    reg r: Q = Q(false, false);
+    reg s: Q = Q(true, true);
+    let rs = [r, s];
+    rs[1].a := x;
+    @field(rs, 1).b := !x;
+    first(r, x);
+    comptime if (K) {
+        r.b := r.a;
+    } else {
+        r.b := x;
+    }
+    o := r;
+    p := s;
+}

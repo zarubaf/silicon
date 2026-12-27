@@ -1,0 +1,10 @@
+// A `:=` binds each element of an array wire, one part at a time (ADR 0052).
+// TOP M()
+// CHECK: (let w$0e (bits 1) x)
+// CHECK: (let w$1e (bits 1) x)
+module M() {
+    input x: Bool;
+    wire w: [Bool; 2];
+    w[0] := x;
+    w[1] := x;
+}

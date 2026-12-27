@@ -1,0 +1,19 @@
+// S018: a free part of an output is the largest part with no bound leaf, first in declaration order: `o.c`, not its leaves.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+struct N {
+    a: Q,
+    c: (Bool, Bool, Bool),
+    u: (),
+}
+module M() {
+    input n: N;
+    // expected-error S018 @+2
+    // expected-message: `o.c` has no binding; bind it with `o.c := ...;`, or bind the whole `o` once
+    output o: N;
+    o.a.a := n.a.a;
+    o.a.b := n.a.b;
+}

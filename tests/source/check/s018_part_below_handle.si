@@ -1,0 +1,15 @@
+// S018: a field step below a register selects a part (ADR 0052). The part `r.a` overlaps the whole binding of `r`,
+// and the error is at the later `:=`.
+// TOP M()
+struct P {
+    a: UInt[8],
+    b: UInt[8],
+}
+module M() {
+    input x: UInt[8];
+    reg r: P = P(0, 0);
+    r := P(x, x);
+    // expected-error S018 @+2
+    // expected-message: `r.a` overlaps the binding of `r` at 11:5, and the declaration is at 10:5; bind each part of `r` once
+    r.a := x;
+}

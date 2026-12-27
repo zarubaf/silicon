@@ -1,0 +1,25 @@
+// The value of a part binding is a typed use at the type of the part: a select of integers takes `UInt[4]`, a hardware
+// `if` and a `match` give a part, and a family entry takes a part of an output entry.
+// TOP M()
+// CHECK: (assign g$0f$0e c)
+// CHECK: (assign g$0f$1e (mux c (const 2 3) (const 2 0)))
+// CHECK: (assign y$a (mux c (const 4 1) (const 4 2)))
+// CHECK: (assign z$a (const 4 7))
+struct P {
+    a: UInt[4],
+    b: Bool,
+}
+enum E: UInt[1] { A = 0, B = 1 }
+module M() {
+    input c: Bool;
+    input e: E;
+    output y: P;
+    output z: P;
+    output g[0]: (Bool, UInt[2]);
+    y.a := if (c) { 1 } else { 2 };
+    y.b := match (e) { E::A => true, E::B => c };
+    z.a := 7;
+    z.b := false;
+    g[0].0 := c;
+    g[0].1 := if (c) { 3 } else { 0 };
+}

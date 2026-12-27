@@ -1,0 +1,8 @@
+// S018: the same part binding on a scalar output, for the text to compare with `s018_family_part_without_binding`.
+// TOP M()
+module M() {
+    // expected-error S018 @+2
+    // expected-message: `gnt.1` has no binding; bind it with `gnt.1 := ...;`, or bind the whole `gnt` once
+    output gnt: (Bool, Bool);
+    gnt.0 := true;
+}

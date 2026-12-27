@@ -1,0 +1,18 @@
+// S018: only the first overlap of a resource records its error. The third binding runs in the helper at an earlier
+// position, but the second binding at line 15 keeps the error, as before part bindings.
+// TOP M()
+fn drive(w: Wire[Bool], x: Bool) -> () {
+    w := x;
+    return ();
+}
+module M() {
+    input x: Bool;
+    output o: Bool;
+    wire w: Bool;
+    drive(w, x);
+    // expected-error S018 @+2
+    // expected-message: `w` has a second binding; the first binding is at 5:5, and the declaration is at 11:5; remove one of the two bindings
+    w := x;
+    drive(w, x);
+    o := w;
+}

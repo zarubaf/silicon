@@ -1,0 +1,10 @@
+// S018: a part of an output entry after the whole entry overlaps it. The text names the entry.
+// TOP M()
+module M() {
+    input x: (Bool, Bool);
+    output g[0]: (Bool, Bool);
+    g[0] := x;
+    // expected-error S018 @+2
+    // expected-message: `g[0].1` overlaps the binding of `g[0]` at 6:5, and the declaration is at 5:5; bind each part of `g[0]` once
+    g[0].1 := x.1;
+}
