@@ -3021,10 +3021,38 @@ fn record_literal_errors_match_lean() {
 }
 
 #[test]
+fn a_head_in_parentheses_stays_a_head() {
+    // Lean drops the parentheses, so `Expr.isHead` sees the expression inside them.
+    assert_eq!(
+        expr_dump("(P) { a: 1 }"),
+        "(record (name \"P\") ((\"a\" (num 1))) none)"
+    );
+    assert_eq!(
+        expr_dump("((b::V)[T]) { x }"),
+        "(record (index (path \"b\" \"V\") ((name \"T\"))) ((\"x\" (name \"x\"))) none)"
+    );
+    assert_eq!(shape("((P)) {}"), "(record P)");
+    for (input, col) in [
+        ("const X: T = (f()) { a: 1 };", 20),
+        ("const X: T = (a, b) { a: 1 };", 21),
+        ("const X: T = (x[1:0]) { a: 1 };", 23),
+        ("const X: T = (x.f) { a: 1 };", 20),
+        ("const X: T = (-P) { a: 1 };", 19),
+        ("const X: T = (P { a: 1 }) { a: 1 };", 27),
+        ("const X: T = (@TypeOf(x)) { a: 1 };", 27),
+    ] {
+        assert_eq!(first_error(input), Some((Code::S001, 1, col)), "{input}");
+        assert_eq!(parse(input).errors[0].message, "expected `;`", "{input}");
+    }
+}
+
+#[test]
 fn a_comptime_for_bound_reads_a_record_literal_only_in_brackets() {
     let body = |s: &str| format!("comptime fn f() -> T {{\n{s}\n}}");
     for ok in [
         "comptime for i in 0..N { }",
+        "comptime for i in 0..(N) { }",
+        "comptime for i in 0..((b::N)[2]) { }",
         "comptime for i in 0..(P { n: 2 }.n) { }",
         "comptime for i in 0..[P { n: 2 }][0].n { }",
         "comptime for i in 0..f(P { n: 2 }) { }",
