@@ -498,4 +498,15 @@ def bi (a : BuiltinArgs) : Expr := .builtin p a
 #guard exprText (bi (.ports (.index p (v "us") [n 0]))) == "@ports(us[0])"
 #guard exprText (.index p (bi (.ports (v "u"))) [n 0]) == "@ports(u)[0]"
 
+/-! The bit range of ADR 0049 (F82): its dump node and its postfix text. -/
+#guard exprDump (.range p (v "x") (n 7) (n 4)) == "(range (name \"x\") (num 7) (num 4))"
+#guard exprText (.range p (v "x") (n 7) (n 4)) == "x[7:4]"
+#guard exprText (.range p (.index p (v "r") [n 3]) (bin .sub (v "N") (n 1)) (n 0)) ==
+  "r[3][N - 1:0]"
+#guard exprText (.range p (bin .shr (v "s") (v "r")) (n 0) (n 0)) == "(s >> r)[0:0]"
+#guard exprText (.range p (.unary p .not (v "x")) (n 1) (n 0)) == "(!x)[1:0]"
+#guard exprText (.unary p .not (.range p (v "x") (n 1) (n 0))) == "!x[1:0]"
+#guard exprText (.range p (v "x") (.cond p (v "c") (n 1) (n 2)) (n 0)) ==
+  "x[if (c) { 1 } else { 2 }:0]"
+
 end Silicon.Source.Test.Print

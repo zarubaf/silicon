@@ -1230,4 +1230,75 @@ the leaf fields follow it.
   "    (inst u C (clock$0clk clock$0clk) (clock$0rst clock$0rst) (req$0f a) (req$1f a))",
   "    (assign o u.gnt$3f)))"]
 
+/-!
+The bit range and the bit index of a hardware `UInt` (ADR 0049, F82): one `extract` node each,
+and no shift. A bit index has the type `Bool`.
+-/
+def bitsOf (body : String) : String :=
+  "module M() {\n  input x: UInt[8];\n  input s: SInt[8];\n  output o: UInt[4];\n" ++
+  "  output b: Bool;\n" ++ body ++ "\n}"
+#guard sil (bitsOf "  o := x[7:4];\n  b := x[3];") "M" == text [
+  "(design M",
+  "  (module M",
+  "    (input clock$0clk clock)",
+  "    (input clock$0rst (bits 1))",
+  "    (input s (bits 8))",
+  "    (input x (bits 8))",
+  "    (output b (bits 1))",
+  "    (output o (bits 4))",
+  "    (assign b (extract x 3 1))",
+  "    (assign o (extract x 4 4))))"]
+#guard sil (bitsOf "  let v = x[7:0];\n  o := v[5:2];\n  b := x[7:0][7];") "M" == text [
+  "(design M",
+  "  (module M",
+  "    (input clock$0clk clock)",
+  "    (input clock$0rst (bits 1))",
+  "    (input s (bits 8))",
+  "    (input x (bits 8))",
+  "    (output b (bits 1))",
+  "    (output o (bits 4))",
+  "    (let v (bits 8) (extract x 0 8))",
+  "    (assign b (extract (extract x 0 8) 7 1))",
+  "    (assign o (extract v 2 4))))"]
+#guard Test.Elab.cost (bitsOf "  o := x[7:4];\n  b := x[3];") "M" == "total 108\nM 80\n"
+/-! A bit range or a bit index is no target and no place. A bound is a static position. -/
+#guard Test.Elab.said (bitsOf "  o := x[7:4];\n  b := x[3];\n  o[3] := true;") ==
+  Eval.bitTargetText
+#guard Test.Elab.said (bitsOf "  o := x[7:4];\n  b := x[3];\n  o[3:2] := x[1:0];") ==
+  Eval.bitTargetText
+#guard Test.Elab.said (bitsOf "  let mut v = x;\n  v[3] = true;\n  o := v[7:4];\n  b := x[3];") ==
+  Eval.bitPlaceText
+#guard Test.Elab.said
+  (bitsOf "  let mut v = x;\n  v[3:0] = x[3:0];\n  o := v[7:4];\n  b := x[3];") ==
+  Eval.bitPlaceText
+#guard sil (bitsOf "  o := x[7:4];\n  b := x[3];\n  o[3] := true;") "M" == "S017 8:3"
+#guard Test.Elab.said (bitsOf "  let v = x;\n  v[3] := true;\n  o := x[7:4];\n  b := x[3];") ==
+  Eval.bitTargetText
+#guard sil (bitsOf "  let mut v = x;\n  v[3] = true;\n  o := v[7:4];\n  b := x[3];") "M" ==
+  "S010 7:3"
+/-! A `mut` actual passes pass 4 as a place, and pass 5 rejects its bit range. -/
+def mutBits : String :=
+  "fn g(mut a: UInt[4]) -> Bool { return true; }\n" ++
+  bitsOf "  let mut v = x;\n  let t = g(v[3:0]);\n  o := v[7:4];\n  b := t;"
+#guard Test.Elab.said mutBits == Eval.bitPlaceText
+#guard sil mutBits "M" == "S010 8:13"
+#guard sil (bitsOf "  o := x[x:0];\n  b := x[3];") "M" == "S005 6:10"
+#guard sil (bitsOf "  let i = x;\n  o := x[i:0];\n  b := x[3];") "M" == "S011 7:10"
+#guard sil (bitsOf "  let i = x;\n  o := x[3:0];\n  b := x[i];") "M" == "S011 8:10"
+#guard Test.Elab.said (bitsOf "  o := s[3:0];\n  b := x[3];") ==
+  "a bit range `[hi:lo]` needs a UInt, not hardware SInt[8]; write `reinterpret(UInt[8], x)[hi:lo]`"
+#guard Test.Elab.said (bitsOf "  o := x[3:0];\n  b := s[3];") ==
+  "an index of hardware SInt[8] needs a UInt; write `reinterpret(UInt[8], x)[i]`"
+#guard Test.Elab.said (bitsOf "  let a = [x, x];\n  o := a[1][3:0];\n  b := a[0][3];") == "ok"
+#guard Test.Elab.said (bitsOf "  let a = [x, x];\n  o := a[1:0];\n  b := x[3];") ==
+  "a bit range `[hi:lo]` needs a UInt, not hardware [UInt[8]; 2]; select each element with a " ++
+    "static index"
+/-! A query selects in the type: `@TypeOf(x[i])` is `Bool`, and `@TypeOf(x[hi:lo])` a `UInt`. -/
+#guard Test.Elab.said (bitsOf ("  static_assert(@TypeOf(x[3]) == Bool, \"a\");\n" ++
+  "  static_assert(@TypeOf(x[7:4]) == UInt[4], \"b\");\n  o := x[3:0];\n  b := x[3];")) == "ok"
+#guard Test.Elab.said (bitsOf "  static_assert(@TypeOf(x[9]) == Bool, \"a\");\n  o := x[3:0];") ==
+  "the bit 9 is out of range for UInt[8]; use a bit from 7 down to 0"
+#guard Test.Elab.said (bitsOf "  static_assert(@TypeOf(s[1:0]) == Bool, \"a\");\n  o := x[3:0];") ==
+  "a bit range `[hi:lo]` needs a UInt, not hardware SInt[8]; write `reinterpret(UInt[8], x)[hi:lo]`"
+
 end Silicon.Source.Test.Flatten

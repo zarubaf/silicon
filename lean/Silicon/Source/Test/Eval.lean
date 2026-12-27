@@ -2020,7 +2020,7 @@ and a literal 2. A reference has the zero size of its type.
 #guard sel shapes "P" reg [.fld "t", .dot 1, .idx 2] == "hw UInt[4] r$t$1e$2e 1 true 6"
 #guard sel shapes "P" reg [.fld "t", .idx 0] == "hw Bool r$t$0e 1 true 5"
 #guard sel shapes "UInt[8]" reg [] == "a register true 1"
-#guard sel shapes "UInt[8]" reg [.idx 0] == "S010 9:2"
+#guard sel shapes "UInt[8]" reg [.idx 0] == "hardware Bool false 6"
 
 /-!
 A reference keeps its work in proportion to its steps. An index of a reference to a huge array
@@ -4431,5 +4431,60 @@ def tyPos : String := "struct S { f: Bool }\n" ++
   "fn k2() -> Type { let x = S(true); return Bool; }\n"
 #guard exact tyPos "g()" 32
 #guard cost tyPos "g()" == cost tyPos "h()" + (cost tyPos "k()" - cost tyPos "k2()") + 1
+
+/-!
+The bit index `x[i]` and the bit range `x[hi:lo]` of a static `UInt` (ADR 0049, F82). The result
+is a new value: a `Bool` and a `UInt[hi - lo + 1]`. Its size charges after check 4.
+-/
+def bits (e : String) : String := said "" e 100000000
+#guard bits "UInt[8](5)[0]" == "(bool true)"
+#guard bits "UInt[8](5)[1]" == "(bool false)"
+#guard bits "UInt[8](165)[7:4]" == "(uint 4 10)"
+#guard bits "UInt[8](165)[3:3]" == "(uint 1 0)"
+#guard bits "UInt[8](165)[7:0]" == "(uint 8 165)"
+#guard cost "" "UInt[8](5)" == 12
+#guard exact "" "UInt[8](5)[0]" 16
+#guard exact "" "UInt[8](165)[7:4]" 18
+/-! Check 4: an index or a bound outside, then the order of a range, at the bound that fails. -/
+#guard bits "UInt[8](5)[8]" ==
+  "S013 1:12 the bit 8 is out of range for UInt[8]; use a bit from 7 down to 0"
+#guard bits "UInt[8](5)[-1]" ==
+  "S013 1:12 the bit -1 is out of range for UInt[8]; use a bit from 7 down to 0"
+#guard bits "UInt[8](5)[8:0]" ==
+  "S013 1:12 the bit range [8:0] is out of range for UInt[8]; use bounds from 7 down to 0"
+#guard bits "UInt[8](5)[3:-1]" ==
+  "S013 1:14 the bit range [3:-1] is out of range for UInt[8]; use bounds from 7 down to 0"
+#guard bits "UInt[8](5)[1:3]" ==
+  "S013 1:12 the bit range [1:3] has its high bound below its low bound; write [3:1]"
+#guard bits "UInt[8](5)[1:2]" == "S013 1:12 the bit range [1:2] has no bits; a range has at " ++
+  "least one bit, so guard the case with `comptime if`"
+/-! Check 2: the operand by its kind, at the node. -/
+#guard bits "SInt[8](5)[0]" ==
+  "S010 1:1 an index of SInt[8] needs a UInt; write `reinterpret(UInt[8], x)[i]`"
+#guard bits "true[0]" ==
+  "S010 1:1 an index of Bool needs a UInt; write `reinterpret(UInt[1], x)[i]`"
+#guard bits "SInt[8](5)[3:0]" == "S010 1:1 a bit range `[hi:lo]` needs a UInt, not SInt[8]; " ++
+  "write `reinterpret(UInt[8], x)[hi:lo]`"
+#guard bits "true[0:0]" == "S010 1:1 a bit range `[hi:lo]` needs a UInt, not Bool; " ++
+  "write `reinterpret(UInt[1], x)[hi:lo]`"
+#guard bits "[1, 2][1:0]" == "S010 1:1 a bit range `[hi:lo]` needs a UInt, not [Int; 2]; " ++
+  "select each element with a static index"
+#guard bits "(1, 2)[1:0]" == "S010 1:1 a bit range `[hi:lo]` needs a UInt, not (Int, Int); " ++
+  "select each element with a static index"
+#guard bits "5[1:0]" == "S010 1:1 a bit range `[hi:lo]` needs a UInt, not Int; give the value " ++
+  "a width first, for example `n.u(8)[3:0]`"
+#guard bits "\"ab\"[1:0]" == "S010 1:1 a bit range `[hi:lo]` needs a UInt, not a string; give " ++
+  "the value a width first, for example `n.u(8)[3:0]`"
+#guard bits "UInt[7:0]" ==
+  "S010 1:1 a type takes its arguments as `[a, b]`, not as a bit range `[hi:lo]`"
+#guard bits "Bool[0:0]" ==
+  "S010 1:1 a type takes its arguments as `[a, b]`, not as a bit range `[hi:lo]`"
+#guard bits "5[0]" == "S010 1:1 an index needs an array, a list, or a tuple, not Int"
+/-! Check 3 after check 2: a bound is a static `Int` or `UInt`, `hi` first. -/
+#guard bits "UInt[8](5)[SInt[2](1)]" == "S010 1:12 an index is a static integer, not SInt[2]"
+#guard bits "UInt[8](5)[SInt[2](1):0]" == "S010 1:12 an index is a static integer, not SInt[2]"
+#guard bits "UInt[8](5)[1:SInt[2](1)]" == "S010 1:14 an index is a static integer, not SInt[2]"
+#guard bits "SInt[8](5)[SInt[2](1):0]" == "S010 1:1 a bit range `[hi:lo]` needs a UInt, not " ++
+  "SInt[8]; write `reinterpret(UInt[8], x)[hi:lo]`"
 
 end Silicon.Source.Test.Eval

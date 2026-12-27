@@ -1318,4 +1318,52 @@ def bi (a : BuiltinArgs) : Expr := .builtin p a
   .connect p (.field p (bi (.field (.field p (v "u") (nm "a")) (n 0))) (nm "b")) (n 1),
   .expr p (bi (.typeOf (v "x"))), .expr p (bin .eq (bi (.field (v "x") (n 0))) (n 1))]
 
+/-!
+The bit range `x[hi:lo]` of ADR 0049 (F82). The token after the first expression in the `[`
+decides: only `:` starts a range. A range has exactly two bounds, each a full expression. A
+range of a place is a place. A bit index is an index.
+-/
+#guard ex "x[7:4]" == "(range (name \"x\") (num 7) (num 4))"
+#guard ex "x[3]" == "(index (name \"x\") ((num 3)))"
+#guard ex "x[N - 1:0]" == "(range (name \"x\") (binary sub (name \"N\") (num 1)) (num 0))"
+#guard ex "x[b::W - 1:0]" ==
+  "(range (name \"x\") (binary sub (path \"b\" \"W\") (num 1)) (num 0))"
+#guard ex "x[if (c) { 1 } else { 2 }:0]" ==
+  "(range (name \"x\") (cond (name \"c\") (num 1) (num 2)) (num 0))"
+#guard ex "regs[3][7:0]" ==
+  "(range (index (name \"regs\") ((num 3))) (num 7) (num 0))"
+#guard ex "insn[19:15][1:0]" ==
+  "(range (range (name \"insn\") (num 19) (num 15)) (num 1) (num 0))"
+#guard ex "(s >> r)[0]" == "(index (binary shr (name \"s\") (name \"r\")) ((num 0)))"
+#guard ex "f(x)[3:0] + 1" ==
+  "(binary add (range (call (name \"f\") ((name \"x\"))) (num 3) (num 0)) (num 1))"
+#guard ex "x.f[3:0]" == "(range (field (name \"x\") \"f\") (num 3) (num 0))"
+#guard st "v[3:0] = p;" == "(assign (range (name \"v\") (num 3) (num 0)) (name \"p\"))"
+#guard st "r[3] := b;" == "(connect (index (name \"r\") ((num 3))) (name \"b\"))"
+#guard st "a.f[7:4][1:0] := b;" ==
+  "(connect (range (range (field (name \"a\") \"f\") (num 7) (num 4)) (num 1) (num 0)) " ++
+  "(name \"b\"))"
+/-! A third bound, a missing bound, and a `::` are `S001`. A type takes no range. -/
+#guard fails "const X: T = x[1:0, 2];" .S001 1 19
+#guard fails "const X: T = x[1:0:2];" .S001 1 19
+#guard fails "const X: T = x[1:];" .S001 1 18
+#guard fails "const X: T = x[:0];" .S001 1 16
+#guard fails "const X: T = x[7::0];" .S001 1 17
+#guard fails "const X: UInt[7:0] = 0;" .S001 1 16
+#guard (match parseSource defaultSyntaxDepth "const X: T = x[1:0, 2];" with
+  | .error e => e.msg
+  | .ok _ => "") == "expected `,` or `]`"
+#guard (match parseSource defaultSyntaxDepth "const X: UInt[7:0] = 0;" with
+  | .error e => e.msg
+  | .ok _ => "") == "expected `,` or `]`"
+#guard [.range p (v "x") (n 7) (n 4), .range p (.index p (v "r") [n 3]) (n 7) (n 0),
+    .range p (.range p (v "i") (n 19) (n 15)) (n 1) (n 0),
+    .range p (v "x") (bin .sub (.path p (some (nm "b")) (nm "W") (nm "N")) (n 1)) (n 0),
+    .range p (v "x") (.cond p (v "c") (n 1) (n 2)) (.match p (v "k") []),
+    .range p (bin .add (v "a") (v "b")) (n 1) (n 0),
+    .index p (.range p (v "x") (n 3) (n 0)) [n 1],
+    bi (.typeOf (.range p (v "x") (n 3) (n 0)))].all constRoundtrip
+#guard fnRoundtrip [.assign p (.range p (v "v") (n 3) (n 0)) (v "p"),
+  .connect p (.range p (.field p (v "r") (nm "f")) (n 1) (n 0)) (v "b")]
+
 end Silicon.Source.Test.Parse
