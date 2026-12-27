@@ -24,6 +24,7 @@ mod agg;
 mod arms;
 mod bits;
 mod call;
+mod concat;
 mod container;
 mod data;
 mod field;
@@ -1056,6 +1057,12 @@ impl Evaluator<'_> {
                 lhs,
                 rhs,
             } => self.select(*pos, *op, lhs, rhs),
+            Expr::Binary {
+                pos,
+                op: BinOp::Concat,
+                lhs,
+                rhs,
+            } => self.concat_expr(*pos, lhs, rhs),
             Expr::Binary { pos, op, lhs, rhs } => self.binary_expr(*pos, *op, lhs, rhs),
             Expr::Cond { pos, cond, yes, no } => self.cond(*pos, cond, yes, no),
             Expr::Call {

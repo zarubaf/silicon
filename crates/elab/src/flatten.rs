@@ -394,6 +394,7 @@ fn bin_op(op: BinOp, signed: bool) -> Option<Core> {
         BinOp::And | BinOp::Land => Core::Bin(CBin::And),
         BinOp::Or | BinOp::Lor => Core::Bin(CBin::Or),
         BinOp::Xor => Core::Bin(CBin::Xor),
+        BinOp::Concat => Core::Bin(CBin::Concat),
         BinOp::Eq => Core::Pred(Pred::Eq),
         BinOp::Ne => Core::Pred(Pred::Ne),
         BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => Core::Pred(crate::ops::pred(op, signed)),

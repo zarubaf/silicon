@@ -36,6 +36,7 @@ fn binary_level(op: BinOp) -> u8 {
         BinOp::Xor => 4,
         BinOp::And => 5,
         BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => 6,
+        BinOp::Concat => 7,
         BinOp::Shl | BinOp::Shr => 8,
         BinOp::Add | BinOp::Sub | BinOp::Addw | BinOp::Subw => 9,
         BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::Mulw => 10,
