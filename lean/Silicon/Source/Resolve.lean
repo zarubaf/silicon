@@ -258,7 +258,8 @@ of a builtin, so each builtin has its own form (`BuiltinForm`). `typeOf` holds t
 `@Struct`, `atField` holds the base and the key of `@field`, and `ports` holds the place of
 `@ports`. A builtin in an expression and a builtin in a type position (`builtin`) hold the same
 form. A call in a type position (`call`) holds its parsed form for a message, and the resolved
-call expression of the same text (section 5.6).
+call expression of the same text (section 5.6). A `record` holds its head and its entries in
+written order (F85). The name of an entry stays a name: pass 5 finds its field.
 -/
 mutual
   inductive Expr where
@@ -285,6 +286,7 @@ mutual
     | «match» (pos : Pos) (scrut : Expr) (arms : List Arm)
     | builtin (form : BuiltinForm)
     | range (pos : Pos) (base hi lo : Expr)
+    | record (pos : Pos) (head : Expr) (fields : List RecordEntry)
 
   inductive BuiltinForm where
     | typeOf (pos : Pos) (place : Expr)
@@ -308,9 +310,12 @@ mutual
 
   inductive Arm where
     | mk (pat : Pattern) (value : Expr)
+
+  inductive RecordEntry where
+    | mk (name : Ident) (value : Expr)
 end
 
-deriving instance Repr, BEq, Inhabited for Expr, BuiltinForm, TypeExpr, FnParam, Arm
+deriving instance Repr, BEq, Inhabited for Expr, BuiltinForm, TypeExpr, FnParam, Arm, RecordEntry
 
 /-! The position of the `@` of a builtin form. -/
 def BuiltinForm.pos : BuiltinForm → Pos
@@ -324,12 +329,20 @@ def BuiltinForm.builtin : BuiltinForm → Builtin
   | .atField .. => .field
   | .ports .. => .ports
 
+/-! The value of an entry of a record literal. -/
+def RecordEntry.value : RecordEntry → Expr
+  | .mk _ v => v
+
+/-! The name of the field of an entry of a record literal. -/
+def RecordEntry.name : RecordEntry → Ident
+  | .mk f _ => f
+
 /-! The position of the first token of a form. -/
 def Expr.pos : Expr → Pos
   | .num p _ | .bool p _ | .str p _ | .name p .. | .unary p .. | .binary p ..
   | .cond p .. | .call p .. | .index p .. | .field p .. | .unit p | .tuple p ..
   | .array p .. | .select p .. | .arrayType p .. | .method p .. | .fnType p .. | .variant p ..
-  | .«match» p .. | .range p .. => p
+  | .«match» p .. | .range p .. | .record p .. => p
   | .builtin f => f.pos
 
 /-! The parsed form of a resolved pattern: its binders without their local numbers. -/
@@ -367,6 +380,7 @@ mutual
     | .«match» p x as => .«match» p x.source (as.map Arm.source)
     | .builtin f => .builtin f.pos f.source
     | .range p b h l => .range p b.source h.source l.source
+    | .record p h fs => .record p h.source (fs.map RecordEntry.source)
 
   /-- The parsed operands of a builtin form. -/
   def BuiltinForm.source : BuiltinForm → Source.BuiltinArgs
@@ -391,6 +405,9 @@ mutual
 
   def Arm.source : Arm → Source.Arm
     | .mk q v => .mk q.source v.source
+
+  def RecordEntry.source : RecordEntry → Source.RecordEntry
+    | .mk f v => .mk f v.source
 end
 
 /-!
@@ -524,6 +541,7 @@ mutual
     | .«match» _ x as => x.namesLocal ps || Arm.anyLocal ps as
     | .builtin f => f.namesLocal ps
     | .range _ b h l => b.namesLocal ps || h.namesLocal ps || l.namesLocal ps
+    | .record _ h fs => h.namesLocal ps || RecordEntry.anyLocal ps fs
 
   def BuiltinForm.namesLocal (ps : Ids) : BuiltinForm → Bool
     | .typeOf _ x | .typeInfo _ x | .atStruct _ x | .ports _ x => x.namesLocal ps
@@ -536,6 +554,10 @@ mutual
   def Arm.anyLocal (ps : Ids) : List Arm → Bool
     | [] => false
     | .mk _ v :: as => v.namesLocal ps || Arm.anyLocal ps as
+
+  def RecordEntry.anyLocal (ps : Ids) : List RecordEntry → Bool
+    | [] => false
+    | .mk _ v :: fs => v.namesLocal ps || RecordEntry.anyLocal ps fs
 
   def TypeExpr.namesLocal (ps : Ids) : TypeExpr → Bool
     | .name _ _ r => match r with | .local id => ps.contains id | _ => false
@@ -1335,6 +1357,13 @@ mutual
       return .«match» p x (← as.mapM arm)
     | .builtin p a => return .builtin (← builtinForm p a)
     | .range p b h l => return .range p (← expr b) (← expr h) (← expr l)
+    | .record p h fs => do
+      let h ← expr h
+      return .record p h (← fs.mapM entry)
+
+  /-- An entry of a record literal: its name stays, and its value resolves. -/
+  def entry : Source.RecordEntry → M RecordEntry
+    | .mk f v => return .mk f (← expr v)
 
   /-- The form of the builtin at `p` with the operands `a`. -/
   def builtinForm (p : Pos) : Source.BuiltinArgs → M BuiltinForm

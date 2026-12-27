@@ -10,6 +10,8 @@ an error, and that its result satisfies `Q`. The height mark of the state stays 
 
 `After c k` states that the kind `k` can follow an expression in the context `c`. Such a kind
 starts no suffix, it is not `::`, and it is no infix operator of the level `c` or higher.
+`AfterR r c k` is the same in a context where `r` tells whether a `{` after a head starts a
+record literal (F85): `After` is `AfterR true`, and a bound of a `comptime for` has `r = false`.
 -/
 namespace Silicon.Source.ParsePrint
 
@@ -93,6 +95,14 @@ theorem Runs.listComma_bind {β : Type} {k : Unit → P β} {ctx : Ctx} {i l : N
   simp only [isSym, hs, beq_self_eq_true, ite_true]
   exact Runs.bump
 
+theorem Runs.withReader {α : Type} {m : P α} {g : Ctx → Ctx} {ctx : Ctx} {i j : Nat}
+    {Q : α → Prop} (h : Runs m (g ctx) i j Q) : Runs (withReader g m) ctx i j Q := fun s => h s
+
+/-! `read` gives the context and reads no token. -/
+theorem Runs.read_bind {β : Type} {k : Ctx → P β} {ctx : Ctx} {i l : Nat} {R : β → Prop}
+    (hk : Runs (k ctx) ctx i l R) : Runs (read >>= k) ctx i l R :=
+  Runs.bind (Q := (· = ctx)) (fun _ => ⟨ctx, rfl, rfl⟩) fun _ h => h ▸ hk
+
 theorem Runs.kw_bind {β : Type} {k : Unit → P β} {ctx : Ctx} {i l : Nat} {R : β → Prop}
     {s : String} (hs : (tokenAt ctx.input i).kind = .keyword s)
     (hk : Runs (k ()) ctx (i + 1) l R) : Runs (Parse.kw s >>= k) ctx i l R := by
@@ -141,15 +151,22 @@ theorem Runs.acceptKw_false {ctx : Ctx} {i : Nat} {s : String}
   simp only [isKw, beq_iff_eq, hs, ite_false]
   exact Runs.pure rfl
 
-/-! A kind that ends a suffix chain: no call, index, or field follows. -/
-def suffixStart (k : Kind) : Bool := k == .symbol "(" || k == .symbol "[" || k == .symbol "."
+/-!
+A kind that starts a suffix: a call, an index, or a field. With `r`, a `{` starts a record literal
+after a head (F85), so it starts a suffix too.
+-/
+def suffixStart (r : Bool) (k : Kind) : Bool :=
+  k == .symbol "(" || k == .symbol "[" || k == .symbol "." || (r && k == .symbol "{")
 
 /-!
 A kind that can follow an expression printed in the context `c`: no suffix, no `::`, and no
-infix operator of the level `c` or higher.
+infix operator of the level `c` or higher. `r` tells whether a `{` starts a record literal.
 -/
-def After (c : Nat) (k : Kind) : Prop :=
-  suffixStart k = false ∧ k ≠ .symbol "::" ∧ ∀ op : BinOp, c ≤ op.level → k ≠ .symbol op.text
+def AfterR (r : Bool) (c : Nat) (k : Kind) : Prop :=
+  suffixStart r k = false ∧ k ≠ .symbol "::" ∧ ∀ op : BinOp, c ≤ op.level → k ≠ .symbol op.text
+
+/-! A kind that can follow an expression in a context that reads record literals. -/
+abbrev After (c : Nat) (k : Kind) : Prop := AfterR true c k
 
 /-! A kind that starts a suffix of a type: an index `[`, or the `(` of a call. -/
 def typeSuffixStart (k : Kind) : Bool := k == .symbol "[" || k == .symbol "("
@@ -172,14 +189,25 @@ theorem TAfter.of_ne {k : Kind} (h1 : k ≠ .symbol "[") (h2 : k ≠ .symbol "("
   simp only [typeSuffixStart, Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
   exact ⟨h1, h2⟩
 
-theorem After.mono {c c' : Nat} {k : Kind} (h : After c k) (hc : c ≤ c') : After c' k :=
+theorem AfterR.mono {r : Bool} {c c' : Nat} {k : Kind} (h : AfterR r c k) (hc : c ≤ c') :
+    AfterR r c' k :=
   ⟨h.1, h.2.1, fun op hop => h.2.2 op (by omega)⟩
+
+theorem After.mono {c c' : Nat} {k : Kind} (h : After c k) (hc : c ≤ c') : After c' k :=
+  AfterR.mono h hc
+
+/-! A kind that can follow an expression with record literals can follow it in each context. -/
+theorem AfterR.of_true {r : Bool} {c : Nat} {k : Kind} (h : After c k) : AfterR r c k := by
+  refine ⟨?_, h.2.1, h.2.2⟩
+  have h1 := h.1
+  simp only [suffixStart, Bool.true_and, Bool.or_eq_false_iff] at h1 ⊢
+  exact ⟨h1.1, by cases r <;> simp [h1.2]⟩
 
 /-! A symbol that is no operator, no suffix, and not `::` follows each expression. -/
 theorem After.sym {c : Nat} {s : String} (h : ∀ op : BinOp, op.text ≠ s)
-    (h1 : s ≠ "(" ∧ s ≠ "[" ∧ s ≠ "." ∧ s ≠ "::") : After c (.symbol s) := by
-  refine ⟨?_, by simpa using h1.2.2.2, fun op _ he => h op ?_⟩
-  · simp [suffixStart, h1.1, h1.2.1, h1.2.2.1]
+    (h1 : s ≠ "(" ∧ s ≠ "[" ∧ s ≠ "." ∧ s ≠ "::" ∧ s ≠ "{") : After c (.symbol s) := by
+  refine ⟨?_, by simpa using h1.2.2.2.1, fun op _ he => h op ?_⟩
+  · simp [suffixStart, h1.1, h1.2.1, h1.2.2.1, h1.2.2.2.2]
   · simp only [Kind.symbol.injEq] at he
     exact he.symm
 
@@ -193,7 +221,8 @@ theorem After.op {c : Nat} {op : BinOp} (h : op.level < c) : After c (.symbol op
   rw [BinOp.text_inj he] at h
   omega
 
-theorem opAt_none {k : Nat} {t : Token} (h : After k t.kind) : opAt k t = none := by
+theorem opAt_none {r : Bool} {k : Nat} {t : Token} (h : AfterR r k t.kind) :
+    opAt k t = none := by
   unfold opAt
   rw [List.find?_eq_none]
   intro op _
@@ -288,6 +317,9 @@ theorem Expr.toks_head11 (e : Expr) : ∃ k, (e.toks 12).head? = some k ∧ PSta
     exact ⟨k, by simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, h], hk⟩
   | case21 p b _ _ ihb _ _ =>
     obtain ⟨k, h, hk⟩ := ihb
+    exact ⟨k, by simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, h], hk⟩
+  | case22 p hd fs ihh _ =>
+    obtain ⟨k, h, hk⟩ := ihh
     exact ⟨k, by simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, h], hk⟩
 
 /-! The first kind of an expression is no closing bracket. -/

@@ -907,6 +907,10 @@ theorem recordOf_f (p : Pos) (t : Ty) (fs : List Ty) (ps : List Pos) (vs : List 
     Follows cap (recordOf p t fs ps vs) (recordOf p t fs ps vs) := by
   unfold recordOf; follows [typedUse_f, made_f]
 
+theorem recordLit_f (p : Pos) (t : Ty) (fs : Array (String × Ty))
+    (es : List (Ident × Pos × Val)) : Follows cap (recordLit p t fs es) (recordLit p t fs es) := by
+  unfold recordLit; follows [fieldBy_f, typedUse_f, made_f, Follows.forInArray]
+
 theorem heldUse_f (p : Pos) (h : Val) (o : Out) :
     Follows cap (heldUse p h o) (heldUse p h o) := by
   unfold heldUse; follows [typedUse_f, copy_f]
@@ -1396,6 +1400,11 @@ theorem ctor_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (o : Out)
   rw [ctor.eq_def k, ctor.eq_def m]
   follows [he, args_f he, need_f, static_f, conform_f, zero_f, recordOf_f, hold_f, release_f,
     notHandle_f, selectUse_f]
+
+theorem record_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (h : Resolve.Expr)
+    (fs : List Resolve.RecordEntry) : Follows m (record k p h fs) (record m p h fs) := by
+  rw [record.eq_def k, record.eq_def m]
+  follows [he, operands_f he, need_f, hold_f, release_f, recordLit_f]
 
 theorem actuals_f (he : ∀ e, Follows m (eval k e) (eval m e)) (xs : List Resolve.Expr)
     (muts : List Bool) : Follows m (actuals k xs muts) (actuals m xs muts) := by

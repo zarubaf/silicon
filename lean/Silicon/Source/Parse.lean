@@ -106,6 +106,11 @@ These rules settle the open points of the grammar:
   the element `t.0`, not a receiver call: a selector is no method name. `(x.m)(args)` calls the
   field `x.m`. After `.` and a name, `::` starts a path of two or three parts (ADR 0046), and the
   `(` of the arguments must follow the path: `x.b::f(args)`.
+- A `{` after a head starts a record literal when `Ctx.records` holds (F85). A head is a name, a
+  path, or an index of a head (`Expr.isHead`). The bounds of a `comptime for` read no record
+  literal outside brackets (`bound`), and `expr` reads one again. An entry that does not start
+  with a name is `S001` "Entry of a record literal" at its first token. So is the token after
+  the name of an entry when it is not `:`, `,`, or `}`.
 - A function type `fn (T, mut U) -> V` is a type, and in an expression a unary operand. Its
   result type takes each suffix after it: `fn () -> UInt[8]` indexes `UInt`. A `,` can end the
   parameters. A `comptime` mark on a parameter is `S001` at the mark. `(fn () -> T)[8]` parses
@@ -175,10 +180,15 @@ def Input.of (ts : Array Token) : Input := Id.run do
       if let j :: _ := open_ then semi := semi.set! j true
   return ⟨ts, close, comma, semi⟩
 
-/-! The context of the parser: the tokens and the syntax depth. -/
+/-!
+The context of the parser: the tokens, the syntax depth, and whether a `{` after a head starts a
+record literal (`records`, F85). The bounds of a `comptime for` read no record literal outside
+brackets, and `expr` reads each bracketed expression with `records` again.
+-/
 structure Ctx where
   input : Input
   depth : Nat
+  records : Bool
 
 /-!
 The state of the parser. `next` is the index of the next token. `high` is the first token of
@@ -237,6 +247,17 @@ def unexpected (t : Token) (what : String) : P α :=
   match t.kind with
   | .error msg => throw ⟨.S001, t.pos, msg⟩
   | _ => throw ⟨.S001, t.pos, "expected " ++ what⟩
+
+/-! The `S001` text "Entry of a record literal" of section 6.2 (F85). -/
+def entryText : String :=
+  "an entry of a record literal is `f: e`, or a name `f` for `f: f`; write the name of the " ++
+    "field before its value"
+
+/-! `S001` "Entry of a record literal" at `t`. A lexical error keeps the message of the lexer. -/
+def badEntry (t : Token) : P α :=
+  match t.kind with
+  | .error msg => throw ⟨.S001, t.pos, msg⟩
+  | _ => throw ⟨.S001, t.pos, entryText⟩
 
 /-! The `S004` texts of section 6.2 with their fix. -/
 def fourPartsText : String :=
@@ -596,7 +617,7 @@ Each function takes one unit of fuel from its caller. The argument `l` is the bi
 mutual
   def expr : Nat → P Node
     | 0 => exhausted
-    | f + 1 => do
+    | f + 1 => withReader (fun c => { c with records := true }) do
       let t ← peek
       if isKw "match" t then
         bump
@@ -742,7 +763,44 @@ mutual
           bump
           suffixes f start ⟨.select start e.expr s.pos v, e.height + 1⟩ place
         | _ => unexpected s "a field name"
+      else if isSym "{" t then
+        if (← read).records && e.expr.isHead then
+          bump
+          let fs ← entries f []
+          let h := height (e.height :: fs.map (·.2))
+          suffixes f start ⟨.record start e.expr (fs.map (·.1)), h⟩ false
+        else return (e, place)
       else return (e, place)
+
+  /--
+  The entries of a record literal after its `{`, up to its `}`, each with the height of its value
+  (F85). An entry is `f: e`, or a name `f` with the value `name f`. A `,` separates two entries,
+  and a `,` can end them. The update form `..b` comes with #841, so `..` is no entry yet.
+  -/
+  def entries : Nat → List (RecordEntry × Nat) → P (List (RecordEntry × Nat))
+    | 0, _ => exhausted
+    | f + 1, acc => do
+      let t ← peek
+      if isSym "}" t then bump; return acc.reverse
+      let .ident n := t.kind | badEntry t
+      bump
+      let v ← entryValue f t.pos n
+      let acc := (.mk ⟨t.pos, n⟩ v.expr, v.height) :: acc
+      if ← acceptSym "}" then return acc.reverse
+      let w ← peek
+      if isSym "," w then bump; entries f acc else unexpected w "`,` or `}`"
+
+  /--
+  The value of an entry after the name `n` at `p`: `:` and an expression, or the name itself
+  before `,` or `}` (a short entry).
+  -/
+  def entryValue : Nat → Pos → String → P Node
+    | 0, _, _ => exhausted
+    | f + 1, p, n => do
+      let u ← peek
+      if isSym ":" u then bump; expr f
+      else if isSym "," u || isSym "}" u then return leaf (.name p n)
+      else badEntry u
 
   def primary : Nat → P (Node × Bool)
     | 0 => exhausted
@@ -971,6 +1029,19 @@ def value (f : Nat) : P Expr := do
   checkHeight start e.height
   return e.expr
 
+/-!
+A bound of a `comptime for` header: an outermost expression that reads no record literal outside
+brackets (F85). Thus the `{` after the second bound opens the body. An `if` or a `match` ends at
+its `}`, and it reads each of its parts in brackets.
+-/
+def bound (f : Nat) : P Expr := do
+  let start := (← peek).pos
+  let t ← peek
+  let e ← (if isKw "if" t || isKw "match" t then expr f
+    else withReader (fun c => { c with records := false }) (operand f 1))
+  checkHeight start e.height
+  return e.expr
+
 /-! `x = v;` or `x := v;` after the postfix form `e`, or else an expression statement. -/
 def placeStmt (f : Nat) (start : Pos) (e : Node) (place : Bool) : P Stmt := do
   let t ← peek
@@ -1143,14 +1214,15 @@ mutual
           bump
           let i ← ident
           kw "in"
-          let lo ← value f
+          let lo ← bound f
           sym ".."
-          let hi ← value f
+          let hi ← bound f
           return .ctFor t.pos i lo hi (← block f)
         else unexpected u "`if` or `for`"
       | .keyword "type" => aliasDecl f t.pos .alias
       | .symbol "{" => return .block t.pos (← block f)
-      | .ident _ | .symbol "@" =>
+      | .ident _ | .symbol "@" => withReader (fun c => { c with records := true }) do
+        -- A statement reads record literals, as `expr` does.
         let (e, place) ← postfixExpr f
         placeStmt f t.pos e place
       | _ =>
@@ -1459,7 +1531,7 @@ error comes only after a parse without another error.
 -/
 def parse (depth : Nat) (tokens : List Token) : Except Error (List Item) := do
   let ts := tokens.toArray
-  let (items, s) ← ((items (32 * (ts.size + 1)) []).run ⟨Input.of ts, depth⟩).run ⟨0, none⟩
+  let (items, s) ← ((items (32 * (ts.size + 1)) []).run ⟨Input.of ts, depth, true⟩).run ⟨0, none⟩
   match s.high with
   | some p => throw ⟨.S001, p, heightText depth⟩
   | none => return items
@@ -1475,7 +1547,7 @@ def parseExpr (depth : Nat) (s : String) : Except Error Expr := do
     let t ← peek
     unless t.kind == .eof do unexpected t "the end of the expression"
     return e
-  let (e, st) ← (act.run ⟨Input.of ts, depth⟩).run ⟨0, none⟩
+  let (e, st) ← (act.run ⟨Input.of ts, depth, true⟩).run ⟨0, none⟩
   match st.high with
   | some p => throw ⟨.S001, p, heightText depth⟩
   | none => return e

@@ -156,6 +156,43 @@ def recordOf (pos : Pos) (t : Ty) (fs : List Ty) (ps : List Pos) (vs : List Val)
   let xs ← (fs.zip (ps.zip vs)).mapM fun (ft, q, v) => typedUse pos ft false v (.field q)
   made pos (.mkRecord t xs.toArray)
 
+/-! The `S010` text "Record literal of no struct" of section 6.2 for the head text `x` (F85). -/
+def noStructText (x : String) : String :=
+  s!"`{x}` is not a struct type; a record literal needs a struct before `\{`"
+
+/-! The `S007` text "Field twice in a record literal" for the field `f` with a value at `b`. -/
+def fieldTwiceText (f : String) (b : Pos) : String :=
+  s!"the field `{f}` has a value here and at {b.line}:{b.col}; give each field one value"
+
+/-! The `S007` text "Field without a value" for the struct type `t` and the field `f`. -/
+def noValueText (t f : String) : String :=
+  s!"the record literal of `{t}` has no value for `{f}`; give it a value, or take the rest " ++
+    "from a value with `..v`"
+
+/-!
+Steps 5 to 8 of a record literal of the struct type `t` with the fields `fs` at `pos` (F85,
+section 5.6). `es` holds each entry in written order: the name of its field, the position of its
+value, and its value. The copies paid before. Each entry finds its field by the symbol of its name
+(`fieldBy`, `S010` "No field"). A second entry of a field is `S007`. Then the value gets its typed
+use at the field, as an argument of a constructor does. A field without an entry is `S007`
+at `pos`. The record then takes its fields in declaration order, and it checks its depth and
+charges its size (`made`). The update form `..b` comes with #841.
+-/
+def recordLit (pos : Pos) (t : Ty) (fs : Array (String × Ty)) (es : List (Ident × Pos × Val)) :
+    M Agg := do
+  let mut seen : Array (Option Pos) := .replicate fs.size none
+  let mut parts : Array (Option Agg) := .replicate fs.size none
+  for (f, q, v) in es do
+    let (k, ft) ← fieldBy f.pos ((← read).field f.pos) f.name t t.text
+    if let some b := seen[k]?.join then fail .S007 f.pos (fieldTwiceText f.name b)
+    seen := seen.set! k (some f.pos)
+    parts := parts.set! k (some (← typedUse pos ft false v (.field q)))
+  let mut xs := #[]
+  for ((x, _), k) in fs.zipIdx do
+    let some a := parts[k]?.join | fail .S007 pos (noValueText t.text x)
+    xs := xs.push a
+  made pos (.mkRecord t xs)
+
 /-!
 The assignment at `pos` of the result `o` to a local without a type that holds `held` (section
 5.4). The local has the type of its value. A handle with a handle type thus gives the typed use

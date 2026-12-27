@@ -38,6 +38,10 @@ The Rust front end copies the dump byte for byte, so these rules fix each byte:
   expression (ADR 0046), for example `(method (name "insn") (path "b" "bits") ((num 7)))`.
 - A bit range prints as `(range <base> <hi> <lo>)` (F82), for example
   `(range (name "x") (num 7) (num 4))`. A bit index is an `index`.
+- A record literal prints as `(record <head> <entries> <base>)` (F85). Its entries are a `List` in
+  written order, and an entry prints as a pair `(<name> <value>)`, for example `("a" (name "x"))`.
+  The base is an `Option`, and it is `none` until the update form of #841:
+  `(record (name "P") (("a" (name "x"))) none)`.
 - An `import` prints as `(import <dep> <name>)`. A `pub` item prints as `(pub <item>)`. An
   `extern module` prints as `(extern <name> <domains> <key> <body>)`.
 - A `module` prints as `(module <name> <params> <domains> <attach> <body>)`. An attachment
@@ -152,6 +156,7 @@ mutual
     | .«match» _ s arms => Arm.dumpsTo (s.dumpTo (acc ++ "(match ") ++ " (") arms ++ "))"
     | .builtin _ a => a.dumpTo (acc ++ "(builtin " ++ a.builtin.name ++ " (") ++ "))"
     | .range _ b h l => l.dumpTo (h.dumpTo (b.dumpTo (acc ++ "(range ") ++ " ") ++ " ") ++ ")"
+    | .record _ h fs => RecordEntry.dumpsTo (h.dumpTo (acc ++ "(record ") ++ " (") fs ++ ") none)"
 
   /-- The operands of a builtin, as `Expr.dumpsTo` dumps the list of them. -/
   def BuiltinArgs.dumpTo (acc : String) : BuiltinArgs → String
@@ -198,6 +203,15 @@ mutual
     | [] => acc
     | [a] => a.dumpTo acc
     | a :: as => Arm.dumpsTo (a.dumpTo acc ++ " ") as
+
+  def RecordEntry.dumpTo (acc : String) : RecordEntry → String
+    | .mk f v => v.dumpTo (acc ++ "(" ++ ident f ++ " ") ++ ")"
+
+  /-- `sepTo RecordEntry.dumpTo`, which the recursion needs as its own function. -/
+  def RecordEntry.dumpsTo (acc : String) : List RecordEntry → String
+    | [] => acc
+    | [a] => a.dumpTo acc
+    | a :: as => RecordEntry.dumpsTo (a.dumpTo acc ++ " ") as
 end
 
 /-! The module of an `inst`: its name, or `(path <quals> <module>)`. -/
@@ -338,6 +352,11 @@ pattern without binders prints without parentheses. A binder `none` prints as `_
 A builtin `@name(args)` is a primary. In a type, it prints as in an expression, and an index
 after it needs no parentheses.
 
+A record literal `P { f: e, g }` is a postfix form (F85). It prints on one line, with a space inside
+each brace, and `P {}` without an entry. An entry whose value is the name of its field prints in the
+short form `f`. A bound of a `comptime for` prints in parentheses when a record literal is on its
+spine (`Expr.bare`), because the parser reads no record literal there outside brackets.
+
 A path prints its parts with `::` between them. An import prints as `import dep as name;`, and a
 `pub` item as `pub ` and its item.
 -/
@@ -377,7 +396,8 @@ parentheses, so such a call starts with `(`.
 def Expr.numLead : Expr → Bool
   | .num .. => true
   | .call _ f _ => !(f matches .field ..) && f.numLead
-  | .index _ b _ | .field _ b _ | .select _ b _ _ | .method _ b _ _ | .range _ b _ _ => b.numLead
+  | .index _ b _ | .field _ b _ | .select _ b _ _ | .method _ b _ _ | .range _ b _ _
+  | .record _ b _ => b.numLead
   | _ => false
 
 /-!
@@ -410,6 +430,31 @@ def Pattern.print : Pattern → String
   | .variant _ h t v bs =>
     let binders := if bs.isEmpty then "" else "(" ++ args (bs.map Pattern.binderText) ++ ")"
     headText h ++ t.name ++ "::" ++ v.name ++ binders
+
+/-! The value `v` is the name `f`, so its entry prints in the short form (F85). -/
+def Expr.short (f : String) : Expr → Bool
+  | .name _ n => n == f
+  | _ => false
+
+/-!
+A record literal on the spine of `e` (F85). The spine is `e`, and the operand of a unary or a
+binary operator and the base of a postfix form on the spine. A part in parentheses counts too, so
+the rule bounds the parts outside brackets.
+-/
+def Expr.bare : Expr → Bool
+  | .record .. => true
+  | .unary _ _ a => a.bare
+  | .binary _ _ l r => l.bare || r.bare
+  | .call _ b _ | .index _ b _ | .field _ b _ | .select _ b .. | .method _ b .. | .range _ b .. =>
+    b.bare
+  | _ => false
+
+/-! The context of a bound of a `comptime for`: parentheses for a record literal on its spine. -/
+def Expr.boundLevel (e : Expr) : Nat := if e.bare then postfixLevel + 1 else 0
+
+/-! The text of the record literal with the head text `h` and the texts of its parts `xs`. -/
+def Print.recordText (h : String) (xs : List String) : String :=
+  h ++ (if xs.isEmpty then " {}" else " { " ++ args xs ++ " }")
 
 /-! The text of the arms of a `match` from the text of each arm. -/
 def Print.armsText (arms : List String) : String := String.join (arms.map (" " ++ · ++ ","))
@@ -447,6 +492,7 @@ mutual
         "match (" ++ s.print 0 ++ ") {" ++ armsText (arms.map Arm.print) ++ " }"
       | .builtin _ a => "@" ++ a.builtin.name ++ "(" ++ args a.print ++ ")"
       | .range _ b h l => b.print postfixLevel ++ "[" ++ h.print 0 ++ ":" ++ l.print 0 ++ "]"
+      | .record _ h fs => recordText (h.print postfixLevel) (fs.map RecordEntry.print)
     if e.level < ctx then "(" ++ text ++ ")" else text
 
   def TypeExpr.print : TypeExpr → String
@@ -474,6 +520,9 @@ mutual
 
   def Arm.print : Arm → String
     | .mk p v => p.print ++ " => " ++ v.print 0
+
+  def RecordEntry.print : RecordEntry → String
+    | .mk f v => if v.short f.name then f.name else f.name ++ ": " ++ v.print 0
 end
 
 /-!
@@ -540,8 +589,9 @@ mutual
       ++ "\n"
     | .ctIf _ c y (some n) => indent d ++ "comptime if (" ++ c.print 0 ++ ") "
       ++ Stmt.body d y ++ " else " ++ Stmt.body d n ++ "\n"
-    | .ctFor _ i lo hi b => indent d ++ "comptime for " ++ i.name ++ " in " ++ lo.print 0
-      ++ " .. " ++ hi.print 0 ++ " " ++ Stmt.body d b ++ "\n"
+    | .ctFor _ i lo hi b => indent d ++ "comptime for " ++ i.name ++ " in "
+      ++ lo.print lo.boundLevel ++ " .. " ++ hi.print hi.boundLevel ++ " " ++ Stmt.body d b
+      ++ "\n"
     | .block _ b => indent d ++ Stmt.body d b ++ "\n"
     | .expr _ v => indent d ++ v.print 0 ++ ";\n"
     | .alias _ n ty => indent d ++ "type " ++ n.name ++ " = " ++ ty.print ++ ";\n"

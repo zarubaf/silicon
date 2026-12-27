@@ -57,7 +57,10 @@ parts. Such a path is in an expression, a pattern, a type, or the module of an `
 covers the calls in a type position of slice 6a, with the parentheses of a function type callee,
 and the attachment `conforms c(xs) using p(ys)` of a module. It covers the domain map
 `with { c = p, ... }` of an `instance` of slice 6b: each entry is two names (`Stmt.mapPrintable`).
-It covers the bit range `x[hi:lo]` of ADR 0049, also as a place (F82).
+It covers the bit range `x[hi:lo]` of ADR 0049, also as a place (F82). It covers the record
+literal `P { f: e, g }` of ADR 0052 (F85). Its head is a name, a path, or an index of a head
+(`Expr.isHead`), and the name of each entry is a name. A bound of a `comptime for` with a record
+literal on its spine prints in parentheses (`Expr.boundLevel`).
 -/
 namespace Silicon.Source
 
@@ -102,6 +105,7 @@ def Expr.erase : Expr → Expr
   | .«match» _ s arms => .«match» Pos.zero s.erase (arms.map Arm.erase)
   | .builtin _ a => .builtin Pos.zero a.erase
   | .range _ b h l => .range Pos.zero b.erase h.erase l.erase
+  | .record _ h fs => .record Pos.zero h.erase (fs.map RecordEntry.erase)
 
 def TypeExpr.erase : TypeExpr → TypeExpr
   | .name _ n => .name Pos.zero n
@@ -126,6 +130,9 @@ def BuiltinArgs.erase : BuiltinArgs → BuiltinArgs
   | .struct x => .struct x.erase
   | .field b k => .field b.erase k.erase
   | .ports x => .ports x.erase
+
+def RecordEntry.erase : RecordEntry → RecordEntry
+  | .mk f v => .mk f.erase v.erase
 end
 
 def Stmt.erase : Stmt → Stmt
@@ -248,6 +255,7 @@ mutual
     | .«match» _ s arms => s.printable && Arm.printableAll arms
     | .builtin _ a => a.ok && a.printable
     | .range _ b h l => b.printable && h.printable && l.printable
+    | .record _ h fs => h.isHead && h.printable && RecordEntry.printableAll fs
 
   def BuiltinArgs.printable : BuiltinArgs → Bool
     | .typeOf x | .typeInfo x | .struct x | .ports x => x.printable
@@ -285,6 +293,13 @@ mutual
   def Arm.printableAll : List Arm → Bool
     | [] => true
     | a :: as => a.printable && Arm.printableAll as
+
+  def RecordEntry.printable : RecordEntry → Bool
+    | .mk f v => validName f.name && v.printable
+
+  def RecordEntry.printableAll : List RecordEntry → Bool
+    | [] => true
+    | a :: as => a.printable && RecordEntry.printableAll as
 end
 
 /-! The form of a port: a scalar name, or a family key or an `as` key that is printable. -/
@@ -423,13 +438,18 @@ theorem Expr.ind (motive : Expr → Prop)
       motive (.match pos s arms))
     (case20 : ∀ pos a, (∀ x ∈ a.list, motive x) → motive (.builtin pos a))
     (case21 : ∀ pos b h l, motive b → motive h → motive l → motive (.range pos b h l))
+    (case22 : ∀ pos h fs, motive h → (∀ f v, RecordEntry.mk f v ∈ fs → motive v) →
+      motive (.record pos h fs))
     (e : Expr) : motive e :=
-  Expr.erase.induct motive (fun a => ∀ x ∈ a.list, motive x)
+  Expr.erase.induct motive (fun r => ∀ f v, r = .mk f v → motive v)
+    (fun a => ∀ x ∈ a.list, motive x)
     (fun a => ∀ q v, a = .mk q v → motive v) (fun _ => True)
     (fun _ => True) case1 case2 case3 case4 case5 case6
     case7 case8 case9 case10 case11 case12 case13 case14 (fun p t n _ ih => case15 p t n ih)
     case16 (fun p ps r _ _ => case17 p ps r) case18
     (fun p s arms ihs ih => case19 p s arms ihs fun q v h => ih _ h q v rfl) case20 case21
+    (fun p h fs ihh ih => case22 p h fs ihh fun f v hm => ih _ hm f v rfl)
+    (fun _ _ ih _ _ h => by cases h; exact ih)
     (fun _ ih _ h => by simp only [BuiltinArgs.list, List.mem_singleton] at h; exact h ▸ ih)
     (fun _ ih _ h => by simp only [BuiltinArgs.list, List.mem_singleton] at h; exact h ▸ ih)
     (fun _ ih _ h => by simp only [BuiltinArgs.list, List.mem_singleton] at h; exact h ▸ ih)
@@ -453,7 +473,7 @@ theorem TypeExpr.ind (motive : TypeExpr → Prop)
     (case7 : ∀ pos a, motive (.builtin pos a))
     (case8 : ∀ pos h q n, motive (.path pos h q n))
     (case9 : ∀ pos b xs, motive b → motive (.call pos b xs)) (t : TypeExpr) : motive t :=
-  TypeExpr.erase.induct (fun _ => True) (fun _ => True) (fun _ => True)
+  TypeExpr.erase.induct (fun _ => True) (fun _ => True) (fun _ => True) (fun _ => True)
     (fun p => ∀ m t, p = .mk m t → motive t) motive
     (fun _ _ => trivial) (fun _ _ => trivial)
     (fun _ _ => trivial) (fun _ _ => trivial) (fun _ _ _ _ => trivial)
@@ -462,7 +482,8 @@ theorem TypeExpr.ind (motive : TypeExpr → Prop)
     (fun _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial)
     (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ => trivial)
     (fun _ _ _ _ _ => trivial) (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial)
-    (fun _ _ _ => trivial) (fun _ _ _ _ _ _ _ => trivial) (fun _ _ => trivial)
+    (fun _ _ _ => trivial) (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial)
+    (fun _ _ _ => trivial) (fun _ _ => trivial)
     (fun _ _ => trivial) (fun _ _ => trivial)
     (fun _ _ _ _ => trivial) (fun _ _ => trivial) (fun _ _ _ => trivial)
     (fun _ _ ih _ _ h => by cases h; exact ih) case1 (fun p b xs ih _ => case2 p b xs ih) case3
@@ -506,17 +527,18 @@ theorem TypeExpr.ind (motive : TypeExpr → Prop)
   cases q <;> simp [Pattern.erase, List.map_map, Function.comp_def, Option.map_map]
 
 private theorem erase_erase_all :
-    (∀ e : Expr, e.erase.erase = e.erase) ∧ (∀ a : BuiltinArgs, a.erase.erase = a.erase) ∧
+    (∀ e : Expr, e.erase.erase = e.erase) ∧ (∀ r : RecordEntry, r.erase.erase = r.erase) ∧
+      (∀ a : BuiltinArgs, a.erase.erase = a.erase) ∧
       (∀ a : Arm, a.erase.erase = a.erase) ∧ (∀ p : FnParam, p.erase.erase = p.erase) ∧
       ∀ t : TypeExpr, t.erase.erase = t.erase := by
   apply Expr.erase.mutual_induct <;> intros <;>
     simp_all [Expr.erase, BuiltinArgs.erase, TypeExpr.erase, FnParam.erase, Arm.erase,
-      List.map_map]
+      RecordEntry.erase, List.map_map]
 
 @[simp] theorem Expr.erase_erase (e : Expr) : e.erase.erase = e.erase := erase_erase_all.1 e
 
 @[simp] theorem TypeExpr.erase_erase (t : TypeExpr) : t.erase.erase = t.erase :=
-  erase_erase_all.2.2.2.2 t
+  erase_erase_all.2.2.2.2.2 t
 
 @[simp] theorem BuiltinArgs.builtin_erase (a : BuiltinArgs) : a.erase.builtin = a.builtin := by
   cases a <;> simp [BuiltinArgs.erase, BuiltinArgs.builtin]
@@ -575,11 +597,38 @@ theorem Expr.numLead_erase (e : Expr) : e.erase.numLead = e.numLead := by
   rw [Expr.numLead_erase]
   cases a <;> simp [Expr.erase]
 
+@[simp] theorem Expr.isHead_erase (e : Expr) : e.erase.isHead = e.isHead := by
+  induction e using Expr.ind with
+  | case9 p b xs ihb _ => simp [Expr.erase, Expr.isHead, ihb]
+  | _ => simp [Expr.erase, Expr.isHead]
+
+@[simp] theorem Expr.short_erase (f : String) (e : Expr) : e.erase.short f = e.short f := by
+  cases e <;> simp [Expr.erase, Expr.short]
+
+@[simp] theorem Expr.bare_erase (e : Expr) : e.erase.bare = e.bare := by
+  induction e using Expr.ind with
+  | _ => simp_all [Expr.erase, Expr.bare]
+
+@[simp] theorem Expr.boundLevel_erase (e : Expr) : e.erase.boundLevel = e.boundLevel := by
+  simp [Expr.boundLevel]
+
 private theorem print_erase_all :
     (∀ e : Expr, ∀ c, e.erase.print c = e.print c) ∧
+      (∀ r : RecordEntry, r.erase.print = r.print) ∧
       (∀ a : BuiltinArgs, a.erase.print = a.print) ∧ (∀ a : Arm, a.erase.print = a.print) ∧
       (∀ p : FnParam, p.erase.print = p.print) ∧ ∀ t : TypeExpr, t.erase.print = t.print := by
   apply Expr.erase.mutual_induct
+  case case22 =>
+    intro p h fs ihh ih c
+    have hm : List.map (fun x => x.erase.print) fs = List.map RecordEntry.print fs :=
+      List.map_congr_left fun x hx => ih x hx
+    simp only [Expr.erase]
+    conv => lhs; rw [Expr.print.eq_def]
+    conv => rhs; rw [Expr.print.eq_def]
+    simp only [Expr.level, ihh, List.map_map, Function.comp_def, hm] <;> rfl
+  case case23 =>
+    intro f v ih
+    simp only [RecordEntry.erase, RecordEntry.print, ih, Ident.erase_name, Expr.short_erase]
   case case19 =>
     intro p s arms ihs ih c
     have hm : List.map (fun x => x.erase.print) arms = List.map Arm.print arms :=
@@ -588,7 +637,7 @@ private theorem print_erase_all :
     conv => lhs; rw [Expr.print.eq_def]
     conv => rhs; rw [Expr.print.eq_def]
     simp only [Expr.level, ihs, List.map_map, Function.comp_def, hm] <;> rfl
-  case case27 =>
+  case case29 =>
     intro q v ih
     simp [Arm.erase, Arm.print, ih, Pattern.print_erase]
   case case8 =>
@@ -630,7 +679,7 @@ private theorem print_erase_all :
     conv => lhs; rw [Expr.print.eq_def]
     conv => rhs; rw [Expr.print.eq_def]
     simp only [Expr.level, BuiltinArgs.builtin_erase, ih] <;> rfl
-  case case22 | case23 | case24 | case25 | case26 =>
+  case case24 | case25 | case26 | case27 | case28 =>
     intros
     simp_all [BuiltinArgs.erase, BuiltinArgs.print]
   case case17 =>
@@ -641,10 +690,10 @@ private theorem print_erase_all :
     conv => lhs; rw [Expr.print.eq_def]
     conv => rhs; rw [Expr.print.eq_def]
     simp only [Expr.level, ihr, List.map_map, Function.comp_def, hm] <;> rfl
-  case case28 =>
+  case case30 =>
     intro m t ih
     simp [FnParam.erase, FnParam.print, ih]
-  case case30 | case37 =>
+  case case32 | case39 =>
     intro p b xs ihb ih
     have hm : List.map (fun x => Expr.print 0 x.erase) xs = List.map (Expr.print 0) xs :=
       List.map_congr_left fun x hx => ih x hx 0
@@ -653,23 +702,23 @@ private theorem print_erase_all :
     conv => rhs; rw [TypeExpr.print.eq_def]
     simp only [List.map_map, Function.comp_def, hm, ihb]
     cases b <;> simp only [TypeExpr.erase] <;> rfl
-  case case32 =>
+  case case34 =>
     intro p ts ih
     have hm : List.map (fun t => t.erase.print) ts = List.map TypeExpr.print ts :=
       List.map_congr_left fun t ht => ih t ht
     simp [TypeExpr.erase, TypeExpr.print, List.map_map, Function.comp_def, hm]
-  case case34 =>
+  case case36 =>
     intro p ps r ih ihr
     have hm : List.map (fun x => x.erase.print) ps = List.map FnParam.print ps :=
       List.map_congr_left fun x hx => ih x hx
     simp [TypeExpr.erase, TypeExpr.print, List.map_map, Function.comp_def, hm, ihr]
-  case case29 | case31 | case33 =>
+  case case31 | case33 | case35 =>
     intros
     simp_all [TypeExpr.erase, TypeExpr.print]
-  case case35 =>
+  case case37 =>
     intro p a ih
     simp [TypeExpr.erase, TypeExpr.print, ih]
-  case case36 =>
+  case case38 =>
     intros
     simp [TypeExpr.erase, TypeExpr.print]
   all_goals
@@ -683,7 +732,7 @@ theorem Expr.print_erase (e : Expr) : ∀ c, e.erase.print c = e.print c :=
   print_erase_all.1 e
 
 theorem TypeExpr.print_erase (t : TypeExpr) : t.erase.print = t.print :=
-  print_erase_all.2.2.2.2 t
+  print_erase_all.2.2.2.2.2 t
 
 theorem Stmt.lines_erase (l : List Stmt) (h : ∀ s ∈ l, ∀ d, s.erase.print d = s.print d) :
     ∀ d, Stmt.lines d (l.map Stmt.erase) = Stmt.lines d l := by
@@ -792,6 +841,10 @@ theorem Arm.printableAll_eq (as : List Arm) :
     Arm.printableAll as = as.all Arm.printable := by
   induction as <;> simp_all [Arm.printableAll]
 
+theorem RecordEntry.printableAll_eq (fs : List RecordEntry) :
+    RecordEntry.printableAll fs = fs.all RecordEntry.printable := by
+  induction fs <;> simp_all [RecordEntry.printableAll]
+
 @[simp] theorem Pattern.printable_erase (q : Pattern) : q.erase.printable = q.printable := by
   cases q with
   | variant _ h t v bs =>
@@ -813,17 +866,26 @@ private theorem printable_erase_all :
     (∀ e : Expr, e.erase.printable = e.printable) ∧
       ∀ t : TypeExpr, t.erase.printable = t.printable := by
   suffices h : (∀ e : Expr, e.erase.printable = e.printable) ∧
+      (∀ r : RecordEntry, r.erase.printable = r.printable) ∧
       (∀ a : BuiltinArgs, a.erase.printable = a.printable) ∧
       (∀ a : Arm, a.erase.printable = a.printable) ∧
       (∀ p : FnParam, p.erase.printable = p.printable) ∧
-      ∀ t : TypeExpr, t.erase.printable = t.printable from ⟨h.1, h.2.2.2.2⟩
+      ∀ t : TypeExpr, t.erase.printable = t.printable from ⟨h.1, h.2.2.2.2.2⟩
   apply Expr.erase.mutual_induct
+  case case22 =>
+    intro p h fs ihh ih
+    simp only [Expr.erase, Expr.printable, ihh, RecordEntry.printableAll_eq, List.all_map,
+      Function.comp_def, Expr.isHead_erase]
+    rw [all_congr_mem ih]
+  case case23 =>
+    intro f v ih
+    simp only [RecordEntry.erase, RecordEntry.printable, ih, Ident.erase_name]
   case case19 =>
     intro p s arms ihs ih
     simp only [Expr.erase, Expr.printable, ihs, Arm.printableAll_eq, List.all_map,
       Function.comp_def]
     rw [all_congr_mem ih]
-  case case27 =>
+  case case29 =>
     intro q v ih
     simp only [Arm.erase, Arm.printable, ih, Pattern.printable_erase]
   case case17 =>
@@ -831,10 +893,10 @@ private theorem printable_erase_all :
     simp only [Expr.erase, Expr.printable, ihr, FnParam.printableAll_eq, List.all_map,
       Function.comp_def]
     rw [all_congr_mem ih]
-  case case28 =>
+  case case30 =>
     intro m t ih
     simp only [FnParam.erase, FnParam.printable, ih]
-  case case34 =>
+  case case36 =>
     intro p ps r ih ihr
     simp only [TypeExpr.erase, TypeExpr.printable, ihr, FnParam.printableAll_eq, List.all_map,
       Function.comp_def]
@@ -857,23 +919,23 @@ private theorem printable_erase_all :
   case case20 =>
     intro p a ih
     simp only [Expr.erase, Expr.printable, BuiltinArgs.ok_erase, ih]
-  case case22 | case23 | case24 | case25 | case26 =>
+  case case24 | case25 | case26 | case27 | case28 =>
     intros
     simp_all [BuiltinArgs.erase, BuiltinArgs.printable]
-  case case30 | case37 =>
+  case case32 | case39 =>
     intro p b xs ihb ih
     simp only [TypeExpr.erase, TypeExpr.printable, ihb, Expr.printableAll_eq, List.all_map,
       Function.comp_def, List.isEmpty_map]
     rw [all_congr_mem ih]
-  case case32 =>
+  case case34 =>
     intro p ts ih
     simp only [TypeExpr.erase, TypeExpr.printable, TypeExpr.printableAll_eq, List.all_map,
       Function.comp_def, List.isEmpty_map]
     rw [all_congr_mem ih]
-  case case35 =>
+  case case37 =>
     intro p a ih
     simp only [TypeExpr.erase, TypeExpr.printable, BuiltinArgs.ok_erase, ih]
-  case case36 =>
+  case case38 =>
     intro p h q n
     cases h <;> simp [TypeExpr.erase, TypeExpr.printable]
   case case18 =>
