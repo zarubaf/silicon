@@ -409,6 +409,20 @@ pub enum Expr {
         hi: Box<Expr>,
         lo: Box<Expr>,
     },
+    /// The record literal `head { f: e, g }` of ADR 0052 (F85), at the position of its head. The
+    /// entries keep their written order. A short entry `f` holds the value `name f`.
+    Record {
+        pos: Pos,
+        head: Box<Expr>,
+        fields: Vec<RecordEntry>,
+    },
+}
+
+/// An entry of a record literal: the name of a field and its value (F85).
+#[cfg_attr(test, derive(Clone, Debug, PartialEq, Eq))]
+pub struct RecordEntry {
+    pub name: Ident,
+    pub value: Expr,
 }
 
 /// The function of a receiver call (ADR 0046): a name, or a path with the fields of `Expr::Path`.
@@ -860,7 +874,8 @@ impl Expr {
             | Expr::Builtin { pos, .. }
             | Expr::ArrayType { pos, .. }
             | Expr::FnType { pos, .. }
-            | Expr::Range { pos, .. } => *pos,
+            | Expr::Range { pos, .. }
+            | Expr::Record { pos, .. } => *pos,
         }
     }
 
@@ -906,6 +921,10 @@ impl Expr {
             Expr::Match { scrut, arms, .. } => {
                 take_expr(scrut, work);
                 work.extend(arms.drain(..).map(|arm| Pending::Expr(arm.value)));
+            }
+            Expr::Record { head, fields, .. } => {
+                take_expr(head, work);
+                work.extend(fields.drain(..).map(|f| Pending::Expr(f.value)));
             }
             Expr::ArrayType { elem, len, .. } => {
                 take_type(elem, work);

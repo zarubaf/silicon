@@ -777,7 +777,9 @@ impl<'a> Lower<'a> {
                 params: self.fn_params(node)?,
                 ret: Box::new(self.type_expr(&node.children().find(is_type)?)?),
             }),
-            CallExpr | MethodExpr | IndexExpr | FieldExpr | SelectExpr => self.postfix(node, pos),
+            CallExpr | MethodExpr | IndexExpr | FieldExpr | SelectExpr | RecordExpr => {
+                self.postfix(node, pos)
+            }
             UnitExpr => Some(Expr::Unit { pos }),
             TupleExpr => Some(Expr::Tuple {
                 pos,
@@ -798,6 +800,20 @@ impl<'a> Lower<'a> {
             }),
             _ => None,
         }
+    }
+
+    /// An entry of a record literal. A short entry `f` gets the value `name f` at the name.
+    fn record_entry(&self, node: &SyntaxNode) -> Option<crate::ast::RecordEntry> {
+        let name = self.ident(node)?;
+        let value = match node.children().find(is_expr) {
+            Some(value) => self.expr(&value)?,
+            None => Expr::Name {
+                pos: name.pos,
+                id: self.id(),
+                name: name.name.clone(),
+            },
+        };
+        Some(crate::ast::RecordEntry { name, value })
     }
 
     fn arm(&self, node: &SyntaxNode) -> Option<Arm> {
@@ -896,6 +912,15 @@ impl<'a> Lower<'a> {
                 base: operand()?,
                 args: self.args(node)?,
             }),
+            RecordExpr => Some(Expr::Record {
+                pos,
+                head: operand()?,
+                fields: node
+                    .children()
+                    .filter(|n| n.kind() == RecordEntry)
+                    .map(|entry| self.record_entry(&entry))
+                    .collect::<Option<_>>()?,
+            }),
             FieldExpr => Some(Expr::Field {
                 pos,
                 base: operand()?,
@@ -955,5 +980,6 @@ fn is_expr(node: &SyntaxNode) -> bool {
             | BuiltinExpr
             | ArrayTypeExpr
             | FnTypeExpr
+            | RecordExpr
     )
 }

@@ -56,6 +56,7 @@ struct parse::ast::Key
 struct parse::ast::Nat
 struct parse::ast::NodeId
 struct parse::ast::Param
+struct parse::ast::RecordEntry
 struct parse::ast::StructField
 struct parse::ast::Variant
 use syntax::Pos as parse::ast::Pos

@@ -228,7 +228,9 @@ impl Parser<'_> {
             Some(IfKw) => Some("if"),
             _ => None,
         };
+        let records = std::mem::replace(&mut self.records, true);
         let res = self.expr_form(start);
+        self.records = records;
         // An inner expression ends before this one, so the mark is that of the whole value.
         self.conditional = conditional;
         res
@@ -248,6 +250,20 @@ impl Parser<'_> {
                 p.binary(0)
             }
         })
+    }
+
+    /// A bound of a `comptime for` (F85, Lean `bound`): an `if` or a `match` as an expression,
+    /// else the operators by precedence with no record literal outside a pair of brackets. Thus
+    /// the `{` after the second bound opens the body.
+    pub(crate) fn bound(&mut self) -> Res {
+        if matches!(self.cur(), Some(IfKw | MatchKw)) {
+            return self.expr();
+        }
+        let start = self.offset();
+        let records = std::mem::replace(&mut self.records, false);
+        let res = self.outermost(start, |p| p.binary(0));
+        self.records = records;
+        res
     }
 
     /// `match (x) { p => e, }`. A `,` can end the arms. The height is 1 plus the largest height
@@ -480,6 +496,8 @@ impl Parser<'_> {
         let checkpoint = self.checkpoint();
         let at_builtin = self.is(At);
         let mut place = self.is(Ident) && self.next() != Some(ColonColon);
+        // A head of a record literal: a name, a path, or an index of a head (F85).
+        let mut head = self.is(Ident);
         self.primary()?;
         if at_builtin {
             place = self.ast_place;
@@ -487,14 +505,25 @@ impl Parser<'_> {
         let mut ast_place = self.ast_place;
         let mut height = self.height;
         loop {
-            match self.cur() {
+            let suffix = self.cur();
+            match suffix {
                 Some(LParen) => {
                     place = false;
                     ast_place = false;
                     self.chain_at(checkpoint, CallExpr, height, |p| p.arg_list(RParen, true))?;
                 }
                 Some(LBracket) => {
-                    self.chain_at(checkpoint, IndexExpr, height, Self::index_args)?;
+                    let mut range = false;
+                    self.chain_at(checkpoint, IndexExpr, height, |p| {
+                        range = p.index_args()?;
+                        Some(())
+                    })?;
+                    head = head && !range;
+                }
+                Some(LBrace) if self.records && head => {
+                    place = false;
+                    ast_place = false;
+                    self.chain_at(checkpoint, RecordExpr, height, Self::record_body)?;
                 }
                 Some(Dot) if matches!(self.next(), Some(Dec | Hex | Bin)) => {
                     self.chain_at(checkpoint, SelectExpr, height, |p| {
@@ -541,6 +570,9 @@ impl Parser<'_> {
                 }
                 _ => break,
             }
+            if suffix != Some(LBracket) {
+                head = false;
+            }
             height = height.max(self.height) + 1;
         }
         self.height = height;
@@ -552,13 +584,15 @@ impl Parser<'_> {
     /// The inside of the `[` of a postfix form, up to its `]` (F82, Lean `bracket`): the
     /// arguments of an index, or the bounds `hi:lo` of a bit range. Only a `:` after the first
     /// expression starts a range. A range has exactly two bounds, so a `,` after `lo` is
-    /// `S001` with the text of an index.
-    fn index_args(&mut self) -> Res {
+    /// `S001` with the text of an index. The result tells whether the form is a bit range.
+    fn index_args(&mut self) -> Option<bool> {
+        let mut range = false;
         self.node(ArgList, |p| {
             p.expect(LBracket, "`[`")?;
             p.expr()?;
             let mut height = p.height;
-            if p.eat(Colon) {
+            range = p.eat(Colon);
+            if range {
                 p.expr()?;
                 height = height.max(p.height);
             } else {
@@ -570,7 +604,48 @@ impl Parser<'_> {
             p.expect(RBracket, "`,` or `]`")?;
             p.height = height;
             Some(())
-        })
+        })?;
+        Some(range)
+    }
+
+    /// The entries of a record literal in its braces (F85, Lean `entries`): `f: e`, or a name `f`
+    /// for `f: f`, with a `,` between two and an optional `,` at the end. Another entry is `S001`
+    /// "Entry of a record literal". The update form `..b` comes with #841.
+    fn record_body(&mut self) -> Res {
+        self.expect(LBrace, "`{`")?;
+        let mut height = 0;
+        while !self.eat(RBrace) {
+            if !self.is(Ident) {
+                return self.bad_entry();
+            }
+            self.node(RecordEntry, |p| {
+                p.bump();
+                if p.eat(Colon) {
+                    p.expr()
+                } else if matches!(p.cur(), Some(Comma | RBrace)) {
+                    p.height = 1;
+                    Some(())
+                } else {
+                    p.bad_entry()
+                }
+            })?;
+            height = height.max(self.height);
+            if self.eat(RBrace) {
+                break;
+            }
+            self.expect(Comma, "`,` or `}`")?;
+        }
+        self.height = height;
+        Some(())
+    }
+
+    /// `S001` "Entry of a record literal" at the current token (design section 6.2).
+    fn bad_entry(&mut self) -> Res {
+        self.syntax_error(
+            "an entry of a record literal is `f: e`, or a name `f` for `f: f`; write the name of \
+             the field before its value",
+        );
+        None
     }
 
     /// The arguments between a pair of delimiters, with an optional trailing comma. The

@@ -32,7 +32,7 @@ impl Parser<'_> {
             if self.offset() == before {
                 self.start(ErrorNode);
                 self.bump();
-                self.skip_item();
+                self.skip_item(false);
                 self.finish_node();
             }
         }
@@ -40,6 +40,7 @@ impl Parser<'_> {
 
     /// An item: an import, `pub` and an item that can follow it, or such an item.
     fn item(&mut self, kind: SyntaxKind) {
+        let constant = kind == ConstKw || (kind == PubKw && self.next() == Some(ConstKw));
         let res = match kind {
             ImportKw => self.node(ImportItem, Self::import_item),
             PubKw => self.node(PubItem, Self::pub_item),
@@ -47,7 +48,7 @@ impl Parser<'_> {
         };
         if res.is_none() {
             self.start(ErrorNode);
-            self.skip_item();
+            self.skip_item(constant);
             self.finish_node();
         }
     }
@@ -110,8 +111,9 @@ impl Parser<'_> {
     }
 
     /// Skips to the end of the item: after its `;` or its closing brace, or before the
-    /// next item.
-    fn skip_item(&mut self) {
+    /// next item. A `const` item ends only at its `;`, because a `}` in its value closes a record
+    /// literal (F85).
+    fn skip_item(&mut self, constant: bool) {
         let mut braces = 0;
         while let Some(kind) = self.cur() {
             match kind {
@@ -119,7 +121,7 @@ impl Parser<'_> {
                 RBrace if braces > 0 => {
                     braces -= 1;
                     self.bump();
-                    if braces == 0 {
+                    if braces == 0 && !constant {
                         return;
                     }
                     continue;
