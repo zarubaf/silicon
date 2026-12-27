@@ -563,6 +563,25 @@ impl Evaluator<'_> {
         }
     }
 
+    /// The marked name of a struct, an enum, or a function `name` of the file `file`, as Lean
+    /// `Package.itemName`: in a member of a directory, the stem and `::` come before the name
+    /// (section 7.1, F83). A module keeps its bare name (`item_text`).
+    fn member_text<'n>(&self, i: usize, file: usize, name: &'n str) -> Cow<'n, str> {
+        if self.tys.named(i) {
+            return Cow::Borrowed("");
+        }
+        Cow::Owned(self.member_name(file, name))
+    }
+
+    /// The marked name `name` of the file `file` with the stem of a member before it.
+    fn member_name(&self, file: usize, name: &str) -> String {
+        let pkg = self.file.package_of(file);
+        match self.file.stem(file) {
+            Some(stem) => package::mark(pkg, &format!("{stem}::{name}")).into_owned(),
+            None => package::mark(pkg, name).into_owned(),
+        }
+    }
+
     fn target(&self, id: NodeId) -> Option<Target> {
         match self.names {
             Names::Top => self.top.and_then(|t| t.target(id)),
