@@ -1761,18 +1761,19 @@ def space (w : Package.Workspace (List Source.Item)) : Space :=
       sp.bases ++ [sp.items.size], sp.tables.push (names sp.items.size f)⟩
 
 /-!
-Runs `act` in the item scope of the file `file` of `w` with the items `items`, which start at the
-index `base`. The result is the first `S002` (pass 2), the first `S003` (pass 3), and the result
-of `act`.
+Runs `act` in the item scope of the file `file` of `w`, of the package with the number `pkg`
+(`Package.Workspace.table`), with the items `items`, which start at the index `base`. The file
+takes the alias table of its package. The result is the first `S002` (pass 2), the first `S003`
+(pass 3), and the result of `act`.
 -/
-def scope (w : Package.Workspace (List Source.Item)) (sp : Space) (file base : Nat)
+def scope (w : Package.Workspace (List Source.Item)) (sp : Space) (file pkg base : Nat)
     (items : List Source.Item) (act : M α) : Option Error × Option Error × α :=
   let walk : M α := do
     for (it, i) in items.zipIdx do
       bindItem (itemName it) (base + i)
     modify fun s => { s with scopes := 1 }
     act
-  let aliases := if file == 0 then w.aliases else ((w.packages[file - 1]?).map (·.aliases)).getD {}
+  let aliases := if pkg == 0 then w.aliases else ((w.packages[pkg - 1]?).map (·.aliases)).getD {}
   let ctx : File := ⟨sp.items, (sp.tables[file]?).getD {}, sp.pubs, aliases, sp.tables,
     w.packages.map (·.id.name), w.externs, w.namespaces⟩
   let (out, s) := (walk.run ctx).run ⟨{}, 0, 0, 0, 0, {}, none, none, 0⟩
@@ -1787,8 +1788,9 @@ comes first, so the index of a root item is its index in the root file.
 -/
 def resolve (w : Package.Workspace (List Source.Item)) : Except Error (Array Item) :=
   let sp := space w
+  let table := w.table
   let r := (w.files.zip sp.bases).zipIdx.map fun ((f, base), file) =>
-    scope w sp file base f (f.toArray.mapM item)
+    scope w sp file (Package.packageOf table file) base f (f.toArray.mapM item)
   match r.findSome? (·.1), r.findSome? (·.2.1) with
   | some e, _ => .error e
   | none, some e => .error e
@@ -1800,7 +1802,7 @@ or its first `S003`.
 -/
 def resolveExpr (w : Package.Workspace (List Source.Item)) (e : Source.Expr) :
     Except Error Expr :=
-  match scope w (space w) 0 0 w.root (expr e) with
+  match scope w (space w) 0 0 0 w.root (expr e) with
   | (some e, _, _) => .error e
   | (none, some e, _) => .error e
   | (none, none, out) => .ok out

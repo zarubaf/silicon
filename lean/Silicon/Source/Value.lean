@@ -652,8 +652,8 @@ The package token and the name of the item `x` in a serialization. The mark of a
 (`Package.mark`) gives its token. `ids` holds the `PackageId` of each package in index order.
 -/
 def itemToken (ids : Array Package.Id) (x : String) : List String :=
-  let (f, y) := Package.unmark x
-  [(Package.Token.ofFile f).render ids, y]
+  let (k, y) := Package.unmark x
+  [(Package.Token.ofPackage k).render ids, y]
 
 /-!
 The canonical serialization of section 7.1. `ids` holds the `PackageId` of each package in index

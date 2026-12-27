@@ -625,7 +625,8 @@ mutual
           let qs ← params n (ps.map fun q => .mk (q.mode == .mut) q.ty)
           return (qs, ← typeExpr n ret)
         let _ ← fnTy p qs r
-        return ⟨.static (.function i (Package.mark u.pos.file u.name) qs.toArray r), false, none⟩
+        let f := Package.mark ((← read).package u.pos.file) u.name
+        return ⟨.static (.function i f qs.toArray r), false, none⟩
       | _ => fail .S010 p s!"`{x}` is not a value"
   termination_by (n + 1, 1)
 
@@ -963,7 +964,7 @@ mutual
       Elab.modifyBody fun b =>
         { b with children := b.children.push ⟨path, c, p, u.name.name, js⟩ }
       -- The converted arguments paid for their sizes, so the type adds no charge.
-      let t := Ty.inst i (Package.mark m.pos.file m.name) (tvs.map (·.2)).toArray
+      let t := Ty.inst i (Package.mark ((← read).package m.pos.file) m.name) (tvs.map (·.2)).toArray
       bindLocal u.id ⟨none, false, .handle (.inst k path c t), true⟩
     | _ => pure ()
   termination_by (n, 6)
@@ -1067,13 +1068,14 @@ mutual
         if let some (.module y b) := s.names[x.name]? then
           fail .S019 pos (Elab.externalTakenText x.name x.key y b)
         let k := s.done.size
+        let pkg := (← read).package m.pos.file
         modify fun t => { t with
           inst.names := t.inst.names.insert x.name (.extern x.key pos),
           inst.externs := t.inst.externs.insert x.key (k, pos, Elab.externSig names c),
           inst.done := t.inst.done.push
-            ⟨⟨.ofFile m.pos.file, m.name, []⟩, c, w.body, used, mp, none⟩ }
+            ⟨⟨.ofPackage pkg, m.name, []⟩, c, w.body, used, mp, none⟩ }
         return (c, k)
-    let id : InstantiationId := ⟨.ofFile m.pos.file, m.name, tvs.map (·.2)⟩
+    let id : InstantiationId := ⟨.ofPackage ((← read).package m.pos.file), m.name, tvs.map (·.2)⟩
     let key ← Elab.serialize pos id
     let s := (← get).inst
     match s.table[key]? with
@@ -1086,7 +1088,8 @@ mutual
       | none => fail .S019 pos s!"the instantiation of `{m.name}` is not in the table"
     | none => nested pos do
       let ctx ← read
-      let pre := if m.pos.file == 0 then none else ctx.prefixes[m.pos.file - 1]?
+      let pkg := ctx.package m.pos.file
+      let pre := if pkg == 0 then none else ctx.prefixes[pkg - 1]?
       let name := moduleName ctx.digest id pre key
       charge pos (byteSize name)
       let text := encode name
@@ -1180,18 +1183,19 @@ def run (budget : Budget) (items : Array Resolve.Item) (act : Nat → M α) (top
 The value of a static expression in the file scope, the used fuel, and the records. The
 expression has the symbols of the entry after the items. It belongs to no instantiation, so it
 runs in the mode of the `eval` command (section 9.4). `ids` holds the `PackageId` of each package
-in index order, so a record charges the full package token (section 7.1). `paths` holds the path
-in the map of each package, so a record charges its file field (section 8.2).
+in index order, so a record charges the full package token (section 7.1). `files` is the file
+table of the workspace, so a record charges its file field (section 8.2).
 -/
 def observeExpr (budget : Budget) (items : Array Resolve.Item) (e : Resolve.Expr)
-    (ids : Array Package.Id) (paths : Array String) : Array Record × Except Error (Value × Nat) :=
+    (ids : Array Package.Id) (files : Array Package.FileInfo) :
+    Array Record × Except Error (Value × Nat) :=
   observeRun budget items (top := scanTop e) fun n =>
-    withReader (fun c => { c with item := items.size, mode := some .eval, ids, paths }) do
+    withReader (fun c => { c with item := items.size, mode := some .eval, ids, files }) do
       static e.pos (← need e (← eval n e)).value
 
 /-! The value of a static expression in the file scope and the used fuel, without the records. -/
 def evalExpr (budget : Budget) (items : Array Resolve.Item) (e : Resolve.Expr)
-    (ids : Array Package.Id) (paths : Array String) : Except Error (Value × Nat) :=
-  (observeExpr budget items e ids paths).2
+    (ids : Array Package.Id) (files : Array Package.FileInfo) : Except Error (Value × Nat) :=
+  (observeExpr budget items e ids files).2
 
 end Silicon.Source.Eval

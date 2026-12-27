@@ -39,38 +39,39 @@ def Id.serialize (p : Id) : String :=
 
 /-!
 The package token of a serialization (section 7.1). It is the root (`root`), the prelude package
-(`std`), or the package with the file index `file`. The root has no `PackageId`.
+(`std`), or the package with the number `pkg`. The package `i` of the map has the number `i + 1`,
+and the root has the number 0 and no `PackageId`.
 -/
 inductive Token where
   | root
   | std
-  | package (file : Nat)
+  | package (pkg : Nat)
   deriving Repr, DecidableEq, BEq, Inhabited
 
 /-!
 The text of a token in a serialization. `ids` holds the `PackageId` of each package in index
-order, so the package with the file index `f` has the entry `f - 1`. Each item of a package comes
+order, so the package with the number `k` has the entry `k - 1`. Each item of a package comes
 from a file of the workspace, so its entry exists.
 -/
 def Token.render (ids : Array Id) : Token → String
   | .root => "root"
   | .std => "std"
-  | .package f => ids[f - 1]!.serialize
+  | .package k => ids[k - 1]!.serialize
 
-/-! The token of the file `file`: the root for the file 0, else a package. -/
-def Token.ofFile (file : Nat) : Token := if file == 0 then .root else .package file
+/-! The token of the package with the number `pkg`: the root for 0, else a package. -/
+def Token.ofPackage (pkg : Nat) : Token := if pkg == 0 then .root else .package pkg
 
 /-!
-The name `x` of an item of the file `file` in a type or a value. An item of a package carries a
-mark of its file before its name. The mark is the character U+0001, the file index in decimal,
-and the character U+0002. A message replaces the mark with the prefix of the package
-(`expand`), and a serialization with its token (`unmark`). The root has no mark. Thus a type of
-the root keeps its form, and two items of one name in two packages have two names.
+The name `x` of an item of the package with the number `pkg` in a type or a value. An item of a
+package carries a mark of its package before its name. The mark is the character U+0001, the
+number in decimal, and the character U+0002. A message replaces the mark with the prefix of the
+package (`expand`), and a serialization with its token (`unmark`). The root has no mark. Thus a
+type of the root keeps its form, and two items of one name in two packages have two names.
 -/
-def mark (file : Nat) (x : String) : String :=
-  if file == 0 then x else "\x01" ++ toString file ++ "\x02" ++ x
+def mark (pkg : Nat) (x : String) : String :=
+  if pkg == 0 then x else "\x01" ++ toString pkg ++ "\x02" ++ x
 
-/-! The file and the name without its mark of a name that `mark` gives. -/
+/-! The package number and the name without its mark of a name that `mark` gives. -/
 def unmark (x : String) : Nat × String :=
   match x.splitOn "\x01" with
   | ["", rest] =>
@@ -155,6 +156,16 @@ structure Pkg (α : Type) where
   file : α
 
 /-!
+The entry of a file in the file table of a workspace (section 9.7). It holds the number of its
+package (`Token.ofPackage`) and the path of its error line (section 6.2). The root file has no
+path.
+-/
+structure FileInfo where
+  pkg : Nat
+  path : Option String
+  deriving Repr, BEq, Inhabited
+
+/-!
 A workspace (section 9.7): the root file with its alias table, the packages in index order, and
 the extern entries. `namespaces` maps the index of each package with a `lean` entry to its Lean
 namespace (slice 6a). The root has the file index 0. `α` is the content of a file, for example its
@@ -176,18 +187,27 @@ def Workspace.files (w : Workspace α) : List α := w.root :: w.packages.toList.
 /-! The `PackageId` of each package in index order: the package tokens of a serialization. -/
 def Workspace.ids (w : Workspace α) : Array Id := w.packages.map (·.id)
 
-/-! The path in the map of each package in index order. -/
-def Workspace.paths (w : Workspace α) : Array String := w.packages.map (·.path)
+/-!
+The file table of `w` by file index (section 9.7): the package of each file and the path of its
+error line. The root file has the package 0, and the file of the package `i` has the package
+`i + 1` and its path in the map.
+-/
+def Workspace.table (w : Workspace α) : Array FileInfo :=
+  #[⟨0, none⟩] ++ w.packages.mapIdx fun i p => ⟨i + 1, some p.path⟩
+
+/-! The path of the error line of the file `file` in the file table `files`, if it has one. -/
+def pathOf (files : Array FileInfo) (file : Nat) : Option String :=
+  (files[file]?).bind (·.path)
 
 /-!
-The path in the map of the file `file`, with `paths` in index order. The root has no path in the
-map.
+The package number of the file `file` in the file table `files`. A file outside the table keeps
+its index, so a test without a table names each package by its file index.
 -/
-def pathOf (paths : Array String) (file : Nat) : Option String :=
-  if file == 0 then none else paths[file - 1]?
+def packageOf (files : Array FileInfo) (file : Nat) : Nat :=
+  ((files[file]?).map (·.pkg)).getD file
 
-/-! The path in the map of the file `file` of the workspace `w`. -/
-def Workspace.path? (w : Workspace α) (file : Nat) : Option String := pathOf w.paths file
+/-! The path of the error line of the file `file` of the workspace `w`. -/
+def Workspace.path? (w : Workspace α) (file : Nat) : Option String := pathOf w.table file
 
 def Workspace.map (f : α → β) (w : Workspace α) : Workspace β :=
   { root := f w.root, aliases := w.aliases,
@@ -195,12 +215,12 @@ def Workspace.map (f : α → β) (w : Workspace α) : Workspace β :=
     externs := w.externs, namespaces := w.namespaces }
 
 /-!
-The prefix of the file `file` at the level `level` (section 5.6, message form of a dependency
-type). Level 1 is the package name of the map, level 2 adds `@` and the version, and level 3 adds
-the source in parentheses.
+The prefix of the package with the number `pkg` at the level `level` (section 5.6, message form
+of a dependency type). Level 1 is the package name of the map, level 2 adds `@` and the version,
+and level 3 adds the source in parentheses.
 -/
-def Workspace.prefixAt (w : Workspace α) (level file : Nat) : String :=
-  match w.packages[file - 1]? with
+def Workspace.prefixAt (w : Workspace α) (level pkg : Nat) : String :=
+  match w.packages[pkg - 1]? with
   | some p =>
     if level == 1 then p.id.name
     else if level == 2 then s!"{p.id.name}@{p.id.version}"
@@ -211,8 +231,8 @@ def Workspace.prefixAt (w : Workspace α) (level file : Nat) : String :=
 The message `s` with the prefix of its package and `::` at each mark (`mark`). The message takes
 the lowest level at which the packages that it names have different prefixes. Pass 0 rejects two
 entries with one name, version, and source, so level 3 always separates them. The bound of a
-message can cut a mark (`Source.boundText`). The rest of a cut mark is its file digits, and they
-print nothing.
+message can cut a mark (`Source.boundText`). The rest of a cut mark is its digits, and they print
+nothing.
 -/
 def Workspace.expand (w : Workspace α) (s : String) : String :=
   match s.splitOn "\x01" with
@@ -222,8 +242,8 @@ def Workspace.expand (w : Workspace α) (s : String) : String :=
       match part.splitOn "\x02" with
       | f :: y :: ys => (f.toNat?, "\x02".intercalate (y :: ys))
       | _ => (none, String.ofList (part.toList.dropWhile Char.isDigit))
-    let files := (pieces.filterMap (·.1)).eraseDups
-    let apart (level : Nat) := (files.map (w.prefixAt level)).eraseDups.length == files.length
+    let pkgs := (pieces.filterMap (·.1)).eraseDups
+    let apart (level : Nat) := (pkgs.map (w.prefixAt level)).eraseDups.length == pkgs.length
     let level := if apart 1 then 1 else if apart 2 then 2 else 3
     pieces.foldl (init := first) fun o (f, y) => match f with
       | some k => o ++ w.prefixAt level k ++ "::" ++ y
