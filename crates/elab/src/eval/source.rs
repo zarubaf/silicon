@@ -139,9 +139,11 @@ fn expr(e: &Expr, ctx: u8, out: &mut String) {
             args(xs, out);
             out.push(']');
         }
-        Expr::Record { head, fields, .. } => {
+        Expr::Record {
+            head, fields, base, ..
+        } => {
             expr(head, POSTFIX, out);
-            if fields.is_empty() {
+            if fields.is_empty() && base.is_none() {
                 out.push_str(" {}");
             } else {
                 out.push_str(" { ");
@@ -154,6 +156,14 @@ fn expr(e: &Expr, ctx: u8, out: &mut String) {
                         out.push_str(": ");
                         expr(&f.value, 0, out);
                     }
+                }
+                // The base prints last at the level 0, as Lean `Expr.print` writes it.
+                if let Some(b) = base {
+                    if !fields.is_empty() {
+                        out.push_str(", ");
+                    }
+                    out.push_str("..");
+                    expr(b, 0, out);
                 }
                 out.push_str(" }");
             }
