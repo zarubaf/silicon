@@ -174,8 +174,8 @@ pub struct Resolved {
     steps: u64,
     /// The `PackageId` of each package in index order.
     ids: Vec<package::PackageId>,
-    /// The path in the map of each package in index order.
-    map_paths: Vec<String>,
+    /// The file table of the workspace (`package::Workspace::table`).
+    table: Vec<package::FileInfo>,
 }
 
 /// What a path through an import needs, as the context of Lean `Resolve` holds it. A step of a
@@ -185,7 +185,8 @@ pub(crate) struct Paths {
     /// Whether each user item has the `pub` mark, by its index. Its length is the number of
     /// user items.
     pubs: Vec<bool>,
-    /// The alias table of each file: the index of the package of each dependency name.
+    /// The alias table of the package of each file: the index of the package of each dependency
+    /// name.
     aliases: Vec<package::Aliases>,
     /// The name of each package, by its index.
     packages: Vec<String>,
@@ -262,12 +263,19 @@ impl Resolved {
         &self.ids
     }
 
-    /// The path in the map of the file with the index `file`, as Lean `Workspace.path?`. The
+    /// The path in the map of the file with the index `file`, as Lean `Package.pathOf`. The
     /// root has no path in the map. A record names a position in a dependency by it (section
     /// 8.2).
     #[must_use]
     pub fn map_path(&self, file: usize) -> Option<&str> {
-        self.map_paths.get(file.checked_sub(1)?).map(String::as_str)
+        self.table.get(file)?.path.as_deref()
+    }
+
+    /// The package number of the file with the index `file`, as Lean `Package.packageOf`: the
+    /// mark and the token of its items (`package::mark`).
+    #[must_use]
+    pub fn package_of(&self, file: usize) -> usize {
+        self.table.get(file).map_or(file, |f| f.package)
     }
 
     /// The extern entry of the map for the extern module item `i` of [`Resolved::ast`]. It is
@@ -361,11 +369,19 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
     let depth = parsed.files().map(|(_, d)| *d).max().unwrap_or(1);
     let roots = parsed.root.0.len();
     let ids = parsed.packages.iter().map(|p| p.id.clone()).collect();
-    let map_paths = parsed.packages.iter().map(|p| p.path.clone()).collect();
+    let file_table = parsed.table();
     let externs = parsed.externs;
     let mut paths = Paths {
-        aliases: std::iter::once(parsed.aliases)
-            .chain(parsed.packages.iter().map(|p| p.aliases.clone()))
+        aliases: file_table
+            .iter()
+            .map(|f| match f.package.checked_sub(1) {
+                Some(k) => parsed
+                    .packages
+                    .get(k)
+                    .map(|p| p.aliases.clone())
+                    .unwrap_or_default(),
+                None => parsed.aliases.clone(),
+            })
             .collect(),
         packages: parsed.packages.iter().map(|p| p.id.name.clone()).collect(),
         namespaces: parsed.namespaces,
@@ -413,7 +429,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
         implicit_domains: table.implicit_domains,
         steps: table.steps,
         ids,
-        map_paths,
+        table: file_table,
     })
 }
 
