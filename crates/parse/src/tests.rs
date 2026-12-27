@@ -2845,3 +2845,64 @@ fn a_concatenation_needs_two_operands_and_a_single_hash_is_no_token() {
          `if` expression in parentheses to use it as an operand"
     );
 }
+
+/// The `S001` text "Minus before a width call" of design section 6.2 (F84).
+const MINUS_WIDTH: &str = "a `-` before `1.u(8)` or `1.s(8)` applies after the call, not to the \
+    number; write the value, for example `255.u(8)`, or a signed value, for example `(-1).s(8)`";
+
+#[test]
+fn a_minus_before_a_width_call_is_s001_at_the_minus() {
+    for (e, col) in [
+        ("-1.u(8)", 14),
+        ("- 1.u(8)", 14),
+        ("-1.s(8)", 14),
+        ("-0x13.u(8)", 14),
+        ("-0b1.s(8)", 14),
+        ("-1.std::prelude::u(8)", 14),
+        ("-1.b::s(8)", 14),
+        ("--1.u(8)", 15),
+        ("a + -1.u(8)", 18),
+        ("(-1.u(8))", 15),
+        ("-1.u(8)[3:0]", 14),
+    ] {
+        let input = format!("const X: T = {e};");
+        assert_eq!(first_error(&input), Some((Code::S001, 1, col)), "{e}");
+        assert_eq!(parse(&input).errors[0].message, MINUS_WIDTH, "{e}");
+    }
+    for (e, want) in [
+        ("-(1.u(8))", "(unary neg (method (num 1) \"u\" ((num 8))))"),
+        ("(-1).s(8)", "(method (unary neg (num 1)) \"s\" ((num 8)))"),
+        (
+            "-x.u(8)",
+            "(unary neg (method (name \"x\") \"u\" ((num 8))))",
+        ),
+        (
+            "a - 1.u(8)",
+            "(binary sub (name \"a\") (method (num 1) \"u\" ((num 8))))",
+        ),
+        ("-1.f(8)", "(unary neg (method (num 1) \"f\" ((num 8))))"),
+        ("-1.u", "(unary neg (field (num 1) \"u\"))"),
+        ("~1.u(8)", "(unary inv (method (num 1) \"u\" ((num 8))))"),
+    ] {
+        assert_eq!(expr_dump(e), want, "{e}");
+    }
+    // A pattern takes no call: `-1.u(8)` there is the `S001` of a pattern at the `.`.
+    assert_eq!(
+        first_error("fn f(x: Int) -> Int { return match (x) { -1.u(8) => 1, _ => 0 }; }"),
+        Some((Code::S001, 1, 44))
+    );
+}
+
+proptest! {
+    #[test]
+    fn a_minus_before_any_width_call_is_s001(
+        n in "(0|[1-9][0-9]{0,5}|0x[0-9a-fA-F]{1,6}|0b[01]{1,8})",
+        g in "(u|s|std::prelude::u|std::prelude::s|b::u|a::b::s)",
+        space in "( ?)",
+    ) {
+        let input = format!("const X: T = -{space}{n}.{g}(8);");
+        prop_assert_eq!(first_error(&input), Some((Code::S001, 1, 14)));
+        let wrapped = format!("const X: T = -({n}.{g}(8));");
+        prop_assert!(parse(&wrapped).errors.is_empty());
+    }
+}
