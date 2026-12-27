@@ -83,39 +83,46 @@ struct, and a selector the element type of a tuple. An index selects the element
 array or a tuple. The checks and their texts are those of a step on a reference of `t`
 (`fieldBy`, `selectKey`, `pickKey`). An index checks its range against the length of the type.
 A bit index of a `UInt[W]` gives `Bool` after the checks 2 to 4 of section 5.2 (F82). A bit range
-gives `UInt[hi - lo + 1]`. The walk makes no `extract` node.
+gives `UInt[hi - lo + 1]`. The walk makes no `extract` node. The result is the number of the part
+and its type. A bit and a bit range give the low bit as the number.
 -/
-def tyStep (t : Ty) : QueryStep → M Ty
+def tyStepKey (t : Ty) : QueryStep → M (Nat × Ty)
   | .field q y _ shown => do
     noEnumField q shown (some t)
-    if t matches .struct .. then return (← fieldBy q y shown t (partText t)).2
+    if t matches .struct .. then return ← fieldBy q y shown t (partText t)
     fail .S010 q s!"{partText t} has no field `{shown}`"
   | .select q r i => do
     noEnumField q (toString i) (some t)
     match t with
     | .tuple ts =>
       match ts[i]? with
-      | some u => pure u
+      | some u => pure (i, u)
       | none => fail .S013 r s!"the selector {i} is out of range for {partText t}"
     | _ => fail .S010 q s!"the selector `.{i}` needs a tuple, not {partText t}"
   | .index q r k => do
     match t with
     | .array e n => do
-      let _ ← within r n k
-      return e
-    | .tuple ts => return ts[← within r ts.size k]
+      let j ← within r n k
+      return (j.val, e)
+    | .tuple ts => do
+      let j ← within r ts.size k
+      return (j.val, ts[j])
     | .uint w => do
-      let _ ← bitIndex r w k
-      return .bool
+      return (← bitIndex r w k, .bool)
     | _ =>
       if otherData t then fail .S010 q (bitIndexText (partText t) t.info.width)
       fail .S010 q (indexText (partText t))
   | .range q hp lp hi lo => do
     match t with
-    | .uint w => return .uint (← rangeBounds hp lp w hi lo).2
+    | .uint w => do
+      let (l, n) ← rangeBounds hp lp w hi lo
+      return (l, .uint n)
     | _ =>
       let container := t matches .array .. | .tuple _ | .list _
       rangeKind q (partText t) (some t) container (t matches .type)
+
+/-! The type that the step `s` on a part of the data type `t` selects (`tyStepKey`). -/
+def tyStep (t : Ty) (s : QueryStep) : M Ty := do return (← tyStepKey t s).2
 
 /-!
 The fix `{h}` of "String index in a query" for the query `g` (section 6.2).
