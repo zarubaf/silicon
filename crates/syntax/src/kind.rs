@@ -84,6 +84,8 @@ kinds! {
     Shr,
     AmpAmp,
     PipePipe,
+    /// `##`: the concatenation of ADR 0049 (F86). A single `#` is no token.
+    HashHash,
     // Punctuation and operators of one character.
     LParen,
     RParen,

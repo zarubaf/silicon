@@ -126,6 +126,7 @@ const OPERATORS: &[(&str, SyntaxKind)] = &[
     (">>", SyntaxKind::Shr),
     ("&&", SyntaxKind::AmpAmp),
     ("||", SyntaxKind::PipePipe),
+    ("##", SyntaxKind::HashHash),
     ("(", SyntaxKind::LParen),
     (")", SyntaxKind::RParen),
     ("{", SyntaxKind::LBrace),
