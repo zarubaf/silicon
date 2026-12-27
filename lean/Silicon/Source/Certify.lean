@@ -309,7 +309,7 @@ def run (o : Cli.Opts) (file top out : String) : M Unit := do
   -- Step 1: pass 0 and the elaboration.
   let inputs ← match ← Cli.readInputs file o.deps with
     | .ok i => pure i
-    | .error e => throw (.outcome { root := "" } (.error e))
+    | .error e => throw (.outcome (("" : String) : Cli.Files) (.error e))
   let w := inputs.workspace
   let c ← match Cli.elabChecked o w top Names.sha16 with
     | .ok c => pure c

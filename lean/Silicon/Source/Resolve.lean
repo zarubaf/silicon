@@ -839,8 +839,8 @@ item, without their `pub` marks. `pubs` holds the mark of each item. The context
 item scope of the current file, which maps each item name to its index. A receiver call looks up
 its name there, past each local. The prelude structs have the indices after the items of all
 files. A path through an import needs three tables. These are the alias table of the current
-file (`aliases`), the item scope of each file (`tables`), and the package name of each package
-(`packages`). The package `k` has the file `k + 1`. `externs` holds the extern entries of the map,
+file (`aliases`), the exports of each package by its number (`exports`, `Space.exports`), and the
+package name of each package (`packages`). `externs` holds the extern entries of the map,
 and `namespaces` the Lean namespace of each package with a `lean` entry (slice 6a).
 -/
 structure File where
@@ -848,7 +848,7 @@ structure File where
   names : Names
   pubs : Array Bool := #[]
   aliases : Package.Aliases := {}
-  tables : Array Names := #[]
+  exports : Array Names := #[]
   packages : Array String := #[]
   externs : Package.Externs := {}
   namespaces : Std.TreeMap Nat String compare := {}
@@ -1109,7 +1109,7 @@ def pkgItem (i : Nat) (x : Ident) : M (Option Nat) := do
   let some (.«import» _ d _) := c.items[i]? | return none
   let some k := c.aliases.get? d.name | return none
   let p := (c.packages[k]?).getD ""
-  match (c.tables[k + 1]?).bind (·.get? x.name) with
+  match (c.exports[k + 1]?).bind (·.get? x.name) with
   | none => recordUnknown ⟨.S003, x.pos, noItemText p x.name⟩; return none
   | some j =>
     if c.pubs[j]?.getD false then return some j
@@ -1785,19 +1785,30 @@ def names (base : Nat) (items : List Source.Item) : Names :=
 /-!
 The workspace `w` as the walk needs it. It holds the items of all files in index order without
 their `pub` marks, and the mark of each item. It also holds the index of the first item of each
-file, and the item scope of each file.
+file, and the item scope of each file. `exports` holds the items of each package by its number,
+for a path `a::x` (section 9.7): the union of the item scopes of its files. A later item of one
+name wins, as in `names`. Two items of one name in one package are `S002`, which comes before each
+`S003` of a path.
 -/
 structure Space where
   items : Array Source.Item
   pubs : Array Bool
   bases : List Nat
   tables : Array Names
+  exports : Array Names
 
 def space (w : Package.Workspace (List Source.Item)) : Space :=
-  w.files.foldl (init := ⟨#[], #[], [], #[]⟩) fun sp f =>
+  let table := w.table
+  let start : Space := ⟨#[], #[], [], #[], Array.replicate (w.packages.size + 1) {}⟩
+  w.files.zipIdx.foldl (init := start) fun sp (f, file) =>
     let us := f.map unpub
+    -- The table covers each file, and `exports` has an entry for each package of the table, so
+    -- neither look-up falls back.
+    let k := Package.packageOf table file
+    let ex := (us.zipIdx.foldl (init := (sp.exports[k]?).getD {}) fun t ((it, _), i) =>
+      t.insert (itemName it).name (sp.items.size + i))
     ⟨sp.items ++ (us.map (·.1)).toArray, sp.pubs ++ (us.map (·.2)).toArray,
-      sp.bases ++ [sp.items.size], sp.tables.push (names sp.items.size f)⟩
+      sp.bases ++ [sp.items.size], sp.tables.push (names sp.items.size f), sp.exports.set! k ex⟩
 
 /-!
 Runs `act` in the item scope of the file `file` of `w`, of the package with the number `pkg`
@@ -1813,7 +1824,7 @@ def scope (w : Package.Workspace (List Source.Item)) (sp : Space) (file pkg base
     modify fun s => { s with scopes := 1 }
     act
   let aliases := if pkg == 0 then w.aliases else ((w.packages[pkg - 1]?).map (·.aliases)).getD {}
-  let ctx : File := ⟨sp.items, (sp.tables[file]?).getD {}, sp.pubs, aliases, sp.tables,
+  let ctx : File := ⟨sp.items, (sp.tables[file]?).getD {}, sp.pubs, aliases, sp.exports,
     w.packages.map (·.id.name), w.externs, w.namespaces⟩
   let (out, s) := (walk.run ctx).run ⟨{}, 0, 0, 0, 0, {}, none, none, 0⟩
   (s.dup, s.unknown, out)
@@ -1841,7 +1852,7 @@ or its first `S003`.
 -/
 def resolveExpr (w : Package.Workspace (List Source.Item)) (e : Source.Expr) :
     Except Error Expr :=
-  match scope w (space w) 0 0 0 w.root (expr e) with
+  match scope w (space w) 0 0 0 w.rootFiles.flatten (expr e) with
   | (some e, _, _) => .error e
   | (none, some e, _) => .error e
   | (none, none, out) => .ok out
