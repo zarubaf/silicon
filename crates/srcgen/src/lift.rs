@@ -197,6 +197,7 @@ fn checked<T>(expected: usize, values: &[T]) -> Result<&[T], VectorLen> {
 /// `resize` and a shift with an `or`.
 /// The third number after the groups, when it is odd, binds each leaf of a
 /// group with a part binding (ADR 0052), else the group has one `:=`.
+/// The fourth number after the groups spells a record value (`Shape::literals`).
 ///
 /// # Errors
 /// Returns the first core form that source cannot express.
@@ -231,10 +232,12 @@ pub fn lift(design: &Design, tape: &[u32]) -> Result<Lifted, Unsupported> {
     let ranges = numbers.next().is_some_and(|n| n % 2 == 1);
     let width_calls = numbers.next().is_some_and(|n| n % 2 == 1);
     let parts = numbers.next().is_some_and(|n| n % 2 == 1);
+    let literals = numbers.next().unwrap_or(0);
     for shape in shapes.values_mut() {
         shape.ranges = ranges;
         shape.width_calls = width_calls;
         shape.parts = parts;
+        shape.literals = literals;
     }
     lift_shaped(design, &shapes)
 }
@@ -422,6 +425,7 @@ fn env_of<'a>(
             .get(m.name.text.as_str())
             .is_some_and(|s| s.width_calls),
         parts: shapes.get(m.name.text.as_str()).is_some_and(|s| s.parts),
+        literals: shapes.get(m.name.text.as_str()).map_or(0, |s| s.literals),
     };
     for p in &m.ports {
         // The reset of a clocked module is its domain, not a value.
@@ -584,7 +588,9 @@ fn group_lines(
                 Stmt::Assign { out, expr, .. } => Some((out.text.as_str(), expr)),
                 _ => None,
             })?;
-            sections.assigns.extend(g.binds(gname, &parts, env.parts));
+            sections
+                .assigns
+                .extend(g.binds(gname, &parts, env.parts, env.literals));
         }
         Home::Wire => {
             let parts = leaves(g, m, env, |s| match s {
@@ -594,7 +600,9 @@ fn group_lines(
             sections
                 .wires
                 .push(format!("    wire {gname}: {};", g.ty()));
-            sections.assigns.extend(g.binds(gname, &parts, env.parts));
+            sections
+                .assigns
+                .extend(g.binds(gname, &parts, env.parts, env.literals));
         }
         Home::Reg | Home::RegNoReset => {
             let value = if g.home == Home::RegNoReset {
@@ -620,7 +628,7 @@ fn group_lines(
                         }
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                g.literal(&resets)
+                g.value(None, &resets, env.literals)
             };
             sections
                 .regs
@@ -629,7 +637,9 @@ fn group_lines(
                 Stmt::Next { reg, expr, .. } => Some((reg.text.as_str(), expr)),
                 _ => None,
             })?;
-            sections.assigns.extend(g.binds(gname, &parts, env.parts));
+            sections
+                .assigns
+                .extend(g.binds(gname, &parts, env.parts, env.literals));
         }
     }
     Ok(())
@@ -769,7 +779,8 @@ fn statement(s: &Stmt, env: &Env<'_>, out: &mut Sections) -> Result<(), Unsuppor
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 let target = format!("{n}.{}", name(&g.name)?);
-                out.assigns.extend(g.binds(&target, &parts, env.parts));
+                out.assigns
+                    .extend(g.binds(&target, &parts, env.parts, env.literals));
             }
         }
         Stmt::Mem { name, .. } | Stmt::Write { mem: name, .. } => {
@@ -1054,6 +1065,7 @@ mod tests {
             ranges: true,
             width_calls: false,
             parts: false,
+            literals: 0,
         };
         let shapes = HashMap::from([("m0", shape)]);
         let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
@@ -1085,6 +1097,7 @@ mod tests {
             ranges: true,
             width_calls: false,
             parts: false,
+            literals: 0,
         };
         let shapes = HashMap::from([("m0", shape)]);
         let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
@@ -1105,6 +1118,7 @@ mod tests {
             ranges: false,
             width_calls: true,
             parts: false,
+            literals: 0,
         };
         let shapes = HashMap::from([("m0", shape)]);
         let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
@@ -1185,10 +1199,10 @@ mod tests {
         );
         let parts = ["a".to_owned(), "b".to_owned()];
         assert_eq!(
-            g.binds("u.p", &parts, true),
+            g.binds("u.p", &parts, true, 0),
             ["    u.p.f0 := a;", "    u.p.f1 := b;"]
         );
-        assert_eq!(g.binds("p", &parts, false), ["    p := R0(a, b);"]);
+        assert_eq!(g.binds("p", &parts, false, 0), ["    p := R0(a, b);"]);
     }
 
     #[test]
@@ -1484,6 +1498,7 @@ mod tests {
                         ranges,
                         width_calls,
                         parts: false,
+                        literals: 0,
                     },
                 )
             })
@@ -1620,6 +1635,7 @@ mod tests {
             ranges: false,
             width_calls: false,
             parts: false,
+            literals: 0,
             groups: vec![
                 group(
                     "b",
@@ -1661,6 +1677,7 @@ mod tests {
             ranges: false,
             width_calls: false,
             parts: false,
+            literals: 0,
             groups: vec![group(
                 "p",
                 Home::Port(Dir::Input),

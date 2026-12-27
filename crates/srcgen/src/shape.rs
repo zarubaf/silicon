@@ -86,6 +86,49 @@ impl Group {
         }
     }
 
+    /// The value of the group with the source text `parts` of its leaves, spelled as `literals`
+    /// chooses (`Shape::literals`). A record literal names each field, in an order turned by
+    /// `literals / 2`. A field is a data context, so a leaf that only resizes a name to its own
+    /// width reads that name. Such a leaf with the name of its field is a short entry. A random
+    /// design never has one, because `core_ir::gen::label` names no value `f<k>`; only a core
+    /// design with such a port reaches it (#890). In a binding of `target`, such a leaf that
+    /// reads its own field of `target` comes from the base `..target`, as in the hold of a
+    /// register. Else, unless `literals / 2` is a multiple of 4, the base is the zero, which each
+    /// entry overrides.
+    pub fn value(&self, target: Option<&str>, parts: &[String], literals: u32) -> String {
+        let Kind::Record { .. } = self.kind else {
+            return self.literal(parts);
+        };
+        if literals.is_multiple_of(2) {
+            return self.literal(parts);
+        }
+        let zero = self.literal(&[]);
+        let name = zero.strip_suffix("()").unwrap_or(&zero);
+        let n = parts.len();
+        let read = |i: usize| {
+            let open = format!("resize(UInt[{}], ", self.leaf_width(i));
+            parts[i]
+                .strip_prefix(&open)
+                .and_then(|r| r.strip_suffix(')'))
+        };
+        let holds =
+            |i: usize| target.is_some_and(|t| read(i) == Some(format!("{t}.f{i}").as_str()));
+        let mut entries: Vec<String> = (0..n)
+            .map(|k| (k + literals as usize / 2) % n)
+            .filter(|&i| !holds(i))
+            .map(|i| match read(i) {
+                Some(r) if r == format!("f{i}") => r.to_owned(),
+                _ => format!("f{i}: {}", parts[i]),
+            })
+            .collect();
+        match target {
+            Some(t) if (0..n).any(holds) => entries.push(format!("..{t}")),
+            _ if !(literals / 2).is_multiple_of(4) => entries.push(format!("..{zero}")),
+            _ => {}
+        }
+        format!("{name} {{ {} }}", entries.join(", "))
+    }
+
     /// The literal of the port with the source text `parts` of its leaves.
     pub fn literal(&self, parts: &[String]) -> String {
         let list = parts.join(", ");
@@ -100,10 +143,11 @@ impl Group {
     }
 
     /// The `:=` lines that bind the group at `target` to the leaf values `parts`: one whole
-    /// binding of its literal, or with `split` one part binding for each leaf (ADR 0052).
-    pub fn binds(&self, target: &str, parts: &[String], split: bool) -> Vec<String> {
+    /// binding of its value (`value`), or with `split` one part binding for each leaf (ADR 0052).
+    pub fn binds(&self, target: &str, parts: &[String], split: bool, literals: u32) -> Vec<String> {
         if !split {
-            return vec![format!("    {target} := {};", self.literal(parts))];
+            let value = self.value(Some(target), parts, literals);
+            return vec![format!("    {target} := {value};")];
         }
         let part = |i: usize| match self.kind {
             Kind::Tuple => format!(".{i}"),
@@ -182,6 +226,9 @@ pub(super) struct Shape {
     pub width_calls: bool,
     /// The lift binds each leaf of a group with its own part binding, else the whole group.
     pub parts: bool,
+    /// An odd number spells a record value as a record literal of ADR 0052, with its entries
+    /// turned by half the number. Else the record is a positional constructor.
+    pub literals: u32,
 }
 
 impl Shape {
@@ -279,5 +326,6 @@ pub(super) fn draw(
         ranges: false,
         width_calls: false,
         parts: false,
+        literals: 0,
     }
 }
