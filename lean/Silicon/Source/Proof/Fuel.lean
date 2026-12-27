@@ -387,8 +387,11 @@ theorem readHandle_f (p : Pos) (k : Nat) (h : Handle) :
     Follows cap (readHandle p k h) (readHandle p k h) := by
   unfold readHandle; follows [readAgg_f]
 
+theorem untyped_f (q : Pos) : Follows cap (untyped q : M α) (untyped q) := by
+  unfold untyped; follows
+
 theorem baseData_f (p : Pos) (v : Val) : Follows cap (baseData p v) (baseData p v) := by
-  unfold baseData; follows [readHandle_f]
+  unfold baseData; follows [readHandle_f, untyped_f]
 
 mutual
   theorem readPart_f (p : Pos) :
@@ -440,14 +443,14 @@ theorem changesOf_f (o : Out) : Follows cap (changesOf o) (changesOf o) := by
 
 theorem static_f (p : Pos) (v : Val) :
     Follows cap (static p v) (static p v) := by
-  unfold static; follows
+  unfold static; follows [untyped_f]
 
 theorem argHw_f (p : Pos) (v : Val) : Follows cap (argHw p v) (argHw p v) := by
   unfold argHw; follows
 
 theorem test_f (p : Pos) (v : Val) :
     Follows cap (test p v) (test p v) := by
-  unfold test; follows
+  unfold test; follows [untyped_f]
 
 theorem place_f (e : Resolve.Expr) :
     Follows cap (place e) (place e) := by
@@ -455,7 +458,7 @@ theorem place_f (e : Resolve.Expr) :
 
 theorem int_f (p : Pos) (v : Val) :
     Follows cap (int p v) (int p v) := by
-  unfold int; follows
+  unfold int; follows [untyped_f]
 
 theorem unify_f (p : Pos) (op : BinOp) (a b : Value) :
     Follows cap (unify p op a b) (unify p op a b) := by
@@ -513,7 +516,7 @@ theorem hwConvert_f (p : Pos) (f : PrimFn) (t : Ty) (x : Hw) :
   unfold hwConvert; follows [node_f]
 
 theorem known_f (v : Val) : Follows cap (known v) (known v) := by
-  unfold known; follows
+  unfold known; follows [untyped_f]
 
 theorem sums_f (p : Pos) (ps : List Meta) (m : Meta) : Follows cap (sums p ps m) (sums p ps m) := by
   unfold sums; follows
@@ -777,7 +780,7 @@ theorem element_f (p : Pos) (v : Val) : Follows cap (element p v) (element p v) 
   unfold element; follows [baseData_f]
 
 theorem item_f (p : Pos) (v : Val) : Follows cap (item p v) (item p v) := by
-  unfold item; follows [element_f]
+  unfold item; follows [element_f, untyped_f]
 
 theorem made_f (p : Pos) (a : Agg) : Follows cap (made p a) (made p a) := by
   unfold made; follows [bounded_f]
@@ -813,6 +816,10 @@ end
 theorem settle_f (p : Pos) (t : Ty) (v : Val) :
     Follows cap (settle p t v) (settle p t v) := by
   unfold settle; follows [build_f]
+
+theorem staticAt_f (p : Pos) (t : Ty) (v : Val) :
+    Follows cap (staticAt p t v) (staticAt p t v) := by
+  unfold staticAt; follows [conform_f, static_f, settle_f]
 
 theorem handleWrong_f (p : Pos) (t : Ty) (v : Val) :
     Follows cap (handleWrong (α := α) p t v) (handleWrong p t v) := by
@@ -979,8 +986,8 @@ theorem iteration_f (p : Pos) (i : Binder) (v : Int) {x y : M α} (h : Follows c
 theorem copyIn_f (p : Pos) (c : Bool) (q : Resolve.Param) (t : Ty) (a : Actual) :
     Follows cap (copyIn p c q t a) (copyIn p c q t a) := by
   unfold copyIn
-  follows [handleWrong_f, staticValue_f, staticHandle_f, static_f, settle_f, conform_f, typedUse_f,
-    named_f, bindLocal_f]
+  follows [handleWrong_f, staticValue_f, staticHandle_f, static_f, conform_f, staticAt_f,
+    typedUse_f, named_f, bindLocal_f]
 
 theorem noted_f (nt : Option Note) {x y : M α} (h : Follows cap x y) :
     Follows cap (noted nt x) (noted nt y) := by
@@ -1043,7 +1050,7 @@ theorem bindParams_f {ty ty' : Resolve.TypeExpr → M Ty} (h : ∀ t, Follows ca
     (p : Pos) (s : String) (ps : List Resolve.Param) (args : List Val) :
     Follows cap (bindParams ty p s ps args) (bindParams ty' p s ps args) := by
   unfold bindParams
-  follows [h, staticHandle_f, conform_f, static_f, settle_f, bindLocal_f]
+  follows [h, staticHandle_f, conform_f, static_f, staticAt_f, bindLocal_f]
 
 theorem specOf_f {ty ty' : Resolve.TypeExpr → M Ty} (h : ∀ t, Follows cap (ty t) (ty' t))
     (p : Pos) (i : Nat) (x : Ident) (ps : List Resolve.Param) (fs : List Resolve.StructField)
@@ -1304,8 +1311,8 @@ theorem constItem_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (ty : Resolve.TypeExpr) (v : Resolve.Expr) :
     Follows m (constItem k p cp x i ty v) (constItem m p cp x i ty v) := by
   rw [constItem.eq_def k, constItem.eq_def m]
-  follows [he, ht, need_f, copy_f, staticValue_f, staticHandle_f, conform_f, static_f, settle_f,
-    constant_f]
+  follows [he, ht, need_f, copy_f, staticValue_f, staticHandle_f, conform_f, static_f,
+    staticAt_f, constant_f]
 
 theorem name_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (ht : ∀ t, Follows m (typeExpr k t) (typeExpr m t)) (p : Pos) (x : String) (r : Ref) :

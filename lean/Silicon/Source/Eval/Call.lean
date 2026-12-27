@@ -96,7 +96,7 @@ def copyIn (p : Pos) (c : Bool) (q : Resolve.Param) (t : Ty) : Actual → M Unit
         let sp := if c then "an argument of a comptime fn" else "a comptime parameter"
         staticValue p sp v
         staticHandle p sp t
-        pure (.static (← conform p t (← static p (← settle p t v))))
+        pure (.static (← staticAt p t v))
       else typedUse p t true v .value
     bindLocal q.name.id ⟨some t, false, ← named p q.name.id q.name.name.name x, true⟩
   | .place pl => do

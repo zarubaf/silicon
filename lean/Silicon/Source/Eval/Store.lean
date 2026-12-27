@@ -123,14 +123,18 @@ def operand (p : Pos) (x : Resolve.Expr) (v : Val) : M Val := do
 /-! The value of a static position at the node `pos`. Another value there is `S011`. -/
 def static (pos : Pos) : Val → M Value
   | .static v => pure v
-  | .pending q _ => fail .S010 q "`[]` needs the type [T; 0] from its context"
+  | .pending q _ => untyped q
   | v => fail .S011 pos (notStaticText v)
+
+/-! A typed use of `v` at `t` at the static position `pos`: it settles, is static, and converts. -/
+def staticAt (pos : Pos) (t : Ty) (v : Val) : M Value := do
+  conform pos t (← static pos (← settle pos t v))
 
 /-! A static condition. -/
 def test (pos : Pos) : Val → M Bool
   | .static (.bool b) => pure b
   | .static v => fail .S010 pos s!"a condition is a Bool, not {v.text}"
-  | .pending q _ => fail .S010 q "`[]` needs the type [T; 0] from its context"
+  | .pending q _ => untyped q
   | v => fail .S011 pos s!"a static condition needs a static Bool, not {v.text}"
 
 /-! The local of an assignment target and its source name, if it is a `let mut` local. -/
@@ -144,7 +148,7 @@ def place : Resolve.Expr → M (Option (Nat × Slot × String))
 def int (pos : Pos) : Val → M Int
   | .static (.int n) => pure n
   | .static v => fail .S010 pos s!"a loop bound is a static Int, not {v.text}"
-  | .pending q _ => fail .S010 q "`[]` needs the type [T; 0] from its context"
+  | .pending q _ => untyped q
   | v => fail .S011 pos s!"a loop bound is a static Int, not {v.text}"
 
 /-! A static integer next to a finite operand takes the type of that operand. -/

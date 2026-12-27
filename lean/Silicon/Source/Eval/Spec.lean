@@ -24,7 +24,7 @@ def bindParams (ty : Resolve.TypeExpr → M Ty) (p : Pos) (s : String) (ps : Lis
   (ps.zip args).mapM fun (q, v) => do
     let t ← ty q.ty
     staticHandle p s t
-    let w ← conform p t (← static p (← settle p t v))
+    let w ← staticAt p t v
     charge p w.size
     bindLocal q.name.id ⟨some t, false, .static w, true⟩
     return (t, w)

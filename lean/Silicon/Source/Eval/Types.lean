@@ -208,6 +208,10 @@ def atUse (p : Pos) (act : M α) : M α := fun c s =>
   | .ok r => .ok r
   | .error e => .error { e with err.pos := p }
 
+/-! A literal that waits for its type at `q` reaches a use that gives it none (section 5.1). -/
+def untyped (q : Pos) : M α :=
+  fail .S010 q "`[]` needs the type [T; 0] from its context"
+
 def metaLimitText : String :=
   "the metadata of the type can have more than 2^32 bits, the limit of a static Int; " ++
   "use a smaller type"
