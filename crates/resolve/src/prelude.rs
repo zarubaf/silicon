@@ -423,7 +423,7 @@ mod tests {
     use super::{Prelude, STRUCTS, TYPE_NAMES};
 
     /// Each name that `Prelude::of` knows, so that the test sees every prelude type.
-    const ALL: [&str; 30] = [
+    const ALL: [&str; 32] = [
         "Bool",
         "Nat",
         "Int",
@@ -454,6 +454,8 @@ mod tests {
         "Domain",
         "read",
         "reset",
+        "u",
+        "s",
     ];
 
     /// `TYPE_NAMES` holds the prelude types of the resolver, then its prelude structs, as the
