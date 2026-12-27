@@ -465,9 +465,7 @@ impl Parser<'_> {
                     self.chain_at(checkpoint, CallExpr, height, |p| p.arg_list(RParen, true))?;
                 }
                 Some(LBracket) => {
-                    self.chain_at(checkpoint, IndexExpr, height, |p| {
-                        p.arg_list(RBracket, false)
-                    })?;
+                    self.chain_at(checkpoint, IndexExpr, height, Self::index_args)?;
                 }
                 Some(Dot) if matches!(self.next(), Some(Dec | Hex | Bin)) => {
                     self.chain_at(checkpoint, SelectExpr, height, |p| {
@@ -520,6 +518,30 @@ impl Parser<'_> {
         self.place = place;
         self.ast_place = ast_place;
         Some(())
+    }
+
+    /// The inside of the `[` of a postfix form, up to its `]` (F82, Lean `bracket`): the
+    /// arguments of an index, or the bounds `hi:lo` of a bit range. Only a `:` after the first
+    /// expression starts a range. A range has exactly two bounds, so a `,` after `lo` is
+    /// `S001` with the text of an index.
+    fn index_args(&mut self) -> Res {
+        self.node(ArgList, |p| {
+            p.expect(LBracket, "`[`")?;
+            p.expr()?;
+            let mut height = p.height;
+            if p.eat(Colon) {
+                p.expr()?;
+                height = height.max(p.height);
+            } else {
+                while p.eat(Comma) && !p.is(RBracket) {
+                    p.expr()?;
+                    height = height.max(p.height);
+                }
+            }
+            p.expect(RBracket, "`,` or `]`")?;
+            p.height = height;
+            Some(())
+        })
     }
 
     /// The arguments between a pair of delimiters, with an optional trailing comma. The

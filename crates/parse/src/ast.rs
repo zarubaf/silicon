@@ -400,6 +400,13 @@ pub enum Expr {
         params: Vec<FnParam>,
         ret: Box<TypeExpr>,
     },
+    /// The bit range `base[hi:lo]` of ADR 0049 (F82). A bit index `x[i]` is an `Index`.
+    Range {
+        pos: Pos,
+        base: Box<Expr>,
+        hi: Box<Expr>,
+        lo: Box<Expr>,
+    },
 }
 
 /// The function of a receiver call (ADR 0046): a name, or a path with the fields of `Expr::Path`.
@@ -850,7 +857,8 @@ impl Expr {
             | Expr::Match { pos, .. }
             | Expr::Builtin { pos, .. }
             | Expr::ArrayType { pos, .. }
-            | Expr::FnType { pos, .. } => *pos,
+            | Expr::FnType { pos, .. }
+            | Expr::Range { pos, .. } => *pos,
         }
     }
 
@@ -880,6 +888,11 @@ impl Expr {
             Expr::Index { base, args, .. } => {
                 take_expr(base, work);
                 take_exprs(args, work);
+            }
+            Expr::Range { base, hi, lo, .. } => {
+                take_expr(base, work);
+                take_expr(hi, work);
+                take_expr(lo, work);
             }
             Expr::Method { recv, args, .. } => {
                 take_expr(recv, work);

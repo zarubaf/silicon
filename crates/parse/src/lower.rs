@@ -874,6 +874,22 @@ impl<'a> Lower<'a> {
                 callee: self.method_callee(node)?,
                 args: self.args(node)?,
             }),
+            // A `:` in the brackets makes a bit range (F82).
+            IndexExpr
+                if node
+                    .children()
+                    .find(|n| n.kind() == ArgList)
+                    .is_some_and(|list| has(&list, Colon)) =>
+            {
+                let base = operand()?;
+                let mut bounds = self.args(node)?.into_iter();
+                Some(Expr::Range {
+                    pos,
+                    base,
+                    hi: Box::new(bounds.next()?),
+                    lo: Box::new(bounds.next()?),
+                })
+            }
             IndexExpr => Some(Expr::Index {
                 pos,
                 base: operand()?,

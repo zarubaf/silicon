@@ -179,6 +179,12 @@ fn expr(e: &Expr, out: &mut String) {
             sp(out);
             ident(field, out);
         }),
+        Expr::Range { base, hi, lo, .. } => node("range", out, |out| {
+            for part in [base, hi, lo] {
+                sp(out);
+                expr(part, out);
+            }
+        }),
         Expr::Unit { .. } => node("unit", out, |_| {}),
         Expr::Tuple { elems, .. } => node("tuple", out, |out| {
             sp(out);
