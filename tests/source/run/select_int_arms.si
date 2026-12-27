@@ -1,0 +1,22 @@
+// A select of integers as an arm of an `if` next to a hardware `UInt` and next to a static `UInt`, on either side,
+// builds at that type (ADR 0050). A condition that is a hardware local reaches `T(n)` too, which gives the type.
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    input d: Bool;
+    input x: UInt[4];
+    output a: UInt[4];
+    output b: UInt[4];
+    output e: UInt[4];
+    output f: UInt[4];
+    output g: UInt[4];
+    a := if (c) { x } else { if (d) { 1 } else { 2 } };
+    b := if (c) { if (d) { 1 } else { 2 } } else { x };
+    e := if (c) { UInt[4](3) } else { if (d) { 1 } else { 2 } };
+    f := if (c) { if (d) { 1 } else { 2 } } else { UInt[4](3) };
+    let h = c;
+    g := UInt[4](if (h) { 5 } else { 6 });
+}
+// STEP in=(c true d true x 9) out=(a 9 b 1 e 3 f 1 g 5)
+// STEP in=(c false d false x 9) out=(a 2 b 9 e 2 f 3 g 6)
+// STEP in=(c false d true x 9) out=(a 1 b 9 e 1 f 3 g 6)

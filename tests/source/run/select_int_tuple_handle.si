@@ -1,0 +1,17 @@
+// A tuple literal with a register and a select of integers waits as a whole. Its typed use reads the register and
+// builds the select (ADR 0050).
+// TOP M()
+module M() {
+    input c: Bool;
+    input x: UInt[4];
+    output y: UInt[4];
+    output z: UInt[4];
+    reg r: UInt[4] = 0;
+    r := x;
+    let t: (UInt[4], UInt[4]) = (r, if (c) { 1 } else { 2 });
+    y := t.0;
+    z := t.1;
+}
+// STEP in=(clock$0rst true c true x 5) out=(y 0 z 1)
+// STEP in=(clock$0rst false c false x 7) out=(y 0 z 2)
+// STEP in=(clock$0rst false c true x 3) out=(y 7 z 1)

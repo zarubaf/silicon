@@ -1,0 +1,21 @@
+// S011: a tuple literal with an instance and a select of integers waits as a whole.
+// TOP M()
+module C() {
+    output o: UInt[4];
+    o := 0;
+}
+module M() {
+    input c: Bool;
+    input d: Bool;
+    input x: UInt[4];
+    output y: UInt[4];
+    reg r: UInt[4] = 0;
+    wire w: UInt[4];
+    instance u = C();
+    r := x;
+    w := x;
+    // expected-error S011 @+2
+    // expected-message: the arms of a hardware `if` are the integers 1 and 2, and no use gives them a type; give the `let` a type, or give one arm a width, for example `1.u(8)`
+    let t = (u, if (c) { 1 } else { 2 });
+    y := x;
+}

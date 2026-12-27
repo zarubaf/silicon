@@ -1,0 +1,22 @@
+// S011: an index is a static position, also with a condition that is a hardware local.
+// TOP M()
+module C() {
+    output o: UInt[4];
+    o := 0;
+}
+module M() {
+    input c: Bool;
+    input d: Bool;
+    input x: UInt[4];
+    output y: UInt[4];
+    reg r: UInt[4] = 0;
+    wire w: UInt[4];
+    instance u = C();
+    r := x;
+    w := x;
+    let h = c;
+    let a = [x, x];
+    // expected-error S011 @+2
+    // expected-message: the arms of a hardware `if` are the integers 0 and 1, and no use gives them a type; give the `let` a type, or give one arm a width, for example `1.u(8)`
+    y := a[if (h) { 0 } else { 1 }];
+}
