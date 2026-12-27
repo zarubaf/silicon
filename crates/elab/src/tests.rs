@@ -916,3 +916,78 @@ fn the_concatenation_of_static_operands() {
         assert_eq!(message("", e), want, "{e}");
     }
 }
+
+/// The width calls `u` and `s` of the prelude (design section 5.6, F84), as the Lean pins have
+/// them: the values, the charges, and the order and the texts of the checks.
+#[test]
+fn the_width_calls_give_a_finite_value() {
+    for (e, want) in [
+        ("0x13.u(7)", "(uint 7 19)"),
+        ("0b101.u(3)", "(uint 3 5)"),
+        ("0.u(32)", "(uint 32 0)"),
+        ("(-5).s(8)", "(sint 8 -5)"),
+        ("u(5, 8)", "(uint 8 5)"),
+        ("5.std::prelude::u(8)", "(uint 8 5)"),
+        ("255.u(8)", "(uint 8 255)"),
+        ("(-1).s(1)", "(sint 1 -1)"),
+        ("0.s(1)", "(sint 1 0)"),
+        ("127.s(8)", "(sint 8 127)"),
+        ("(-128).s(8)", "(sint 8 -128)"),
+        ("1.u(65536)", "(uint 65536 1)"),
+        ("-(1.u(8))", "(uint 8 255)"),
+    ] {
+        assert_eq!(out("", e, 100_000_000, 1000), want, "{e}");
+    }
+    assert_eq!(
+        out("const X: Int = 1;", "-X.u(8)", 100_000_000, 1000),
+        "(uint 8 255)"
+    );
+    exact("", "5.u(8)", 10);
+    exact("", "u(5, 8)", 10);
+    exact("", "(-5).s(8)", 12);
+    exact("", "1.u(65536)", 1033);
+}
+
+#[test]
+fn the_width_calls_check_the_width_then_the_receiver_then_the_fit() {
+    let fit = |v: &str, t: &str| format!("{v} does not fit {t}; use a value in the range of {t}");
+    let int = |a: &str, g: &str| {
+        format!(
+            "`{g}` gives a width only to a static integer, not to a value of `{a}`; change the \
+             width of a finite value with `resize`"
+        )
+    };
+    for (e, want) in [
+        ("0xFF.u(4)", fit("255", "UInt[4]")),
+        ("256.u(8)", fit("256", "UInt[8]")),
+        ("(-1).u(8)", fit("-1", "UInt[8]")),
+        ("128.s(8)", fit("128", "SInt[8]")),
+        ("(-129).s(8)", fit("-129", "SInt[8]")),
+        ("1.s(1)", fit("1", "SInt[1]")),
+        ("(1 << 300).u(8)", fit("an integer of 301 bits", "UInt[8]")),
+        ("1.u(0)", "the width 0 is not 1 to 65536".to_owned()),
+        ("1.u(65537)", "the width 65537 is not 1 to 65536".to_owned()),
+        (
+            "1.u(true)",
+            "expected Nat, but the value is Bool".to_owned(),
+        ),
+        (
+            "1.u(-2)",
+            "-2 is not a Nat; use an integer that is 0 or more".to_owned(),
+        ),
+        ("true.u(0)", "the width 0 is not 1 to 65536".to_owned()),
+        ("true.u(8)", int("Bool", "u")),
+        ("\"a\".s(8)", int("String", "s")),
+        ("UInt[4](3).u(8)", int("UInt[4]", "u")),
+        ("(1, 2).u(8)", int("(Int, Int)", "u")),
+        (
+            "[].u(8)",
+            "`[]` needs the type [T; 0] from its context".to_owned(),
+        ),
+    ] {
+        assert_eq!(message("", e), want, "{e}");
+    }
+    assert_eq!(out("", "0xFF.u(4)", 100_000_000, 1000), "S012 1:1");
+    assert_eq!(out("", "true.u(8)", 100_000_000, 1000), "S010 1:1");
+    assert_eq!(cost("", "0xFF.u(4)"), 0);
+}
