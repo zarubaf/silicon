@@ -1,0 +1,11 @@
+// S010: the fix of a bit range of a struct names `data_bits` in full, also above 256 bits.
+// TOP M()
+struct Big {
+    a: [[[[UInt[65536]; 4611686018427387904]; 4611686018427387904]; 4611686018427387904]; 4611686018427387904],
+}
+module M() {
+    input p: Big;
+    // expected-error S010 @+2
+    // expected-message: a bit range `[hi:lo]` needs a UInt, not hardware Big; write `reinterpret(UInt[29642774844752946028434172162224104410437116074403984394101141506025761187823616], x)[hi:lo]`
+    let r = p[3:0];
+}
