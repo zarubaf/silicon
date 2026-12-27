@@ -967,8 +967,8 @@ def Ctx.helper (c : Ctx) : Option Nat :=
 A resource in an `S018` text (section 6.2): an own resource by its source name, or the input `p`
 of the instance `u`, which renders as `u.p`. The key `k` of a family entry renders as `x[k]`.
 An own output (`port`) and a child input have their public name, with the limit of a string in
-a message (section 5.5). `part` is the source form of a part after the resource, and it is
-empty for the whole resource.
+a message (section 5.5). `part` is the source form of a part after the resource, for example
+`.a[1]`, and it is empty for the whole resource (ADR 0052).
 -/
 inductive Res where
   | own (r : String) (k : Option Nat) (port : Bool) (part : String)
@@ -982,12 +982,17 @@ def Res.text : Res → String
 The data of an `S018` text of section 6.2. A binding or a port call records it with no walk.
 It holds names, positions, and the item `h` of a helper. Its text renders once, for the error
 that wins. `w` is true for `write_port`. An own output with an `as` key has its binder `x` in
-`unbound`, because the fix binds the binder in the body.
+`unbound`, because the fix binds the binder in the body. A part binding records the texts of its
+parts (ADR 0052). `overlap` holds the new part `p` and the earlier part `q` with its binding at
+`b`. It also holds the resource `r` and its declaration `d`. `free` holds the free part `p` of the
+resource `r`, and `reg` is true for a register.
 -/
 inductive Breach where
   | second (r : Res) (b d : Pos)
   | secondIn (r : Res) (h : Nat)
   | unbound (r : Res) (x : Option String)
+  | overlap (p q r : String) (b d : Pos)
+  | free (p r : String) (reg : Bool)
   | input (u p : String) (k : Option Nat)
   | noPort (r : String) (w : Bool)
   | port (r : String) (w : Bool) (b : Pos)
@@ -1009,6 +1014,14 @@ def Breach.text (name : Nat → String) (x : Breach) : String :=
   | .unbound r none =>
     let r := r.text
     s!"`{r}` has no binding; bind it with `{r} := ...;`, or remove its declaration"
+  | .overlap p q r b d =>
+    s!"`{p}` overlaps the binding of `{q}` at {at_ b}, and the declaration is at {at_ d}; " ++
+      s!"bind each part of `{r}` once"
+  | .free p r false =>
+    s!"`{p}` has no binding; bind it with `{p} := ...;`, or bind the whole `{r}` once"
+  | .free p r true =>
+    s!"the register part `{p}` has no binding and does not hold; bind it, keep it with " ++
+      s!"`{p} := {p};`, or write `..{r}` in a whole binding"
   | .input u p k =>
     let p := strText (entryText p k)
     s!"the input `{p}` of the instance `{u}` has no binding; bind it with `{u}.{p} := ...;`"
@@ -1151,10 +1164,12 @@ structure ChildDecl where
 
 /-!
 The target of a `:=` binding: an own resource, or an input of the child number `index`. The
-input names its port by its core name, and `ty` gives its leaves.
+input names its port by its core name, and `ty` gives its leaves. A part of a resource has the
+path or the port name of the part and the type of the part (ADR 0052). An own resource also
+keeps the path of the whole resource, its `root`.
 -/
 inductive Sink where
-  | own (kind : Kind) (ty : Ty) (path : Path)
+  | own (kind : Kind) (ty : Ty) (path root : Path)
   | child (index : Nat) (inst : Path) (port : Name) (ty : Ty)
 
 /-! A `:=` binding. Its value has the type of the sink, and the lowering takes it leaf by leaf. -/
@@ -1217,15 +1232,13 @@ structure Need where
 The work of the current instantiation. The resource number indexes `needs`. The memories are in
 the names of the instantiation (`Naming.mems`). `inputs` holds the bindings of each child input
 that has one, by the instance number and the port identity, and the `clash` flag of `Need`. `dup`
-holds the
-first `S018` of a second binding or a second port call by position. `spent` is the fuel of the
-new children. `entries` holds the declared family entries by the symbol of the public name and
-the key. It holds the value of each entry and the position of its declaration. A family binder
-has no frame slot. `publics` is the table of public names of the owner (section 5.6). It holds
-the form of each public name by its symbol, and the position and the call frame number of its
-first declaration. The
-families of the module item `owner` are in the table from the start. `publics` does not copy
-them: a look-up reads `publics`, then those families (`Elab.publicOf`).
+holds the first `S018` of a second binding or a second port call by position. `spent` is the fuel of
+the new children. `entries` holds the declared family entries by the symbol of the public name and
+the key. It holds the value of each entry and the position of its declaration. A family binder has
+no frame slot. `publics` is the table of public names of the owner (section 5.6). It holds the form
+of each public name by its symbol, and the position and the call frame number of its first
+declaration. The families of the module item `owner` are in the table from the start. `publics` does
+not copy them: a look-up reads `publics`, then those families (`Elab.publicOf`).
 -/
 structure Work where
   body : Body

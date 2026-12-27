@@ -155,9 +155,13 @@ theorem entryAt_f (p kp : Pos) (x : String) (id k : Nat) :
     Follows cap (entryAt p kp x id k) (entryAt p kp x id k) := by
   unfold entryAt; follows [entryVal_f, readRef_f]
 
+theorem clash_f (p : Pos) (r : String → Res) (t : Ty) (keys : List Nat) (b : Elab.Bound)
+    (d : Pos) : Follows cap (Elab.clash p r t keys b d) (Elab.clash p r t keys b d) := by
+  unfold Elab.clash; follows [second_f]
+
 theorem bindTarget_f (p : Pos) (t : Elab.Target) (h : Agg) :
     Follows cap (Elab.bindTarget p t h) (Elab.bindTarget p t h) := by
-  unfold Elab.bindTarget; follows [modifyBody_f, breach_f, second_f]
+  unfold Elab.bindTarget; follows [modifyBody_f, breach_f, clash_f]
 
 theorem serialize_f (p : Pos) (id : InstantiationId) :
     Follows cap (Elab.serialize p id) (Elab.serialize p id) := by
@@ -171,31 +175,38 @@ theorem fieldTarget_f (s q : Pos) (v : Val) (b : Resolve.Expr) (kp : Pos) (k : V
     Follows cap (fieldTarget s q v b kp k) (fieldTarget s q v b kp k) := by
   unfold fieldTarget; follows [fieldKeyOf_f, pickKey_f, fieldKeyBy_f, keyPort_f, targetPort_f]
 
+theorem partStep_f (s : Pos) (p : Elab.Piece) (step : TargetStep) :
+    Follows cap (partStep s p step) (partStep s p step) := by
+  unfold partStep; follows [tyStepKey_f, rangeKind_f, fieldKeyOf_f]
+
+theorem ownInput_f (v : Val) : Follows cap (ownInput v) (ownInput v) := by
+  unfold ownInput; follows
+
 theorem handleStep_f (s : Pos) (v : Val) (step : TargetStep) :
     Follows cap (handleStep s v step) (handleStep s v step) := by
   unfold handleStep
   follows [pickKey_f, selectKey_f, fieldKey_f, targetPort_f, fieldTarget_f, rangeKind_f]
 
-theorem targetStep_f (s : Pos) (v : Val) (step : TargetStep) :
-    Follows cap (targetStep s v step) (targetStep s v step) := by
-  unfold targetStep; follows [handleStep_f]
+theorem targetStep_f (s : Pos) (a : Aim) (step : TargetStep) :
+    Follows cap (targetStep s a step) (targetStep s a step) := by
+  unfold targetStep; follows [partStep_f, ownInput_f, handleStep_f]
 
 theorem childTarget_f (s : Pos) (v : Val) (f : Ident) (kp : Pos) (k : Value) :
     Follows cap (childTarget s v f kp k) (childTarget s v f kp k) := by
   unfold childTarget; follows [familyKey_f, childPort_f, targetPort_f]
 
-theorem walkStep_f (s : Pos) (v : Val) (fam : Option Ident) (step : TargetStep) :
-    Follows cap (walkStep s v fam step) (walkStep s v fam step) := by
+theorem walkStep_f (s : Pos) (a : Aim) (fam : Option Ident) (step : TargetStep) :
+    Follows cap (walkStep s a fam step) (walkStep s a fam step) := by
   unfold walkStep; follows [targetStep_f, childFamily_f, childTarget_f]
 
 theorem targetWalk_f (s : Pos) :
-    ∀ (v : Val) (fam : Option Ident) (steps : List TargetStep),
-      Follows cap (targetWalk s v fam steps) (targetWalk s v fam steps)
-  | v, none, [] => by rw [targetWalk]; follows
-  | v, some f, [] => by rw [targetWalk]; follows
-  | v, fam, step :: rest => by
+    ∀ (a : Aim) (fam : Option Ident) (steps : List TargetStep),
+      Follows cap (targetWalk s a fam steps) (targetWalk s a fam steps)
+  | a, none, [] => by rw [targetWalk]; follows
+  | a, some f, [] => by rw [targetWalk]; follows
+  | a, fam, step :: rest => by
     rw [targetWalk]
-    exact Follows.bind (walkStep_f s v fam step) fun (w, g) => targetWalk_f s w g rest
+    exact Follows.bind (walkStep_f s a fam step) fun (w, g) => targetWalk_f s w g rest
 
 theorem sinkValue_f (p : Pos) (t : Ty) (v : Val) :
     Follows cap (sinkValue p t v) (sinkValue p t v) := by
