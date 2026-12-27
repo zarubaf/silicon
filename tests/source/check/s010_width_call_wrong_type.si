@@ -1,0 +1,8 @@
+// S010: a width call gives a finite type, and a typed use at another width is `S010` (ADR 0050).
+// TOP M()
+module M() domains() {
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: expected UInt[8], but the value is UInt[4]
+    o := 1.u(4);
+}

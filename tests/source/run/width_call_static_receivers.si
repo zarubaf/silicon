@@ -1,0 +1,29 @@
+// The receiver of a width call is a static integer: a `const`, a `comptime` parameter, a `Nat` local, and a computed value (ADR 0050).
+// TOP M(3)
+const K: Int = 7;
+fn mask(comptime N: Nat) -> UInt[N] {
+    return ((1 << N) - 1).u(N);
+}
+fn bit(comptime M: Nat, comptime i: Nat) -> UInt[M] {
+    return (1 << i).u(M);
+}
+fn zero(comptime N: Nat) -> UInt[N] {
+    return 0.u(N);
+}
+module M(comptime P: Nat) domains() {
+    input c: Bool;
+    output a: UInt[8];
+    output b: UInt[8];
+    output d: UInt[8];
+    output e: UInt[5];
+    output f: UInt[8];
+    output g: UInt[6];
+    let n: Nat = 9;
+    a := K.u(8);
+    b := P.u(8);
+    d := n.u(8);
+    e := mask(5);
+    f := bit(8, 3);
+    g := zero(6);
+}
+// STEP in=(c false) out=(a 7 b 3 d 9 e 31 f 8 g 0)

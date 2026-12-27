@@ -1,0 +1,8 @@
+// S005: the width of a width call is a `comptime` parameter, so a port there is `S005` in pass 4 (ADR 0050).
+// TOP M()
+module M() domains() {
+    input a: UInt[4];
+    output o: UInt[8];
+    // expected-error S005 @+1
+    o := 1.u(a);
+}

@@ -1,0 +1,8 @@
+// S012: a `UInt` holds no negative value, also in a width call (ADR 0050).
+// TOP M()
+module M() domains() {
+    output o: UInt[8];
+    // expected-error S012 @+2
+    // expected-message: -1 does not fit UInt[8]; use a value in the range of UInt[8]
+    o := (-1).u(8);
+}

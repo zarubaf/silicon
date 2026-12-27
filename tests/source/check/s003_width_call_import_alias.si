@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/receiver_u.deps
+// S003 "Receiver call of an import alias": an import alias `u` hides the prelude function `u` after the dot (section 5.6).
+import u as u;
+module M() domains() {
+    output y: UInt[8];
+    // expected-error S003 @+2
+    // expected-message: `u` names a package, not a function; a receiver call `a.f()` names only a function, so name a function of its package by a path, as in `a.u::f()`
+    y := 3.u(8);
+}

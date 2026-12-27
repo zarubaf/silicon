@@ -1,0 +1,33 @@
+// The width calls `u` and `s` of ADR 0050 (F84): `x.u(W)` is `UInt[W](x)`, and `x.s(W)` is `SInt[W](x)`.
+// Each base of a literal, 0, the largest values that fit, the width 1, the plain call, the path form, and a receiver in parentheses.
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    output a: UInt[7];
+    output b: UInt[3];
+    output d: UInt[32];
+    output e: SInt[8];
+    output f: UInt[8];
+    output g: SInt[8];
+    output h: SInt[8];
+    output i: SInt[1];
+    output j: UInt[1];
+    output k: UInt[7];
+    output l: UInt[8];
+    output m: UInt[8];
+    output n: SInt[1];
+    a := 0x13.u(7);
+    b := 0b101.u(3);
+    d := 0.u(32);
+    e := (-5).s(8);
+    f := 255.u(8);
+    g := 127.s(8);
+    h := (-128).s(8);
+    i := (-1).s(1);
+    j := 1.u(1);
+    k := u(0x13, 7);
+    l := 5.std::prelude::u(8);
+    m := (5).u(8);
+    n := 0.s(1);
+}
+// STEP in=(c false) out=(a 19 b 5 d 0 e -5 f 255 g 127 h -128 i -1 j 1 k 19 l 5 m 5 n 0)

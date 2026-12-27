@@ -1,0 +1,8 @@
+// S010: the receiver of `s` is a static integer, not a string (ADR 0050).
+// TOP M()
+module M() domains() {
+    output o: SInt[8];
+    // expected-error S010 @+2
+    // expected-message: `s` gives a width only to a static integer, not to a value of `String`; change the width of a finite value with `resize`
+    o := "a".s(8);
+}

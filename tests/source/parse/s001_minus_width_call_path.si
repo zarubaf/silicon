@@ -1,0 +1,4 @@
+// S001: the path form calls the same builtin, so the rule holds for it too (ADR 0050).
+// expected-error S001 @+2
+// expected-message: a `-` before `1.u(8)` or `1.s(8)` applies after the call, not to the number; write the value, for example `255.u(8)`, or a signed value, for example `(-1).s(8)`
+const X: UInt[8] = -1.std::prelude::u(8);

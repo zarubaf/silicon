@@ -1,0 +1,13 @@
+// A function `u` of the file hides the prelude function `u`, also in a receiver call (section 5.6).
+// TOP M()
+fn u(x: Int, comptime W: Nat) -> UInt[W] {
+    return UInt[W](x + 1);
+}
+module M() domains() {
+    input c: Bool;
+    output o: UInt[8];
+    output p: SInt[8];
+    o := 3.u(8);
+    p := 3.s(8);
+}
+// STEP in=(c false) out=(o 4 p 3)

@@ -1,0 +1,6 @@
+// S001: a pattern takes no call, also without a minus (ADR 0050).
+fn f(x: UInt[8]) -> Int {
+    // expected-error S001 @+2
+    // expected-message: expected a pattern: an integer, `true`, `false`, `E::V(..)`, or `_`; compare with a constant in an `if`
+    return match (x) { 1.u(8) => 1, _ => 0 };
+}

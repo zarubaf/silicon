@@ -1,0 +1,8 @@
+// S007: a width call takes the receiver and one width (ADR 0050).
+// TOP M()
+module M() domains() {
+    output o: UInt[8];
+    // expected-error S007 @+2
+    // expected-message: `u` takes 2 argument(s), but it has 3
+    o := 5.u(8, 1);
+}

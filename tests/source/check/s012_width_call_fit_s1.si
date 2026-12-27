@@ -1,0 +1,8 @@
+// S012: `SInt[1]` holds -1 and 0, so 1 does not fit (ADR 0050).
+// TOP M()
+module M() domains() {
+    output o: SInt[1];
+    // expected-error S012 @+2
+    // expected-message: 1 does not fit SInt[1]; use a value in the range of SInt[1]
+    o := 1.s(1);
+}

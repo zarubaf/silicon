@@ -1,0 +1,8 @@
+// S012: the width comes first, so a `Bool` receiver with the width 0 gets the width text (ADR 0050).
+// TOP M()
+module M() domains() {
+    output o: UInt[8];
+    // expected-error S012 @+2
+    // expected-message: the width 0 is not 1 to 65536
+    o := true.u(0);
+}

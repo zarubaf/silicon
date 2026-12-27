@@ -1,0 +1,8 @@
+// S012: 128 is the first value above `SInt[8]` (ADR 0050).
+// TOP M()
+module M() domains() {
+    output o: SInt[8];
+    // expected-error S012 @+2
+    // expected-message: 128 does not fit SInt[8]; use a value in the range of SInt[8]
+    o := 128.s(8);
+}

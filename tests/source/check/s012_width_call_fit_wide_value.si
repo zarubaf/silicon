@@ -1,0 +1,8 @@
+// S012: a value above 256 bits prints its bit length in the fit text (ADR 0050).
+// TOP M()
+module M() domains() {
+    output o: UInt[8];
+    // expected-error S012 @+2
+    // expected-message: an integer of 301 bits does not fit UInt[8]; use a value in the range of UInt[8]
+    o := (1 << 300).u(8);
+}
