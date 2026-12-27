@@ -52,6 +52,26 @@ def hwPair (pos : Pos) : Val → Val → M (Hw × Hw)
   | .static v, .hw y => do return (← litAt pos y.ty v, y)
   | a, b => fail .S010 pos s!"expected data operands, not {a.text} and {b.text}"
 
+/-!
+The operand rule for a select of integers at the binary operator `op` at `pos` (section 5.1). A
+select next to an operand of the type `UInt[W]` or `SInt[W]` builds at that type (`settle`).
+Each other select operand gets no type, so the first one in source order is `S011` (`untyped`).
+A shift gives no type to its operands.
+-/
+def selectPair (pos : Pos) (op : BinOp) (a b : Val) : M (Val × Val) := do
+  let typed (v : Val) : Option Ty :=
+    if op matches .shl | .shr then none else v.ty?.filter (·.finite)
+  match a, b with
+  | .pending q p@(.select ..), b =>
+    match typed b with
+    | some t => return (← settle pos t a, b)
+    | none => untyped q p
+  | a, .pending q p@(.select ..) =>
+    match typed a with
+    | some t => return (a, ← settle pos t b)
+    | none => untyped q p
+  | a, b => return (a, b)
+
 def hwUnary (pos : Pos) (op : UnOp) (a : Hw) : M Val :=
   match op, a.ty with
   | .not, .bool => node pos .bool (.un op) [a]

@@ -547,36 +547,83 @@ def Agg.rebuild (a : Agg) (xs : Array Agg) : Agg :=
 A part of a literal that waits for its type. It is a value with its normal form as an aggregate
 part, the literal `[]` at `pos`, or an array or a tuple literal at `pos`. Such a literal has at
 least one part that waits.
+
+`select` is a select of integers at its `if` or `match` keyword `pos` (section 5.1, F84). `kw`
+is `if` or `match`. `sels` holds the condition of an `if`, or the select of each arm of a
+`match`, which built at the evaluation. Each arm is a static integer (`value`) or a select of
+integers, and `spots` holds the position of each arm.
 -/
 inductive Part where
   | value (v : Agg)
   | empty (pos : Pos)
   | array (pos : Pos) (elems : List Part)
   | tuple (pos : Pos) (elems : List Part)
+  | select (pos : Pos) (kw : String) (sels : List Hw) (arms : List Part) (spots : List Pos)
 
-/-! The size of a part: 1 for `[]`, and 1 more than its elements for a literal. -/
+/-!
+The size of a part: 1 for `[]`, and 1 more than its elements for a literal. A select of integers
+has 1 more than its arms (cost spec, section C2).
+-/
 mutual
   def Part.size : Part → Nat
     | .value v => v.size
     | .empty _ => 1
-    | .array _ ps | .tuple _ ps => 1 + Part.sizeAll ps
+    | .array _ ps | .tuple _ ps | .select _ _ _ ps _ => 1 + Part.sizeAll ps
 
   def Part.sizeAll : List Part → Nat
     | [] => 0
     | p :: ps => p.size + Part.sizeAll ps
 end
 
+/-! A select of integers has the type `Int` in each type check (section 5.1). -/
 def Part.text : Part → String
   | .value v => v.text
   | .empty _ => "`[]`"
   | .array .. => "an array literal with `[]`"
   | .tuple .. => "a tuple literal with `[]`"
+  | .select .. => "Int"
+
+/-! The first part of `p` in source order that waits for its type: a `[]` or a select. -/
+mutual
+  def Part.first? : Part → Option Part
+    | .value _ => none
+    | .array _ ps | .tuple _ ps => Part.firstAll? ps
+    | p => some p
+
+  def Part.firstAll? : List Part → Option Part
+    | [] => none
+    | p :: ps => (Part.first? p).orElse fun _ => Part.firstAll? ps
+end
+
+/-! The first select of integers of `p` in source order. -/
+mutual
+  def Part.select? : Part → Option Part
+    | p@(.select ..) => some p
+    | .array _ ps | .tuple _ ps => Part.selectAll? ps
+    | _ => none
+
+  def Part.selectAll? : List Part → Option Part
+    | [] => none
+    | p :: ps => (Part.select? p).orElse fun _ => Part.selectAll? ps
+end
+
+/-! The integers of the arms of a select of integers in source order. -/
+mutual
+  def Part.ints : Part → List Int
+    | .value (.static (.int n)) => [n]
+    | .select _ _ _ ps _ => Part.intsAll ps
+    | _ => []
+
+  def Part.intsAll : List Part → List Int
+    | [] => []
+    | p :: ps => Part.ints p ++ Part.intsAll ps
+end
 
 /-!
 A value of the evaluator: a static value, a hardware value, a hardware aggregate, or a handle
 (section 5.1).
-`pending` is a literal with `[]` before a typed use gives it its type. `first` is the position
-of its first `[]`.
+`pending` is a literal with `[]` or a select of integers before a typed use gives it its type.
+`first` is the position of its first part that waits.
 -/
 inductive Val where
   | static (v : Value)
@@ -634,6 +681,7 @@ def Val.text : Val → String
   | .hw h => (Agg.hw h).text
   | .agg a => a.text
   | .handle h => h.text
+  | .pending _ p@(.select ..) => p.text
   | .pending _ p => s!"{p.text} without a type"
 
 /-!
@@ -648,8 +696,9 @@ def sourceOf (path : Path) : String :=
 /-!
 The value `{a}` of a message (section 6.2). A handle names its handle type (section 5.1), an own
 output its public name, and a domain its name. The public name has the limit of a string in a
-message. A literal that waits for its type is `[]`. Each other value names its type. Thus the
-text reads no value in full, and each type text is bounded.
+message. A literal that waits for its type is `[]`, and a select of integers is a value of `Int`
+(section 5.1). Each other value names its type. Thus the text reads no value in full, and each
+type text is bounded.
 -/
 def Val.about : Val → String
   | .handle (.res .output _ _ path) => s!"the output `{strText (sourceOf path)}`"
@@ -657,6 +706,7 @@ def Val.about : Val → String
   | .handle h => match h.ty? with
     | some t => s!"a handle of `{t.text}`"
     | none => (Val.handle h).text
+  | .pending _ (.select ..) => "a value of `Int`"
   | .pending .. => "`[]`"
   | v => match v.ty? with
     | some t => s!"a value of `{t.text}`"

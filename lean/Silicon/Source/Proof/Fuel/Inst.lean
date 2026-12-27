@@ -119,7 +119,7 @@ theorem nameRule_f (p : Pos) (x kind : String) : Follows cap (nameRule p x kind)
   unfold nameRule; follows
 
 theorem structArg_f (p : Pos) (v : Val) : Follows cap (structArg p v) (structArg p v) := by
-  unfold structArg; follows
+  unfold structArg; follows [waitFirst_f]
 
 theorem genFields_f (p : Pos) : ∀ (xs : List (String × Ty)) (ms : Std.TreeMap Nat Nat compare)
     (fs : Array (String × Ty)), Follows cap (genFields p xs ms fs) (genFields p xs ms fs)
@@ -347,7 +347,8 @@ theorem follows_all : ∀ n,
           matchArms_f, binderTys_f, bindArm_f, scrutParts_f, shared_f, matchHw_f,
           familySel_f (he k), queryPart_f (he k) (ht k), queryTy_f, staticValue_f, fieldOut_f,
           argNode_f, onPlace_f, operand_f, argElement_f, guardedBy_f, typeInfoArg_f, typeInfo_f,
-          structArg_f, generated_f, atUse_f, conformVal_f, portsArg_f, portsOf_f]
+          structArg_f, generated_f, atUse_f, conformVal_f, portsArg_f, portsOf_f, binOperand_f,
+          selectPair_f, armData_f, arrayParts_f]
       · rw [eval.eq_def (k + 1), eval.eq_def (m + 1)]
         apply Follows.charge_one
         intro _
@@ -362,7 +363,8 @@ theorem follows_all : ∀ n,
           matchArms_f, binderTys_f, bindArm_f, scrutParts_f, shared_f, matchHw_f,
           familySel_f (he m), queryPart_f (he m) (ht m), queryTy_f, staticValue_f, fieldOut_f,
           argNode_f, onPlace_f, operand_f, argElement_f, guardedBy_f, typeInfoArg_f, typeInfo_f,
-          structArg_f, generated_f, atUse_f, conformVal_f, portsArg_f, portsOf_f]
+          structArg_f, generated_f, atUse_f, conformVal_f, portsArg_f, portsOf_f, binOperand_f,
+          selectPair_f, armData_f, arrayParts_f]
     · rcases n' with _ | m
       · rw [typeExpr.eq_def (k + 1), typeExpr.eq_def 0]
         apply Follows.exhaust (cap := k)

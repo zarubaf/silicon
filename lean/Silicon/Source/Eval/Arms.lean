@@ -11,9 +11,10 @@ Hardware values follow v0.1 sections 1 and 3:
   Arms of a container type or of an enum type join with the join charge. Then the walk of
   section 7.4 makes one `mux` for each leaf pair. Two scalar arms such as `3` and `3` are a static
   pair too. Equal sides of a static pair give the value. The first difference is `S011` at the
-  `if` (F19). A walk with two or more `mux` nodes marks the condition once with `Op.share`. A core
-  name and a constant get no mark. The mark charges the size of the condition once, and a value
-  that holds it counts it as a core name (`shared`).
+  `if` (F19). Static integers that differ at the root make a select of integers (F84). A walk
+  with two or more `mux` nodes marks the condition once with `Op.share`. A core name and a
+  constant get no mark. The mark charges the size of the condition once, and a value that holds
+  it counts it as a core name (`shared`).
 -/
 namespace Silicon.Source.Eval
 
@@ -45,14 +46,14 @@ def sideText : Value → String
 
 /-!
 The `S011` text of the static sides `x` and `y` that differ in the arms of a hardware `kw`
-(section 6.2). Two static integers have no hardware type yet, so their text names one.
+(section 6.2). Two static integers have no width yet, so their text names one. At the root of the
+arms they make a select of integers instead (section 5.1), so this text is for a part.
 -/
 def differText (kw : String) (x y : Value) : String :=
   match x, y with
   | .int _, .int _ =>
     s!"the arms of a hardware `{kw}` differ in a static part: {sideText x} and {sideText y}; " ++
-      s!"give each number a hardware type, for example `UInt[8](1)`, or move the part out of " ++
-      s!"the `{kw}`"
+      s!"give each number a width, for example `1.u(8)`, or move the part out of the `{kw}`"
   | _, _ =>
     s!"the arms of a hardware `{kw}` differ in a static part: {sideText x} and {sideText y}; " ++
       s!"give the part one value and type in each arm, or move it out of the `{kw}`"
@@ -81,6 +82,39 @@ def armStatic (kw : String) (pos : Pos) (t : Ty) (x : Value) (ys : List Value) :
   match (x :: ys).find? (·.ty?.any (·.same t)) with
   | some v => return v
   | none => differ y
+
+/-! The part of an arm of a select of integers: a static integer or a select of integers. -/
+def intArm : Val → Option Part
+  | .static (.int n) => some (.value (.static (.int n)))
+  | .pending _ p@(.select ..) => some p
+  | _ => none
+
+/-!
+True when the arms `ps` of a hardware `if` or `match` make a select of integers (section 5.1).
+Each arm is then a static integer or a select of integers. Also, an arm is a select, or two
+integers differ. Static integers that are all equal keep the rule of a static pair.
+-/
+def intsSelect (ps : List Part) : Bool :=
+  ps.all (· matches .value (.static (.int _)) | .select ..) &&
+    (ps.any (· matches .select ..) || match ps with
+      | .value (.static x) :: ys => ys.any fun
+        | .value (.static y) => x.cmp y != .eq
+        | _ => false
+      | _ => false)
+
+/-!
+The compares of the arms `ps` of a select of integers at `pos` with arm 0 (section 5.4). They run
+in arm order, and each charges as a static equality, the sum of the two sizes. They stop at the
+first arm that is a select of integers or that differs from arm 0. Arm 0 that is a select has no
+compare.
+-/
+def selectCompares (pos : Pos) : List Part → M Unit
+  | .value (.static x) :: ys => do
+    for y in ys do
+      let .value (.static y) := y | return
+      charge pos (x.size + y.size)
+      if x.cmp y != .eq then return
+  | _ => pure ()
 
 /-!
 A leaf of a hardware `if` at `pos` with the condition `c`, the joined type `t`, and the arms `a`
@@ -168,8 +202,24 @@ the rules 2 to 4 of the walk apply to the one pair (F19). Arms of a container ty
 with the join charge (`S010` without a join). An enum counts as a container type for this rule
 (section 5.4). An array, a tuple, a record, or an enum root then walks. The type metadata gives
 the number of `mux` nodes of the walk, its leaf count, so the mark of `c` comes before the walk.
+
+Some arms make a select of integers after their compares (`intsSelect`, section 5.1).
+`spots` holds the positions of the arms. A select next to an arm of the type `UInt[W]` or
+`SInt[W]` builds at that type first (`settle`). A select next to another arm has the type `Int`
+in the join, so it is `S010`.
 -/
-def mux (pos : Pos) (c : Hw) (a b : Val) : M Val := do
+def mux (pos : Pos) (c : Hw) (a b : Val) (spots : List Pos) : M Val := do
+  if let (some x, some y) := (intArm a, intArm b) then
+    if intsSelect [x, y] then
+      selectCompares pos [x, y]
+      return .pending pos (.select pos "if" [c] [x, y] spots)
+  let typed (v : Val) : Option Ty := v.ty?.filter (·.finite)
+  let a ← match a, typed b with
+    | .pending _ (.select ..), some t => settle pos t a
+    | a, _ => pure a
+  let b ← match b, typed a with
+    | .pending _ (.select ..), some t => settle pos t b
+    | b, _ => pure b
   let bad : M Val := fail .S010 pos s!"the arms of an `if` have one type, not {a.text} and {b.text}"
   let (some s, some t, some x, some y) := (a.ty?, b.ty?, a.agg?, b.agg?) | bad
   let arm (u : Ty) : Bool := containerTy u || u matches .enum ..

@@ -57,6 +57,7 @@ mutual
     | .empty _ => .waitArray 0
     | .array _ es => .waitArray es.length
     | .tuple _ es => .waitTuple (Piece.ofParts es)
+    | .select .. => .ty .int false
 
   def Piece.ofParts : List Part → List Piece
     | [] => []

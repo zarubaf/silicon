@@ -116,6 +116,55 @@ def memWord (p : Pos) (t : Ty) : M Ty := do
   return t
 
 /-!
+The `S011` texts "Select of integers without a type" and its `match` form of a hardware `kw`
+whose arms hold the integers `ns` in source order (section 6.2). `X` is the first integer, and
+`Y` the first integer after it that differs from it.
+-/
+def selectText (kw : String) (ns : List Int) : String :=
+  let x := intText (ns.headD 0)
+  let y := intText ((ns.find? (· != ns.headD 0)).getD (ns.headD 0))
+  if kw == "if" then
+    s!"the arms of a hardware `if` are the integers {x} and {y}, and no use gives them a " ++
+      "type; give the `let` a type, or give one arm a width, for example `1.u(8)`"
+  else
+    s!"the arms of a hardware `match` are the integers {x} and {y}, and no use gives them a " ++
+      "type; give the `let` a type, or give one arm a width, for example `1.u(8)`"
+
+/-!
+`S011` "Select of integers without a type" for the part `p` when it is a select of integers, at
+its `if` or `match` keyword (section 6.2). A nested select belongs to the outermost one.
+-/
+def noType : Part → M Unit
+  | .select q kw _ ps _ => fail .S011 q (selectText kw (Part.intsAll ps))
+  | _ => pure ()
+
+/-!
+A value at a use that rejects a literal that waits for its type (section 5.1). When the first
+part that waits is a select of integers, it is `S011` in the step of that use. A `[]` gives the
+error of the use.
+-/
+def waitFirst : Val → M Unit
+  | .pending _ p => do if let some f := p.first? then noType f
+  | _ => pure ()
+
+/-!
+A literal that waits for its type at `q` with the part `p` reaches a use that gives it none
+(section 5.1). Its first part that waits gives the error: `S010` for a `[]`, and `S011` for a
+select of integers (`waitFirst`).
+-/
+def untyped (q : Pos) (p : Part) : M α := do
+  waitFirst (.pending q p)
+  fail .S010 q "`[]` needs the type [T; 0] from its context"
+
+/-!
+A value at a static position, where no typed use builds a select of integers (section 5.1). The
+first select of integers in the literal `p` is `S011`.
+-/
+def staticWait : Val → M Unit
+  | .pending _ p => do if let some f := p.select? then noType f
+  | _ => pure ()
+
+/-!
 The depth of a memory at `p`: its `mem` statement or its use `Mem[T, N]` (section 6.2). It is a
 static value (`S011`), an integer (`S010`), and 1 to 16777216 (`S012`). Each error is at `p`.
 -/
@@ -124,7 +173,8 @@ def memDepth (p : Pos) : Val → M Nat
     if k < 1 || k > 16777216 then
       fail .S012 p s!"a memory depth is 1 to 16777216, not {intText k}; use a depth in this range"
     else pure k.toNat
-  | v@(.static _) | v@(.pending ..) =>
+  | v@(.static _) | v@(.pending ..) => do
+    waitFirst v
     fail .S010 p
       s!"a memory depth is a static integer, not {v.about}; write an integer, for example `16`"
   | v => fail .S011 p
@@ -207,10 +257,6 @@ def atUse (p : Pos) (act : M α) : M α := fun c s =>
   match act c s with
   | .ok r => .ok r
   | .error e => .error { e with err.pos := p }
-
-/-! A literal that waits for its type at `q` reaches a use that gives it none (section 5.1). -/
-def untyped (q : Pos) : M α :=
-  fail .S010 q "`[]` needs the type [T; 0] from its context"
 
 def metaLimitText : String :=
   "the metadata of the type can have more than 2^32 bits, the limit of a static Int; " ++

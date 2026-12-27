@@ -11,10 +11,11 @@ Hardware values follow v0.1 sections 1 and 3:
 - `diagnostic(message, value)` runs in the order of section 6.2, each error at the call
   (`diagnose`). The copies of the arguments charge first. An enclosing guard is `S016`. The
   message takes the `data` context and is a static `String`. A value that waits for its type is
-  `S010`. Then the measure charge of the value and the length of the record in bytes come
-  before the record goes into `St.records`. A static part charges `Value.measureCharge`, and each
-  rendered container node charges 1. A reference renders from its type metadata, and a part of
-  it without a hardware leaf is its static zero with no charge. `render` is pure.
+  `S010`, and `S011` when its first part that waits is a select of integers. Then the measure
+  charge of the value and the length of the record in bytes come before the record goes into
+  `St.records`. A static part charges `Value.measureCharge`, and each rendered container node
+  charges 1. A reference renders from its type metadata, and a part of it without a hardware
+  leaf is its static zero with no charge. `render` is pure.
   A record names the emitted name of its instantiation (`Ctx.inst`) and its call frames
   (`Ctx.calls`). `invoke` adds a frame in one step, so the records share the frame list. A
   position in a dependency file prints its path in the map (`Ctx.paths`), and the byte charge pays
@@ -46,7 +47,9 @@ an instance, and a domain are `S010`. Then a hardware value is `S011`, and a sta
 than a `String` is `S010`. `g` is the name of the callee.
 -/
 def message (p : Pos) (g : String) : Val → M String
-  | .pending .. => fail .S010 p s!"the message of `{g}` is a String, not `[]` without a type"
+  | v@(.pending ..) => do
+    waitFirst v
+    fail .S010 p s!"the message of `{g}` is a String, not `[]` without a type"
   | m@(.handle (.res ..)) => fail .S011 p s!"the message of `{g}` is a static String, not {m.text}"
   | m => do
     match ← data p m with
@@ -103,14 +106,15 @@ def recordLine (paths : Array String) (p : Pos) (inst : String) (calls : List (S
 /-!
 A call at `p` of `diagnostic` with the message `m` and the value `v`, after the copies of its
 arguments charge (section 6.2). The effect rule (`S016`) comes first, then the message, then a
-value that waits for its type (`S010`). Then the measure charge of the value, then the length of
-the record in bytes. The record then goes into the list, with the emitted name and the call
-frames of the context.
+value that waits for its type (`S010`, or `S011` for a select of integers). Then the measure
+charge of the value, then the length of the record in bytes. The record then goes into the list,
+with the emitted name and the call frames of the context.
 -/
 def diagnose (p : Pos) (g : String) (m v : Val) : M (Option Out) := do
   if let some gd := (← read).guard then fail .S016 p (gd.effect g)
   let m ← message p g m
   if v matches .pending .. then
+    waitFirst v
     fail .S010 p s!"the value of `{g}` needs a type; {v.text}"
   let specs := (← get).specs
   if over v.size then fail .S015 p recordLimitText
