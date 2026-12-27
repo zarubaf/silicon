@@ -629,7 +629,7 @@ mutual
           let qs ← params n (ps.map fun q => .mk (q.mode == .mut) q.ty)
           return (qs, ← typeExpr n ret)
         let _ ← fnTy p qs r
-        let f := Package.mark ((← read).package u.pos.file) u.name
+        let f := (← read).itemText u.pos.file u.name
         return ⟨.static (.function i f qs.toArray r), false, none⟩
       | _ => fail .S010 p s!"`{x}` is not a value"
   termination_by (n + 1, 1)

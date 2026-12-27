@@ -427,7 +427,7 @@ def run (o : Cli.Opts) (file top out : String) : M Unit := do
     sil := digest (Cli.canonicalText c.design).toUTF8
     schema := digest schemaText.toUTF8
     actual := digest text.toUTF8
-    root := digest inputs.root.toUTF8
+    root := digest inputs.rootBytes
     files := (paths.zip (inputs.files.map (digest ·.1))).toList
     leans := (inputs.map.leanModules.map (·.name)).toList.zip
       (inputs.leans.map (digest ·.1)).toList }
