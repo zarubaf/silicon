@@ -5,14 +5,12 @@
 import base as b;
 module Fields() domains() {
     input insn: UInt[32];
-    output rd: UInt[5];
-    output funct3: UInt[3];
-    output low: UInt[2];
-    rd := insn.b::bits(7, 5);
-    funct3 := insn.b::bits(12, 3);
-    low := insn.b::bits(15, 5).b::bits(0, 2);
+    output mirrored: UInt[32];
+    output rd_mirrored: UInt[5];
+    mirrored := insn.b::reverse();
+    rd_mirrored := insn[11:7].b::reverse();
 }
 // END fields
-// STEP in=(insn 0) out=(funct3 0 low 0 rd 0)
-// STEP in=(insn 4294115987) out=(funct3 0 low 2 rd 5)
-// STEP in=(insn 12345678) out=(funct3 6 low 0 rd 2)
+// STEP in=(insn 0) out=(mirrored 0 rd_mirrored 0)
+// STEP in=(insn 4294115987) out=(mirrored 3376467967 rd_mirrored 20)
+// STEP in=(insn 12345678) out=(mirrored 1921400064 rd_mirrored 8)

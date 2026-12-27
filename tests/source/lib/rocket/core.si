@@ -39,7 +39,7 @@ module CoreTest() {
     reg nacked: Bool = false;
 
     // The front end: each cycle, the word of `fpc`. A redirect of the core moves `fpc`.
-    let word = if (b::bit(11, fpc)) { b::select(UInt[32], 5, DEBUG, b::bits(2, 5, fpc)) } else { b::select(UInt[32], 7, PROG, b::bits(2, 7, fpc)) };
+    let word = if (fpc[11]) { b::select(UInt[32], 5, DEBUG, fpc[6:2]) } else { b::select(UInt[32], 7, PROG, fpc[8:2]) };
     core.io_imem_resp_valid := true;
     core.io_imem_resp_bits_pc := fpc;
     core.io_imem_resp_bits_data := word;
@@ -64,19 +64,19 @@ module CoreTest() {
     s2_signed := s1_signed;
     s2_tag := s1_tag;
     s2_data := core.io_dmem_s1_data_data;
-    let index = b::bits(2, 5, s2_addr);
+    let index = s2_addr[6:2];
     let stored = b::select(UInt[32], 5, ram, index);
-    let shift = reinterpret(UInt[5], (UInt[3](0), b::bits(0, 2, s2_addr)));
+    let shift = s2_addr[1:0] ## UInt[3](0);
     let raw = stored >> shift;
     let loaded = match (s2_size) {
-        0 => if (s2_signed) { reinterpret(UInt[32], resize(SInt[32], reinterpret(SInt[8], b::bits(0, 8, raw)))) } else { resize(UInt[32], b::bits(0, 8, raw)) },
-        1 => if (s2_signed) { reinterpret(UInt[32], resize(SInt[32], reinterpret(SInt[16], b::bits(0, 16, raw)))) } else { resize(UInt[32], b::bits(0, 16, raw)) },
+        0 => if (s2_signed) { reinterpret(UInt[32], resize(SInt[32], reinterpret(SInt[8], raw[7:0]))) } else { resize(UInt[32], raw[7:0]) },
+        1 => if (s2_signed) { reinterpret(UInt[32], resize(SInt[32], reinterpret(SInt[16], raw[15:0]))) } else { resize(UInt[32], raw[15:0]) },
         _ => raw,
     };
     let misaligned = match (s2_size) {
         0 => false,
-        1 => b::bit(0, s2_addr),
-        _ => b::bits(0, 2, s2_addr) != 0,
+        1 => s2_addr[0],
+        _ => s2_addr[1:0] != 0,
     };
     let is_load = s2_cmd == 0;
     let is_store = s2_cmd == 1;

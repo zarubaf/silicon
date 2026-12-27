@@ -1,4 +1,4 @@
-// The package `base`: `bits`, `bit`, `cat`, and `cat_array`. The fields are those of RISC-V: `rd` is `insn[11:7]`, and `branch` is the B immediate `{insn[31], insn[7], insn[30:25], insn[11:8], 1'b0}`. Each function has one call in the full form.
+// The package `base`: `cat_array`, next to the bit range `x[hi:lo]`, the bit index `x[i]`, and the concatenation `##` of the language (ADR 0049). The fields are those of RISC-V: `rd` is `insn[11:7]`, and `branch` is the B immediate `insn[31] ## insn[7] ## insn[30:25] ## insn[11:8] ## 0`. `cat_array` has one call in the full form.
 // TOP Bits()
 // DEPS ../../../../lib/base.deps
 import base as b;
@@ -16,15 +16,15 @@ module Bits() domains() {
     output branch: UInt[13];
     output packed: UInt[12];
     output pair: UInt[8];
-    static_assert(b::bits(4, 4, UInt[16](4660)) == 3, "bits of a static value");
-    static_assert(b::cat(UInt[4](1), UInt[4](2)) == 18, "cat of static values");
-    rd := b::bits(7, 5, insn);
-    imm := b::bits(32, 20, 12, insn);
-    whole := b::bits(0, 32, insn);
-    sign := b::bit(31, insn);
-    lsb := b::bit(32, 0, insn);
-    joined := b::cat(3, 5, high, low);
-    branch := b::cat(b::cat(b::bits(31, 1, insn), b::bits(7, 1, insn)), b::cat(b::bits(25, 6, insn), b::cat(b::bits(8, 4, insn), UInt[1](0))));
+    static_assert(UInt[16](4660)[7:4] == 3, "a bit range of a static value");
+    static_assert(UInt[4](1) ## UInt[4](2) == 18, "a concatenation of static values");
+    rd := insn[11:7];
+    imm := insn[31:20];
+    whole := insn[31:0];
+    sign := insn[31];
+    lsb := insn[0];
+    joined := high ## low;
+    branch := insn[31] ## insn[7] ## insn[30:25] ## insn[11:8] ## UInt[1](0);
     packed := b::cat_array(parts);
     pair := b::cat_array(4, 2, [parts[2], parts[0]]);
 }
