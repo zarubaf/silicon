@@ -4479,7 +4479,8 @@ def bits (e : String) : String := said "" e 100000000
   "S010 1:1 a type takes its arguments as `[a, b]`, not as a bit range `[hi:lo]`"
 #guard bits "Bool[0:0]" ==
   "S010 1:1 a type takes its arguments as `[a, b]`, not as a bit range `[hi:lo]`"
-#guard bits "5[0]" == "S010 1:1 an index needs an array, a list, or a tuple, not Int"
+#guard bits "5[0]" ==
+  "S010 1:1 an index needs an array, a list, a tuple, or a UInt, not Int; remove the index"
 /-! Check 3 after check 2: a bound is a static `Int` or `UInt`, `hi` first. -/
 #guard bits "UInt[8](5)[SInt[2](1)]" == "S010 1:12 an index is a static integer, not SInt[2]"
 #guard bits "UInt[8](5)[SInt[2](1):0]" == "S010 1:12 an index is a static integer, not SInt[2]"
