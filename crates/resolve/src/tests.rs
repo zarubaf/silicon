@@ -750,7 +750,7 @@ fn a_module_without_a_domains_clause_has_the_domain_clock() {
 fn the_name_after_a_dot_is_not_looked_up() {
     ok("module B() {}\nmodule A() { instance b = B(); let y = b.zzz; }\n");
     assert_eq!(
-        errors("module M(comptime W: Nat) {\n  let y = u.a;\n  instance u = M(1);\n}\n"),
+        errors("module M(comptime W: Nat) {\n  let y = v.a;\n  instance v = M(1);\n}\n"),
         [(S003, 2, 11)]
     );
 }
@@ -2974,4 +2974,33 @@ fn a_bare_local_name_after_the_dot_is_a_local_declaration() {
         message(&format!("type T = Bool;\n{}", fn_body("return p.T();"))),
         after_the_dot("T", "type")
     );
+}
+
+/// The width calls `u` and `s` are prelude functions (F84). A receiver binds to `x`, a local
+/// `u` does not hide the prelude function after the dot, and a function `u` of the file does.
+#[test]
+fn u_and_s_are_prelude_functions() {
+    for (p, name) in [(Prelude::U, "u"), (Prelude::S, "s")] {
+        assert!(p.is_fn() && !p.is_type(), "{name}");
+        assert_eq!(p.modes(), [ParamMode::None, ParamMode::Comptime], "{name}");
+        assert_eq!(p.receiver(), Some(0), "{name}");
+    }
+    let src = "fn f() -> Nat {\n  let u = 1;\n  return 3.u(8);\n}\n";
+    let r = ok(src);
+    assert_eq!(
+        target_at(&r, find(src, "u(8)")),
+        Some(Target::Prelude(Prelude::U))
+    );
+    let src = "fn f() -> Nat { return 3.s(8); }\n";
+    assert_eq!(
+        target_at(&ok(src), find(src, "s(8)")),
+        Some(Target::Prelude(Prelude::S))
+    );
+    let src = "fn u(x: Int, comptime W: Nat) -> UInt[W] { return UInt[W](x); }\n\
+               fn f() -> Nat { return 3.u(8); }\n";
+    assert!(matches!(
+        target_at(&ok(src), find(src, "u(8)")),
+        Some(Target::Decl(_))
+    ));
+    ok("fn f() -> Nat { return 3.std::prelude::u(8) + u(3, 8); }\n");
 }
