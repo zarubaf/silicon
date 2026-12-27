@@ -68,19 +68,27 @@ pub enum Elaborated {
 }
 
 /// Runs `silicon-check validate` on `source`, the core IR file `sil`, and the name map file
-/// `names`. `budget` holds the budget flags, which the checker reads before the file. The error
-/// is a usage error message.
+/// `names`. `budget` holds the budget flags, which the checker reads before the file. A root
+/// directory `dir` goes to the checker by its path, so the checker reads its member as it reads
+/// the files of the map, and its name map names the member (front-end spec, section 8.1). The
+/// error is a usage error message.
 pub fn validate_elaboration(
     source: &[u8],
+    dir: Option<&Path>,
     top: &str,
     sil: &Path,
     names: &Path,
     budget: &[String],
 ) -> Result<Elaborated, String> {
-    let mut args = validate_args(top, sil, budget);
+    let (input, stdin) = match dir {
+        Some(dir) => (dir.as_os_str(), &[][..]),
+        // `silicon-check` reads a file, and this path is the pipe.
+        None => (OsStr::new("/dev/stdin"), source),
+    };
+    let mut args = validate_args(top, sil, budget, input);
     args.extend([OsStr::new("--names"), names.as_os_str()]);
     let checker = checker();
-    let output = run_checker_with(&checker, &args, source)?;
+    let output = run_checker_with(&checker, &args, stdin)?;
     elaborated(&output).map_err(|()| failed(&checker.to_string_lossy(), &output))
 }
 
@@ -117,16 +125,15 @@ pub fn certify(file: &Path, top: &str, out: &Path, flags: &[String]) -> Result<C
 }
 
 /// The arguments of `silicon-check validate`: the budget flags come before the file.
-fn validate_args<'a>(top: &'a str, sil: &'a Path, budget: &'a [String]) -> Vec<&'a OsStr> {
+fn validate_args<'a>(
+    top: &'a str,
+    sil: &'a Path,
+    budget: &'a [String],
+    input: &'a OsStr,
+) -> Vec<&'a OsStr> {
     let mut args = vec![OsStr::new("validate")];
     args.extend(budget.iter().map(OsStr::new));
-    args.extend([
-        // `silicon-check` reads a file, and this path is the pipe.
-        OsStr::new("/dev/stdin"),
-        OsStr::new("--top"),
-        OsStr::new(top),
-        sil.as_os_str(),
-    ]);
+    args.extend([input, OsStr::new("--top"), OsStr::new(top), sil.as_os_str()]);
     args
 }
 
@@ -238,7 +245,12 @@ mod tests {
     #[test]
     fn the_checker_gets_the_budgets_before_the_file() {
         let budget = ["--syntax-depth", "100", "--fuel", "161", "--depth", "50"].map(String::from);
-        let args = validate_args("T(1)", Path::new("x.sil"), &budget);
+        let args = validate_args(
+            "T(1)",
+            Path::new("x.sil"),
+            &budget,
+            OsStr::new("/dev/stdin"),
+        );
         let expected = [
             "validate",
             "--syntax-depth",
