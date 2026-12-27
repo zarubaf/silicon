@@ -366,3 +366,20 @@ lean | S010 Width of a value that is no integer | 836
 rust | S010 Width of a value that is no integer | 836
 pin | S010 Width of a value that is no integer {g}=u | 836
 pin | S010 Width of a value that is no integer {g}=s | 836
+# The concatenation `##` of ADR 0049 (#835): two new texts of an operand. The two place texts of a
+# bit range now join the parts with `##`. Both front ends keep the old form with `b::cat` until the
+# Rust half of the slice changes both, so the old literals stay unlisted.
+lean | S010 Concatenation of other data | 835
+rust | S010 Concatenation of other data | 835
+pin | S010 Concatenation of other data | 835
+lean | S010 Concatenation of a static value | 835
+rust | S010 Concatenation of a static value | 835
+pin | S010 Concatenation of a static value | 835
+lean | S010 Bit range as a place | 835
+rust | S010 Bit range as a place | 835
+pin | S010 Bit range as a place | 835
+lean | S017 Bit range as a target | 835
+rust | S017 Bit range as a target | 835
+pin | S017 Bit range as a target | 835
+unlisted | S010 a bit range or a bit index is not a place; assig | 835
+unlisted | S017 a bit range or a bit index is not a `:=` target; | 835
