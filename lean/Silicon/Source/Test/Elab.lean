@@ -431,7 +431,7 @@ def doubling (k : Nat) : String :=
 #guard cost "module M() domains() {\n  wire w: UInt[8];\n  w[1 / 0] := 1;\n}\n" "M" ==
   "S013 3:5"
 #guard cost ("module C() {\n  input a: Bool;\n}\nmodule M() {\n  instance c = C();\n" ++
-  "  c.a[0] := true;\n}\n") "M" == "S017 6:3"
+  "  c.a[0] := true;\n}\n") "M" == "S010 6:3"
 #guard cost ("module C() {\n}\nmodule M() domains() {\n  instance c = C();\n}\n") "M" == "S017 4:3"
 #guard cost ("module C() domains() {\n  input a: Bool;\n  output q: Bool;\n  q := a;\n}\n" ++
   "module M() domains() {\n  output y: Bool;\n  instance c = C();\n  c.a := false;\n" ++
@@ -696,8 +696,9 @@ def emptyChild (bind : String) : String :=
 
 /-!
 A child port can have an aggregate type. A `:=` of a child input is one binding, and its sink
-holds the port type for the leaves. A child output gives a reference. A part of a child input is
-`S017`, and an input without a binding is `S018` at the `instance` statement.
+holds the port type for the leaves. A child output gives a reference. A part of a child input
+alone leaves a part without a binding, and an input without a binding is `S018` at the `instance`
+statement.
 -/
 def aggChild (bind : String) : String :=
   ps ++ "module C() {\n  input p: P[8];\n  output q: P[8];\n  q := p;\n}\n" ++
@@ -708,7 +709,7 @@ def aggChild (bind : String) : String :=
   b.binds.toList.filterMap fun d => match d.sink with
     | .child _ _ q t => some (Names.encode q, t.text)
     | _ => none) == some [("p", "P[8]")]
-#guard elabOnly (aggChild "  c.p.a := x.a;\n") "M" == "S017 11:3"
+#guard elabOnly (aggChild "  c.p.a := x.a;\n") "M" == "S018 10:3"
 #guard elabOnly (aggChild "") "M" == "S018 10:3"
 #guard elabOnly (aggChild "  c.p := (x.a, x.b);\n") "M" == "S010 11:3"
 
@@ -2704,8 +2705,8 @@ index evaluated. A child output and a selected part of another kind are `S017` t
 #guard cost (targets "  u.x := i;\n  let rs = [r, q];\n  rs[2] := i;\n") "M" (fuel := 154) ==
   "S015 21:6"
 def partAt : String :=
-  "a `:=` target is a whole resource, not a part of a value; bind the whole resource, for " ++
-    "example `r := P(a, b);`"
+  "a `:=` target is a resource or a part of one, not a part of a local value; assign the local " ++
+    "with `=`"
 #guard said (targets "  u.x := i;\n  r[5] := i;\n") == Eval.bitTargetText
 #guard cost (targets "  u.x := i;\n  r[5] := i;\n") "M" (fuel := 142) == "S017 20:3"
 #guard cost (targets "  u.x := i;\n  r[5] := i;\n") "M" (fuel := 141) == "S015 20:5"
@@ -4735,6 +4736,13 @@ def pbHelp : String :=
 #guard pb "  mem m: [Bool; 4];\n  m[0] := x;\n" ==
   s!"S017 7:3 {Elab.kindText "a handle of `Mem[Bool, 4]`"}"
 #guard pb "  let s = Q(x, x);\n  s.a := x;\n" == s!"S017 7:3 {Elab.partText}"
+-- A child input takes parts. A free part of it is at the `instance` statement.
+def pbKid : String := "module C() {\n  input p: Q;\n  output q: Q;\n  q := p;\n}\n"
+#guard pb "  instance c = C();\n  c.p.a := x;\n  c.p.b := x;\n" pbKid == "ok"
+#guard pb "  instance c = C();\n  c.p.a := x;\n" pbKid ==
+  s!"S018 11:3 {unboundPart "c.p.b" "c.p"}"
+#guard pb "  instance c = C();\n  c.p := n.a;\n  c.p.b := x;\n" pbKid ==
+  s!"S018 13:3 {overlaps "c.p.b" "c.p" "12:3" "11:3" "c.p"}"
 -- A part binding charges 1 for a field step, then the leaf count of its part after its value.
 -- A whole binding charges as before.
 #guard elabUnits (pbTypes ++ "module M() domains(clk) {\n  output o: N;\n  o.a.a := true;\n" ++
