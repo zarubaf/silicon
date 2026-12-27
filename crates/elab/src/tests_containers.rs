@@ -748,7 +748,7 @@ fn a_part_of_a_resource_is_not_a_target() {
             "module C() {\n  input a: Bool;\n}\nmodule M() {\n  instance c = C();\n  c.a[0] := true;\n}\n",
             "M"
         ),
-        "S017 6:3"
+        "S010 6:3"
     );
 }
 

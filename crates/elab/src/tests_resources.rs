@@ -226,11 +226,12 @@ fn agg_child(bind: &str) -> String {
 }
 
 /// A child port can have an aggregate type. A `:=` of a child input is one binding. A child
-/// output gives a reference, and a part of it is read. A part of a child input is `S017`.
+/// output gives a reference, and a part of it is read. A part of a child input alone leaves a
+/// part without a binding, `S018` at the `instance` statement.
 #[test]
 fn a_child_port_can_be_an_aggregate() {
     ok(&agg_child("  c.p := x;\n"));
-    assert_eq!(elab(&agg_child("  c.p.a := x.a;\n")), "S017 11:3");
+    assert_eq!(elab(&agg_child("  c.p.a := x.a;\n")), "S018 10:3");
     assert_eq!(elab(&agg_child("")), "S018 10:3");
     assert_eq!(elab(&agg_child("  c.p := (x.a, x.b);\n")), "S010 11:3");
     let whole = format!(
@@ -637,8 +638,28 @@ mod parts {
         );
         assert_eq!(
             pb("  let s = Q(x, x);\n  s.a := x;\n", ""),
-            "S017 7:3 a `:=` target is a whole resource, not a part of a value; bind the whole \
-             resource, for example `r := P(a, b);`"
+            "S017 7:3 a `:=` target is a resource or a part of one, not a part of a local value; \
+             assign the local with `=`"
+        );
+    }
+
+    #[test]
+    fn a_child_input_takes_parts() {
+        let kid = "module C() {\n  input p: Q;\n  output q: Q;\n  q := p;\n}\n";
+        assert_eq!(
+            pb("  instance c = C();\n  c.p.a := x;\n  c.p.b := x;\n", kid),
+            "ok"
+        );
+        assert_eq!(
+            pb("  instance c = C();\n  c.p.a := x;\n", kid),
+            format!("S018 11:3 {}", unbound_part("c.p.b", "c.p"))
+        );
+        assert_eq!(
+            pb("  instance c = C();\n  c.p := n.a;\n  c.p.b := x;\n", kid),
+            format!(
+                "S018 13:3 {}",
+                overlaps("c.p.b", "c.p", ("12:3", "11:3"), "c.p")
+            )
         );
     }
 
