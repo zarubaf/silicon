@@ -154,19 +154,7 @@ fn expr(e: &Expr, out: &mut String) {
         }),
         Expr::Method {
             recv, callee, args, ..
-        } => node("method", out, |out| {
-            sp(out);
-            expr(recv, out);
-            sp(out);
-            match callee {
-                Callee::Name(name) => ident(name, out),
-                Callee::Path {
-                    head, ty, variant, ..
-                } => path(head.as_ref(), ty, variant, out),
-            }
-            sp(out);
-            list(args, out, expr);
-        }),
+        } => method(recv, callee, args, out),
         Expr::Index { base, args, .. } => node("index", out, |out| {
             sp(out);
             expr(base, out);
@@ -239,6 +227,23 @@ fn type_expr_in_expr(e: &Expr, out: &mut String) {
         }),
         _ => {}
     }
+}
+
+/// A receiver call: its receiver, its function, and its arguments (ADR 0046).
+fn method(recv: &Expr, callee: &Callee, args: &[Expr], out: &mut String) {
+    node("method", out, |out| {
+        out.push(' ');
+        expr(recv, out);
+        out.push(' ');
+        match callee {
+            Callee::Name(name) => ident(name, out),
+            Callee::Path {
+                head, ty, variant, ..
+            } => path(head.as_ref(), ty, variant, out),
+        }
+        out.push(' ');
+        list(args, out, expr);
+    });
 }
 
 fn match_expr(scrut: &Expr, arms: &[Arm], out: &mut String) {
