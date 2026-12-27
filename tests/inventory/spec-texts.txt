@@ -368,11 +368,3 @@ rust | S010 Concatenation of other data | 835
 pin | S010 Concatenation of other data | 835
 rust | S010 Concatenation of a static value | 835
 pin | S010 Concatenation of a static value | 835
-lean | S010 Bit range as a place | 835
-rust | S010 Bit range as a place | 835
-pin | S010 Bit range as a place | 835
-lean | S017 Bit range as a target | 835
-rust | S017 Bit range as a target | 835
-pin | S017 Bit range as a target | 835
-unlisted | S010 a bit range or a bit index is not a place; assig | 835
-unlisted | S017 a bit range or a bit index is not a `:=` target; | 835

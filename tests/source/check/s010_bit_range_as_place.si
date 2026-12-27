@@ -7,7 +7,7 @@ module M() domains() {
     output b: Bool;
     let mut v = x;
     // expected-error S010 @+2
-    // expected-message: a bit range or a bit index is not a place; assign the whole value, for example `v = b::cat(v[7:4], x);`
+    // expected-message: a bit range or a bit index is not a place; assign the whole value, for example `v = v[7:4] ## x;`
     v[3] = true;
     o := v[7:4];
     b := x[3];

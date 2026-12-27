@@ -8,6 +8,6 @@ module M() domains() {
     o := x[7:4];
     b := x[3];
     // expected-error S017 @+2
-    // expected-message: a bit range or a bit index is not a `:=` target; drive the whole value, for example `r := b::cat(r[7:4], x);`
+    // expected-message: a bit range or a bit index is not a `:=` target; drive the whole value, for example `r := r[7:4] ## x;`
     o[3:2] := x[1:0];
 }
