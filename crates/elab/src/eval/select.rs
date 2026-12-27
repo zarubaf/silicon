@@ -373,15 +373,17 @@ impl Evaluator<'_> {
     pub(super) fn joins_now(&mut self, outs: &[Out]) -> bool {
         let mut other = false;
         for o in outs {
-            match self.store.seen(o) {
-                Seen::Pending(_, Part::Select(_)) => {}
+            // A handle has its handle type (Lean `Handle.ty?`), as in `piece_ty`.
+            let t = match self.store.seen(o) {
+                Seen::Pending(_, Part::Select(_)) => continue,
                 Seen::Pending(..) => return false,
-                s => {
-                    other |= s
-                        .ty(&self.graph, &mut self.tys)
-                        .is_some_and(|t| !matches!(self.tys.get(t), Ty::Int | Ty::Nat));
+                Seen::Handle(h) => {
+                    let h = h.clone();
+                    self.handle_ty(&h)
                 }
-            }
+                s => s.ty(&self.graph, &mut self.tys),
+            };
+            other |= t.is_some_and(|t| !matches!(self.tys.get(t), Ty::Int | Ty::Nat));
         }
         other
     }
