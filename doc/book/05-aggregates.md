@@ -152,24 +152,26 @@ Three constructs are new:
 - `shifted[0] = x;` replaces one element of a `let mut` local. The `=` of chapter 3 also accepts an element or a field of such a local as its target.
 - `line := shifted;` binds the whole register with one `:=`.
 
-The `:=` has no such freedom. [`array_part.si`](../../tests/source/book/ch05/array_part.si) binds the elements of a register one by one:
+A `:=` can bind the parts too. [`array_part.si`](../../tests/source/book/ch05/array_part.si) binds the elements of a register one by one:
 
 ```si ch05/array_part.si
-// Chapter 5: a `:=` binds a whole register, not one element.
+// Chapter 5: a `:=` can bind one element of a register, and each element has one binding.
 // TOP Window()
 module Window() {
     input x: UInt[8];
     output first: UInt[8];
     reg line: [UInt[8]; 2] = [0, 0];
-    // expected-error S017 @+2
-    // expected-message: a `:=` target is a whole resource, not a part of a value; bind the whole resource, for example `r := P(a, b);`
     line[0] := x;
     line[1] := line[0];
     first := line[1];
 }
+// STEP in=(clock$0rst true x 5) out=(first 0)
+// STEP in=(clock$0rst false x 7) out=(first 0)
+// STEP in=(clock$0rst false x 9) out=(first 0)
+// STEP in=(clock$0rst false x 1) out=(first 7)
 ```
 
-A `:=` target is a whole register, wire, or output. This keeps the binding rule simple: one name has one `:=`, and no check must count parts. To bind the parts from different places, build the value in a `let mut` local, as `array_reg.si` does. Then bind the register one time.
+A `:=` target is a register, a wire, or an output, or a part of one with static steps. Each leaf has exactly one binding. A leaf without a binding is the error `S018`, and a register leaf does not hold its value. To bind the whole value from one place, build it in a `let mut` local, as `array_reg.si` does. Then bind the register one time.
 
 ## Structs
 
@@ -1002,6 +1004,5 @@ silicon names tests/source/book/ch05/pipeline.si --top 'Top()'
 | `S010` | A value has the type of its use | `struct_nominal.si`, `hold_literal.si`, `hold_not_data.si`, `fn_generic.si` |
 | `S011` | A list holds no hardware value | `list_hw.si` |
 | `S014` | A `static_assert` condition is true | `hold_wide.si` |
-| `S017` | A `:=` target is a whole register, wire, or output | `array_part.si` |
 
 Chapter 6 adds the one part of a circuit that a signal can index: the memory.
