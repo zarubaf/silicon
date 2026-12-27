@@ -86,33 +86,12 @@ def second (p : Pos) (r : Res) (b : Pos × Nat) (d : Pos) : Eval.M Breach := do
   | none => return .second r b.1 d
 
 /-!
-The first free part below the part at the numbers `here` of the type `t` (section 6.2). `bound`
-holds the numbers of the bound parts that have a leaf. A free part has a leaf, no bound leaf,
-and a bound leaf in its enclosing part. The parts are in the declaration order of the fields and
-the elements. `none` means that the bound parts cover each leaf. The bound `d` is the depth of
-`t`. The walk has no charge: it runs at the end of a body (cost spec, **Part binding**).
+Whether the bindings `parts` of a resource of the type `t` bind each of its leaves (section 6.2).
+A resource without a binding binds none. A resource without a leaf needs one binding. Else a
+whole binding with a leaf covers each leaf.
 -/
-def freePart (specs : Specs) (bound : List (List Nat)) : Nat → List Nat → Ty → Option (List Nat)
-  | 0, _, _ => none
-  | d + 1, here, t =>
-    if t.info.leaves = 0 || bound.any (·.isPrefixOf here) then none
-    else if !bound.any (here.isPrefixOf ·) then some here
-    else match t with
-      | .array e n => Id.run do
-        for k in [0:n] do
-          if let some r := freePart specs bound d (here ++ [k]) e then return some r
-        return none
-      | .tuple ts => ts.toList.zipIdx.findSome? fun (u, k) => freePart specs bound d (here ++ [k]) u
-      | t => ((specs.parts t).getD #[]).toList.zipIdx.findSome? fun ((_, u), k) =>
-        freePart specs bound d (here ++ [k]) u
-
-/-!
-The free part of a resource of the type `t` with the bindings `parts` (`freePart`). A resource
-without a binding, and one without a bound leaf, gives the empty path.
--/
-def uncovered (specs : Specs) (t : Ty) (parts : Array Bound) : Option (List Nat) :=
-  if parts.isEmpty then some []
-  else freePart specs ((parts.filter (0 < ·.leaves)).toList.map (·.keys)) t.depth [] t
+def covers (t : Ty) (parts : Array Bound) : Bool :=
+  !parts.isEmpty && (t.info.leaves = 0 || parts.any fun b => 0 < b.leaves && b.keys.isEmpty)
 
 /-! The first binding of `parts` in evaluation order whose part overlaps the part `keys`. -/
 def overlapOf (keys : List Nat) (parts : Array Bound) : Option Bound :=
@@ -153,29 +132,28 @@ def bindTarget (p : Pos) (t : Target) (h : Agg) : Eval.M Unit := do
 /-!
 The binding rule at the end of a body. A missing binding of an own resource is at its
 declaration, and one of a child input is at the `instance` statement. A resource without a
-binding of each leaf has a free part (`uncovered`). At the end of the body, the covered inputs of
+binding of each leaf has a free leaf (`covers`). At the end of the body, the covered inputs of
 each child select the first child with a free input. Thus the search reads only the interface of
 that child. The name is that of its free input with the first source position. The records
 compete by position, and the text of the winner renders once (section 6.2).
 -/
 def bindings : Eval.M Unit := do
   let w := (← get).inst.work
-  let specs := (← get).specs
   let mems := (← get).naming.mems
   let mut err := w.dup
   for r in w.needs do
-    if (uncovered specs r.ty r.parts).isSome then
+    if !covers r.ty r.parts then
       err := firstBreach err r.pos (.unbound (.own r.name r.key (r.kind == .output) "") r.binder)
   for m in mems do
     if m.read.isNone then err := firstBreach err m.pos (.noPort m.name false)
     else if m.write.isNone then err := firstBreach err m.pos (.noPort m.name true)
-  -- The free part of the input `q` of the child number `k`, if any.
-  let free (k : Nat) (q : Port) : Option (List Nat) :=
-    uncovered specs q.ty ((w.inputs[(k, q.id)]?.map (·.1)).getD #[])
+  -- Whether the input `q` of the child number `k` has a free leaf.
+  let free (k : Nat) (q : Port) : Bool :=
+    !covers q.ty ((w.inputs[(k, q.id)]?.map (·.1)).getD #[])
   let covered : Array Nat := w.inputs.fold (init := Array.replicate w.body.children.size 0)
     fun acc (k, id) (ps, _) =>
       match (w.body.children[k]?).bind (·.iface.ports[id]?) with
-      | some q => if (uncovered specs q.ty ps).isNone then acc.modify k (· + 1) else acc
+      | some q => if covers q.ty ps then acc.modify k (· + 1) else acc
       | none => acc
   let mut first : Option (ChildDecl × Nat) := none
   for (c, k) in w.body.children.zipIdx do
@@ -185,7 +163,7 @@ def bindings : Eval.M Unit := do
     -- Entries of one declaration have one position, so the declaration order decides.
     let earlier (q f : Port) := before q.pos f.pos || (q.pos == f.pos && q.order < f.order)
     let found := c.iface.ports.fold (init := none) fun f _ q =>
-      if q.input && (free k q).isSome && f.all (earlier q ·) then some q else f
+      if q.input && free k q && f.all (earlier q ·) then some q else f
     err := firstBreach err c.pos <| match found with
       | some q => .input c.name q.name q.key
       | none => .input c.name "" none
