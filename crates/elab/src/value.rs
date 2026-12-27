@@ -694,8 +694,8 @@ impl Evaluated {
 }
 
 /// The package token of a serialization (section 7.1), as Lean `Package.Token`: the root
-/// package, the built-in package `std` of the prelude, or the package with a file index. The
-/// root has no `PackageId`.
+/// package, the built-in package `std` of the prelude, or the package with a number. The package
+/// `i` of the map has the number `i + 1`. The root has no `PackageId`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackageToken {
     Root,
@@ -704,21 +704,21 @@ pub enum PackageToken {
 }
 
 impl PackageToken {
-    /// The token of the file `file`: the root for the file 0, else a package.
+    /// The token of the package with the number `pkg`: the root for 0, else a package.
     #[must_use]
-    pub fn of_file(file: usize) -> PackageToken {
-        if file == 0 {
+    pub fn of_package(pkg: usize) -> PackageToken {
+        if pkg == 0 {
             PackageToken::Root
         } else {
-            PackageToken::Package(file)
+            PackageToken::Package(pkg)
         }
     }
 
     /// The token and the name without its mark of the name `x` of an item (`package::mark`).
     #[must_use]
     pub fn of_item(x: &str) -> (PackageToken, &str) {
-        let (file, name) = package::unmark(x);
-        (PackageToken::of_file(file), name)
+        let (pkg, name) = package::unmark(x);
+        (PackageToken::of_package(pkg), name)
     }
 }
 
@@ -734,14 +734,15 @@ impl InstantiationId {
     /// The identity of the module `module` of the root package with the arguments `args`.
     #[must_use]
     pub fn root(module: String, args: Vec<Value>) -> InstantiationId {
-        InstantiationId::of_file(0, module, args)
+        InstantiationId::of_package(0, module, args)
     }
 
-    /// The identity of the module `module` of the file `file` with the arguments `args`.
+    /// The identity of the module `module` of the package with the number `pkg` with the
+    /// arguments `args`.
     #[must_use]
-    pub fn of_file(file: usize, module: String, args: Vec<Value>) -> InstantiationId {
+    pub fn of_package(pkg: usize, module: String, args: Vec<Value>) -> InstantiationId {
         InstantiationId {
-            package: PackageToken::of_file(file),
+            package: PackageToken::of_package(pkg),
             module,
             args,
         }

@@ -939,8 +939,8 @@ impl Evaluator<'_> {
         (tag, variants): (&TypeExpr, &[VariantItem]),
     ) -> Res<TyId> {
         self.charge(pos, 1)?;
-        self.tys
-            .begin_enum(item, &package::mark(name.pos.file, &name.name));
+        let pkg = self.file.package_of(name.pos.file);
+        self.tys.begin_enum(item, &package::mark(pkg, &name.name));
         let tag_ty = self.type_expr(tag)?;
         let Ty::UInt(tag_width) = *self.tys.get(tag_ty) else {
             return fail(

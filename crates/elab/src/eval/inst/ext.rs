@@ -343,7 +343,11 @@ impl<'a> Evaluator<'a> {
         );
         iface.ext = Some(entry.clone());
         self.elab.done.push(Inst {
-            id: InstantiationId::of_file(module.pos.file, copy_text(&module.name), Vec::new()),
+            id: InstantiationId::of_package(
+                self.file.package_of(module.pos.file),
+                copy_text(&module.name),
+                Vec::new(),
+            ),
             iface,
             body,
             units: used,

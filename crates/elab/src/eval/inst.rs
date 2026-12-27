@@ -105,19 +105,19 @@ impl Elab {
         }
     }
 
-    /// The emitted name of the instantiation `id` of a module of the file `file`, with the
-    /// serialization `key` (section 7.1). A module of a dependency gets the prefix of its
-    /// package, and a module of the root has none. The file `f` belongs to the package
-    /// `f - 1`, so a dependency without a prefix is a defect.
-    fn emitted_name(&self, file: usize, id: &InstantiationId, key: &str) -> Res<Name> {
+    /// The emitted name of the instantiation `id` of a module of the package with the number
+    /// `pkg` (`Resolved::package_of`), with the serialization `key` (section 7.1). A module of a
+    /// dependency gets the prefix of its package, and a module of the root has none. The package
+    /// `k` has the prefix `k - 1`, so a dependency without a prefix is a defect.
+    fn emitted_name(&self, pkg: usize, id: &InstantiationId, key: &str) -> Res<Name> {
         let bare = module_name(self.digest, id, key);
-        let Some(k) = file.checked_sub(1) else {
+        let Some(k) = pkg.checked_sub(1) else {
             return Ok(bare);
         };
         match self.prefixes.get(k) {
             Some(prefix) => Ok(prefix.before(bare)),
             None => Err(Stop::Defect(format!(
-                "the file {file} has no package prefix"
+                "the package {pkg} has no package prefix"
             ))),
         }
     }
@@ -334,7 +334,8 @@ impl Evaluator<'_> {
         if ext.is_some() {
             return self.instantiate_extern(pos, i);
         }
-        let id = InstantiationId::of_file(m.pos.file, copy_text(&m.name), vs);
+        let pkg = file.package_of(m.pos.file);
+        let id = InstantiationId::of_package(pkg, copy_text(&m.name), vs);
         let key = self.serialize(pos, &id)?;
         match self.elab.table.get(&key) {
             Some(Status::InProgress) => {
@@ -354,7 +355,7 @@ impl Evaluator<'_> {
         }
         let domains = self.module_domains(domains.as_deref())?;
         self.nested(pos, |ev| {
-            let name = ev.elab.emitted_name(m.pos.file, &id, &key)?;
+            let name = ev.elab.emitted_name(pkg, &id, &key)?;
             ev.charge(pos, u128::from(name.byte_size()))?;
             let text = encode(&name);
             ev.check_name(pos, &text, &m.name)?;
