@@ -1356,10 +1356,12 @@ fn the_name_map_of_two_sources() {
             package::FileInfo {
                 package: 1,
                 path: Some("path+one/lib.si".to_owned()),
+                stem: None,
             },
             package::FileInfo {
                 package: 2,
                 path: Some("path+two/lib.si".to_owned()),
+                stem: None,
             },
         ]),
         format!(
