@@ -312,7 +312,7 @@ value, and an aggregate a lazy reference with no charge (section 9.2). A contain
 passes, so the selection reads only the part that it selects.
 -/
 def baseData (pos : Pos) : Val → M Val
-  | .pending q _ => untyped q
+  | .pending q p => untyped q p
   | .handle h => do return (← readHandle pos 0 h).val
   | v => pure v
 
@@ -402,6 +402,13 @@ def data (pos : Pos) : Val → M Val
     if r.ty?.any (·.info.handles) then fail .S010 pos (handlesDataText t)
     return r.val
   | v => baseData pos v
+
+/-!
+The data of an arm of a hardware `if` or `match` at `pos` (`data`). A select of integers stays,
+so the arms can make one select of integers (section 5.1).
+-/
+def armData (pos : Pos) (v : Val) : M Val :=
+  if v matches .pending _ (.select ..) then pure v else data pos v
 
 /-!
 The data of a value at a typed use at the type `t`. A position of a type with the handle flag
@@ -1144,9 +1151,9 @@ def element (pos : Pos) : Val → M (Part × Option Pos)
 def item (pos : Pos) (v : Val) : M Agg := do
   match ← element pos v with
   | (.value v, _) => pure v
-  | (_, q) => untyped (q.getD pos)
+  | (p, q) => untyped (q.getD pos) p
 
-/-! The first `[]` of the elements of a literal that waits for its type. -/
+/-! The first part that waits of the elements of a literal that waits for its type. -/
 def waiting (es : List (Part × Option Pos)) : Option Pos := (es.filterMap (·.2)).head?
 
 /-! The values of the elements of a literal that does not wait. -/
@@ -1168,14 +1175,76 @@ def tupleOf (pos : Pos) (xs : List Agg) : M Agg := do
   made pos (.mkTuple ts.toArray xs.toArray)
 
 /-!
-An array literal at `pos`. Its elements take their common type by a typed use. Then it checks
+The type of a part in a join: a value has its type, and a select of integers has the type `Int`
+(section 5.1). A `[]` and a literal that waits have none.
+-/
+def Part.ty? : Part → Option Ty
+  | .value a => a.ty?
+  | .select .. => some .int
+  | _ => none
+
+/-! The `mux` node of an `if` or the `onehot` node of a `match` `kw` at `q` (`selectArms`). -/
+def selectNode (q : Pos) (kw : String) (t : Ty) (cs vs : List Hw) : M Hw := do
+  let xs := cs ++ vs
+  charge q (1 + xs.length)
+  return Hw.mk q t (if kw == "if" then .mux else .onehot) xs
+
+/-!
+The arms `ps` at the positions `as` of a select of integers at `q`, at a typed use of the type
+`t` (sections 5.1 and 5.4). Each arm converts to `t` in arm order at its position: the
+conversion charges, then the fit check runs (`S012` at the arm). A nested select builds in the
+place of its arm. Then the `mux` node of an `if` charges 1 plus 3, and the `onehot` node of a
+`match` with `m` arms charges `1 + 2m`, as each hardware operation does (`selectNode`). The
+constants and the node get no name, so the core equals the core of the same `if` or `match` with
+typed arms.
+-/
+def selectArms (q : Pos) (t : Ty) : List Part → List Pos → M (List Hw)
+  | p :: ps, a :: as => do
+    let h ← match p with
+      | .select r kw cs qs bs => do selectNode r kw t cs (← selectArms r t qs bs)
+      | .value (.static v) => do pure (Hw.mk q t (.lit (← conform a t v)) [])
+      | p => do fail .S010 a (expectedText (← read).note t.text p.text)
+    return h :: (← selectArms q t ps as)
+  | _, _ => pure []
+
+/-!
+The typed use at `pos` of the type `t` of the select of integers at `q` (section 5.1). At
+`UInt[W]` or `SInt[W]` it builds (`selectArms`). At `Int` or `Nat` it stays without a width, so it
+is `S011` (`untyped`). Each other type is `S010` with the text of a static integer.
+-/
+def selectUse (pos : Pos) (t : Ty) (q : Pos) (kw : String) (cs : List Hw) (ps : List Part)
+    (as : List Pos) : M Agg :=
+  match t with
+  | .uint _ | .sint _ => do return .hw (← selectNode q kw t cs (← selectArms q t ps as))
+  | .int | .nat => untyped pos (.select q kw cs ps as)
+  | _ => do fail .S010 pos (expectedText (← read).note t.text Ty.int.text)
+
+/-!
+An array literal at `pos` with the parts `ps`: values and selects of integers. Its elements take
+their common type by a typed use, and a select has the type `Int` in the join. Then it checks
 its depth and charges its size.
 -/
-def arrayOf (pos : Pos) (xs : List Agg) : M Agg := do
-  let some t ← walked pos (commonOf (xs.map Agg.ty?))
+def arrayParts (pos : Pos) (ps : List Part) : M Agg := do
+  let some t ← walked pos (commonOf (ps.map Part.ty?))
     | fail .S010 pos "the elements of an array have no common type"
-  let ys ← xs.mapM (conformAgg pos t)
+  let ys ← ps.mapM fun
+    | .select q kw cs qs as => selectUse pos t q kw cs qs as
+    | .value a => conformAgg pos t a
+    | p => untyped pos p
   made pos (.mkArray t ys.toArray)
+
+/-! An array literal at `pos` with the elements `xs` (`arrayParts`). -/
+def arrayOf (pos : Pos) (xs : List Agg) : M Agg := arrayParts pos (xs.map .value)
+
+/-!
+An array literal with the elements `es` joins at once in one case (section 5.1). Only selects
+of integers wait in it, and an element has a type other than `Int` and `Nat`. A select then has
+the type `Int` in the join. It builds at `UInt[W]` or `SInt[W]` (the operand rule), and a join
+that fails is `S010`.
+-/
+def joinsNow (es : List (Part × Option Pos)) : Bool :=
+  es.all (·.1 matches .value _ | .select ..) &&
+    es.any fun | (.value a, _) => a.ty?.any (!· matches .int | .nat) | _ => false
 
 /-!
 A literal that waits, at a typed use of the type `t` at `pos`. The type flows into each
@@ -1204,6 +1273,7 @@ mutual
         if ps.length = ts.length then do tupleOf q (← buildZip pos ts ps)
         else do fail .S010 pos (expectedText (← read).note t.text p.text)
       | _ => do fail .S010 pos (expectedText (← read).note t.text p.text)
+    | .select q kw cs ps as => selectUse pos t q kw cs ps as
 
   def buildAll (pos : Pos) (t : Ty) : List Part → M (List Agg)
     | [] => pure []

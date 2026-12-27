@@ -24,7 +24,7 @@ open Resolve Names
 
 /-! `[]` outside a typed use has no type: `S010` at the `[]`. -/
 def known : Val → M Unit
-  | .pending q _ => untyped q
+  | .pending q p => untyped q p
   | _ => pure ()
 
 /-!
@@ -112,7 +112,8 @@ The typed use of `v` at the type `t` at a position after its copy (section 5.4).
 handle type is in the `raw` context (section 9.2), so it keeps the handle (`handleUse`), also at
 an argument, a `return`, and a `field`. Then the value converts by the rule of its position. A
 `push` element with a hardware leaf is `S011` before the compare of a handle type, and again
-when a read gives one (section 5.4).
+when a read gives one (section 5.4). A `push` element is a static position, so a select of
+integers in it gets no type (`staticWait`, section 5.1).
 -/
 def siteUse (pos : Pos) (t : Ty) (copies : Bool) (v : Val) : Site α → M α
   | .binding | .value => valueUse pos t copies v
@@ -125,6 +126,7 @@ def siteUse (pos : Pos) (t : Ty) (copies : Bool) (v : Val) : Site α → M α
     | w => conformAgg pos t (← item q w)
   | .element x => do
     if v.hasHw then fail .S011 x "a list holds no hardware value"
+    staticWait v
     if handleTy? t then return .handle (← handleUse pos t v)
     let w ← dataAt x t (← settle pos t v)
     if w.hasHw then fail .S011 x "a list holds no hardware value"
