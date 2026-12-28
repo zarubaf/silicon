@@ -43,10 +43,33 @@ fn digits(f: &str) -> Option<usize> {
     f.parse().ok()
 }
 
-/// The package number and the name without its mark of a name that `mark` gives, as Lean
-/// `Package.unmark`. A name without a mark is of the root, the package 0.
+/// The name of an item of a member of a directory (section 7.1, F83), as Lean
+/// `Package.stemmed`. The mark of the stem `s` is the character U+0003, the stem, and the
+/// character U+0004, which takes the place of `s::`. Thus the mark has the length of the text
+/// that it stands for, and a bound of a message counts the same bytes. A message prints the stem
+/// only where its reader writes it (`expand_in`).
 #[must_use]
-pub fn unmark(x: &str) -> (usize, &str) {
+pub fn stemmed(s: &str, x: &str) -> String {
+    format!("\u{3}{s}\u{4}{x}")
+}
+
+/// The package number and the name without its mark of a name that `mark` gives, as Lean
+/// `Package.unmark`. A name without a mark is of the root, the package 0. The name has `s::` in
+/// place of the mark of each stem (`stemmed`), as Lean `Package.plainName` gives it, so no
+/// serialization holds a mark. The mark and `s::` have one length.
+#[must_use]
+pub fn unmark(x: &str) -> (usize, Cow<'_, str>) {
+    let (pkg, name) = package_of(x);
+    let plain = if name.contains(['\u{3}', '\u{4}']) {
+        Cow::Owned(name.replace('\u{3}', "").replace('\u{4}', "::"))
+    } else {
+        Cow::Borrowed(name)
+    };
+    (pkg, plain)
+}
+
+/// The package number and the rest of a name that `mark` gives.
+fn package_of(x: &str) -> (usize, &str) {
     let Some(rest) = x.strip_prefix('\u{1}') else {
         return (0, x);
     };
@@ -60,6 +83,163 @@ pub fn unmark(x: &str) -> (usize, &str) {
         Some(k) => (k, name),
         None => (0, x),
     }
+}
+
+/// The prefix of the package with the number `pkg` at the level `level` (section 5.6, message
+/// form of a dependency type), as Lean `Package.prefixAt`. `ids` holds the `PackageId` of each
+/// package in index order. Level 1 is the package name of the map, level 2 adds `@` and the
+/// version, and level 3 adds the source in parentheses.
+fn prefix_at(ids: &[PackageId], level: u8, pkg: usize) -> String {
+    let Some(p) = pkg.checked_sub(1).and_then(|k| ids.get(k)) else {
+        return String::new();
+    };
+    match level {
+        1 => p.name.clone(),
+        2 => format!("{}@{}", p.name, p.version),
+        _ => format!("{}@{}({})", p.name, p.version, p.source),
+    }
+}
+
+/// A piece of a message, as Lean `Package.Piece`: text, or the name of an item with its
+/// package and its stem.
+enum Piece<'a> {
+    Text(&'a str),
+    Name(usize, Option<&'a str>, &'a str),
+}
+
+/// The name at the start of `s`, as Lean `Package.nameAt`: its identifier characters, and the
+/// text after them.
+fn name_at(s: &str) -> (&str, &str) {
+    let end = s
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(s.len());
+    s.split_at(end)
+}
+
+/// The parts of the text `t` after the start of a mark of a stem (U+0003), as Lean
+/// `Package.afterStem`. They are the stem, the name of the item after the mark, and the text
+/// after them. The bound of a message
+/// can cut a mark inside its stem (section 5.6). A cut mark has no U+0004 after its stem, so it
+/// gives no name, and the text after the rest of its stem stays.
+fn after_stem(t: &str) -> (Option<(&str, &str)>, &str) {
+    let (s, rest) = name_at(t);
+    match rest.strip_prefix('\u{4}') {
+        Some(z) => {
+            let (x, after) = name_at(z);
+            (Some((s, x)), after)
+        }
+        None => (None, rest),
+    }
+}
+
+/// The pieces of the text `t` of the package `pkg`, as Lean `Package.stemPieces`: the text
+/// before the first mark of a stem, then for each mark of a stem the name of the item of `pkg`
+/// that follows it and the text after the name (`after_stem`).
+fn stem_pieces<'a>(pkg: usize, t: &'a str, out: &mut Vec<Piece<'a>>) {
+    let mut parts = t.split('\u{3}');
+    out.push(Piece::Text(parts.next().unwrap_or_default()));
+    for part in parts {
+        let (name, after) = after_stem(part);
+        if let Some((s, x)) = name {
+            out.push(Piece::Name(pkg, Some(s), x));
+        }
+        out.push(Piece::Text(after));
+    }
+}
+
+/// The pieces of a message `s`, as Lean `Package.pieces`. A mark of a package gives the package
+/// of the name after it, and a mark of a stem right after it belongs to that name. Each other
+/// mark of a stem names an item of the root. The rest of a cut mark of a package is its digits,
+/// and they print nothing.
+fn pieces(s: &str) -> Vec<Piece<'_>> {
+    let mut out = Vec::new();
+    let mut parts = s.split('\u{1}');
+    stem_pieces(0, parts.next().unwrap_or_default(), &mut out);
+    for part in parts {
+        let Some((f, rest)) = part.split_once('\u{2}') else {
+            out.push(Piece::Text(
+                part.trim_start_matches(|c: char| c.is_ascii_digit()),
+            ));
+            continue;
+        };
+        match (digits(f), rest.strip_prefix('\u{3}')) {
+            (Some(k), Some(stemmed)) => {
+                let (name, after) = after_stem(stemmed);
+                if let Some((st, x)) = name {
+                    out.push(Piece::Name(k, Some(st), x));
+                }
+                stem_pieces(0, after, &mut out);
+            }
+            (Some(k), None) => {
+                let (x, after) = name_at(rest);
+                out.push(Piece::Name(k, None, x));
+                stem_pieces(0, after, &mut out);
+            }
+            (None, _) => stem_pieces(0, rest, &mut out),
+        }
+    }
+    out
+}
+
+/// The message `s` as its reader writes it (section 5.6, F83), as Lean `Package.expandIn`. `own` is
+/// the stem of the member of the root in which the message stands, if it stands in one. An item of
+/// that member prints its bare name, unless the name is a prelude type name (`syntax::TYPE_NAMES`).
+/// Such an item keeps its stem, so it never prints as the prelude type. An item of another member
+/// of the root prints `stem::x`. An item of a package prints `<prefix>::x`. The member comes after
+/// the prefix only when two items of that package print one text. The message takes the lowest
+/// level at which no two packages print one head. The head of an item of a package is its prefix
+/// with its member, and the head of an item of the root is its stem when it prints one. Pass 0
+/// rejects two entries with one name, version, and source, so level 3 always separates them. The
+/// work is linear in the length of `s` and the prefixes, times a logarithm.
+#[must_use]
+pub fn expand_in<'a>(ids: &[PackageId], own: Option<&str>, s: &'a str) -> Cow<'a, str> {
+    if !s.contains(['\u{1}', '\u{3}']) {
+        return Cow::Borrowed(s);
+    }
+    let ps = pieces(s);
+    let mut stems: BTreeMap<(usize, &str), BTreeSet<Option<&str>>> = BTreeMap::new();
+    for p in &ps {
+        if let Piece::Name(k, st, x) = p {
+            stems.entry((*k, *x)).or_default().insert(*st);
+        }
+    }
+    let head = |level: u8, k: usize, st: Option<&str>, x: &str| -> Option<String> {
+        if k == 0 {
+            return st
+                .filter(|s| Some(*s) != own || syntax::TYPE_NAMES.contains(&x))
+                .map(str::to_owned);
+        }
+        let prefix = prefix_at(ids, level, k);
+        let twice = stems.get(&(k, x)).is_some_and(|set| set.len() > 1);
+        match st {
+            Some(m) if twice => Some(format!("{prefix}::{m}")),
+            _ => Some(prefix),
+        }
+    };
+    let apart = |level: u8| {
+        let mut owner: BTreeMap<String, usize> = BTreeMap::new();
+        ps.iter().all(|p| match p {
+            Piece::Name(k, st, x) => {
+                head(level, *k, *st, x).is_none_or(|h| *owner.entry(h).or_insert(*k) == *k)
+            }
+            Piece::Text(_) => true,
+        })
+    };
+    let level = (1..3).find(|&l| apart(l)).unwrap_or(3);
+    let mut out = String::with_capacity(s.len());
+    for p in &ps {
+        match p {
+            Piece::Text(t) => out.push_str(t),
+            Piece::Name(k, st, x) => {
+                if let Some(h) = head(level, *k, *st, x) {
+                    out.push_str(&h);
+                    out.push_str("::");
+                }
+                out.push_str(x);
+            }
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// Rule 2 of the discovery (section 11.6, F83), as Lean `Package.isMember`: a name that does not
@@ -363,56 +543,18 @@ impl<T> Workspace<T> {
         self.table().into_iter().nth(file)?.path
     }
 
-    /// The prefix of the package with the number `pkg` at the level `level` (section 5.6,
-    /// message form of a dependency type), as Lean `Workspace.prefixAt`. Level 1 is the package
-    /// name of the map, level 2 adds `@` and the version, and level 3 adds the source in
-    /// parentheses.
-    fn prefix_at(&self, level: u8, pkg: usize) -> String {
-        let Some(p) = pkg.checked_sub(1).and_then(|k| self.packages.get(k)) else {
-            return String::new();
-        };
-        match level {
-            1 => p.id.name.clone(),
-            2 => format!("{}@{}", p.id.name, p.id.version),
-            _ => format!("{}@{}({})", p.id.name, p.id.version, p.id.source),
-        }
-    }
-
-    /// The message `s` with the prefix of its package and `::` at each mark (`mark`), as Lean
-    /// `Workspace.expand`. The message takes the lowest level at which the packages that it
-    /// names have different prefixes. Pass 0 rejects two entries with one name, version, and
-    /// source, so level 3 always separates them. The bound of a message can cut a mark. The rest
-    /// of a cut mark is its digits, and they print nothing. The work is linear in the
-    /// length of `s` and the prefixes.
+    /// The message `s` at a position in the file `reader`, as Lean `Workspace.expand`
+    /// (`expand_in`). The reader is a member of the root when its file is one.
     #[must_use]
-    pub fn expand<'a>(&self, s: &'a str) -> Cow<'a, str> {
-        let mut parts = s.split('\u{1}');
-        let first = parts.next().unwrap_or_default();
-        let pieces: Vec<(Option<usize>, &str)> = parts
-            .map(|part| match part.split_once('\u{2}') {
-                Some((f, y)) => (digits(f), y),
-                None => (None, part.trim_start_matches(|c: char| c.is_ascii_digit())),
-            })
-            .collect();
-        if pieces.is_empty() {
-            return Cow::Borrowed(s);
-        }
-        let pkgs: BTreeSet<usize> = pieces.iter().filter_map(|(f, _)| *f).collect();
-        let apart = |level: u8| {
-            let prefixes: BTreeSet<String> =
-                pkgs.iter().map(|&k| self.prefix_at(level, k)).collect();
-            prefixes.len() == pkgs.len()
-        };
-        let level = (1..3).find(|&l| apart(l)).unwrap_or(3);
-        let mut out = first.to_owned();
-        for (f, y) in pieces {
-            if let Some(k) = f {
-                out.push_str(&self.prefix_at(level, k));
-                out.push_str("::");
-            }
-            out.push_str(y);
-        }
-        Cow::Owned(out)
+    pub fn expand<'a>(&self, reader: usize, s: &'a str) -> Cow<'a, str> {
+        let own = self
+            .table()
+            .into_iter()
+            .nth(reader)
+            .filter(|f| f.package == 0)
+            .and_then(|f| f.stem);
+        let ids: Vec<PackageId> = self.packages.iter().map(|p| p.id.clone()).collect();
+        expand_in(&ids, own.as_deref(), s)
     }
 
     /// The workspace with a reference to the content of each file.

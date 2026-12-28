@@ -577,7 +577,7 @@ impl Evaluator<'_> {
     fn member_name(&self, file: usize, name: &str) -> String {
         let pkg = self.file.package_of(file);
         match self.file.stem(file) {
-            Some(stem) => package::mark(pkg, &format!("{stem}::{name}")).into_owned(),
+            Some(stem) => package::mark(pkg, &package::stemmed(stem, name)).into_owned(),
             None => package::mark(pkg, name).into_owned(),
         }
     }

@@ -786,7 +786,7 @@ fn abort(files: &Files, a: elab::Abort) -> Result<Output, Usage> {
     match a {
         elab::Abort::Usage(message) => Err(Usage(message)),
         elab::Abort::Stack(e) => Err(stack(e)),
-        elab::Abort::Defect(message) => Ok(defect(&files.expand(&message))),
+        elab::Abort::Defect(message) => Ok(defect(&files.expand(usize::MAX, &message))),
     }
 }
 
@@ -920,7 +920,7 @@ fn checked(files: &Files, top: &str, budget: &Budgets) -> Result<Result<Checked,
 fn failure(files: &Files, f: elab::Failure) -> Output {
     match f {
         elab::Failure::Source(e) => error_line(files, e.code, e.pos, &e.message),
-        elab::Failure::Defect(message) => defect(&files.expand(&message)),
+        elab::Failure::Defect(message) => defect(&files.expand(usize::MAX, &message)),
     }
 }
 
@@ -945,10 +945,10 @@ fn cost_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Usa
 /// error of any stage of `elab` after them. A success prints the records only.
 fn observe_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Usage> {
     let (records, outcome) = observed_checked(files, top, budget)?;
-    // Each record is one message, so each line takes its own level of the package prefixes.
+    // A record holds serializations (section 8.2), so it has no mark to expand.
     let mut text = String::new();
     for r in &records {
-        text.push_str(&files.expand(r));
+        text.push_str(r);
         text.push('\n');
     }
     let exit = match outcome {
@@ -1734,7 +1734,7 @@ fn error_line(files: &Files, code: impl fmt::Display, pos: Pos, message: &str) -
         files.path(pos.file).as_deref(),
         code,
         pos,
-        &files.expand(message),
+        &files.expand(pos.file, message),
     )
 }
 

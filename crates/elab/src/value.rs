@@ -714,9 +714,9 @@ impl PackageToken {
         }
     }
 
-    /// The token and the name without its mark of the name `x` of an item (`package::mark`).
+    /// The token and the name without its marks of the name `x` of an item (`package::unmark`).
     #[must_use]
-    pub fn of_item(x: &str) -> (PackageToken, &str) {
+    pub fn of_item(x: &str) -> (PackageToken, Cow<'_, str>) {
         let (pkg, name) = package::unmark(x);
         (PackageToken::of_package(pkg), name)
     }
