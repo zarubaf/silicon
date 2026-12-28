@@ -349,7 +349,7 @@ An emitted name is the name of the module, then one field for each argument. The
 | -- | -- | -- |
 | An integer that is 0 or more | Its decimal digits | `8` gives `8` |
 | A negative integer | Its digits and the letter `n` | `-5` gives `5n` |
-| A value of a `UInt` or `SInt` type | As for an integer | `SInt[8](100)` gives `100` |
+| A value of a `UInt` or `SInt` type | As for an integer | `100.s(8)` gives `100` |
 | A `Bool` | `1b` or `0b` | `true` gives `1b` |
 
 A module without parameters keeps its name. The top follows the same rule, so chapter 3 showed designs with the names `Tick$6` and `Stage$1b`.
@@ -363,7 +363,7 @@ module Top() {
     output b: SInt[8];
     output c: SInt[8];
     instance first = Counter(8, 100, -5, true);
-    instance second = Counter(8, SInt[8](100), 0 - 5, 1 < 2);
+    instance second = Counter(8, 100.s(8), 0 - 5, 1 < 2);
     instance third = Counter(8, 0, 3, false);
     first.enable := enable;
     second.enable := true;
@@ -384,7 +384,7 @@ silicon names tests/source/book/ch04/names.si --top 'Top()'
 (module Top root Top () root 18 1)
 ```
 
-The design has two counters, not three. The arguments of `first` and `second` look different in the source, but they have equal values after elaboration. `0 - 5` is -5, `1 < 2` is `true`, and the literal `100` becomes an `SInt[8]` at the parameter `Start`. The identity of an instantiation is the module and the values of its arguments after this conversion. The way that you write an argument does not count.
+The design has two counters, not three. The arguments of `first` and `second` look different in the source, but they have equal values after elaboration. `0 - 5` is -5, and `1 < 2` is `true`. The literal `100` becomes an `SInt[8]` at the parameter `Start`, and `100.s(8)` is the same `SInt[8]` value. The identity of an instantiation is the module and the values of its arguments after this conversion. The way that you write an argument does not count.
 
 ```si ch04/names.si#steps
 // STEP in=(clock$0rst true enable false) out=(a 0 b 0 c 0)

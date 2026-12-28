@@ -563,7 +563,7 @@ module Flagged(comptime W: Nat)
     reg count: UInt[W] = 0;
     count := if (enable) { count +% 1 } else { count };
     value := count;
-    full := count == UInt[W]((1 << W) - 1);
+    full := count == (1 << W) - 1;
 }
 ```
 
