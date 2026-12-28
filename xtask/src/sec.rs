@@ -152,7 +152,7 @@ pub(crate) fn pair(dir: &Path, text: &str) -> Result<Pair> {
             None => None,
             Some(_) => Some(dir.join(string(table, "deps")?)),
         };
-        if deps.is_some() && file.extension().is_none_or(|e| e != "si") {
+        if deps.is_some() && !silicon_side(&file) {
             bail!("`deps` names the dependency map of a `.si` side, and `{key}` is no `.si` file");
         }
         anyhow::Ok(Source {
@@ -197,10 +197,16 @@ pub(crate) fn pair(dir: &Path, text: &str) -> Result<Pair> {
     })
 }
 
+/// Whether the side with the file `file` is a Silicon side, which `silicon
+/// build` turns into Verilog: a `.si` file.
+fn silicon_side(file: &Path) -> bool {
+    file.extension().is_some_and(|e| e == "si")
+}
+
 /// The Verilog file and the top module of `source`. `silicon build` writes
 /// the file of a Silicon source into `dir`.
 pub(crate) fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, String)> {
-    if source.file.extension().is_none_or(|e| e != "si") {
+    if !silicon_side(&source.file) {
         return Ok((source.file.clone(), source.top.clone()));
     }
     let prefix = dir.join("emitted");
