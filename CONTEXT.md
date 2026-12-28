@@ -176,7 +176,31 @@ _Avoid_: lock file
 
 ### root package
 
-The package of the file on the command line. It has no entry in the dependency map, and its modules have bare emitted names.
+The package of the file or the root directory on the command line. It has no entry in the dependency map, and its modules have bare emitted names.
+
+### package file
+
+A package of one `.si` file. Its entry in the dependency map has a path without a last `/`, and its digest is the SHA-256 of the file. It has one namespace with the empty path.
+
+### package directory
+
+A package that is a directory of `.si` files. Its entry in the dependency map has a path with a last `/`. Its digest is the SHA-256 of the listing of its members. Each member is a namespace.
+
+### root directory
+
+A directory as the root argument of a command. Its members are the members of the root package.
+
+### member
+
+A `.si` file of a package directory or of a root directory, whose name does not start with `.` or `_`. Each member is a namespace with the name of its stem. An item of another member needs the path `stem::x`.
+
+### stem
+
+The name of a member without `.si`, for example `csr` for `csr.si`. It has lowercase letters, digits, and `_`, it starts with a letter, and it is not a keyword, `std`, or `lib`.
+
+### member order
+
+The order of the members of a directory by the bytes of their names. The listing of a digest and the file indices of the members follow it.
 
 ### package prefix
 
