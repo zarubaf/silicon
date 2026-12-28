@@ -69,7 +69,7 @@ module Arbiter() {
     input io_mem_s2_xcpt_ae_st: Bool;
     input io_mem_ordered: Bool;
     input io_mem_perf_grant: Bool;
-    instance a = r::HellaCacheArbiter();
+    instance a = r::FlatHellaCacheArbiter();
     a.io_requestor_0_req_valid := io_requestor_0_req_valid;
     a.io_requestor_0_req_bits_addr := io_requestor_0_req_bits_addr;
     a.io_requestor_0_req_bits_tag := io_requestor_0_req_bits_tag;
