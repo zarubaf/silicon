@@ -206,7 +206,9 @@ impl Walk<'_> {
         };
         match d.kind {
             Kind::Const | Kind::Struct | Kind::Enum | Kind::Fn => true,
-            Kind::Alias => self.file.item(&d.name) == Some(decl),
+            // The items come first among the declarations, so a `type` item has an index below
+            // the number of items, and a `type` statement does not.
+            Kind::Alias => decl.index() < self.file.ast().len(),
             _ => false,
         }
     }
