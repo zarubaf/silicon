@@ -1,0 +1,9 @@
+// Chapter 2: a bit range names the high bound first.
+// TOP Fields()
+module Fields() domains() {
+    input word: UInt[16];
+    output low: UInt[8];
+    // expected-error S013 @+2
+    // expected-message: the bit range [0:7] has its high bound below its low bound; write [7:0]
+    low := word[0:7];
+}

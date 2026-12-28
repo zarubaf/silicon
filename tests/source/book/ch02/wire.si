@@ -8,8 +8,8 @@ module Average() domains() {
     output odd: Bool;
     wire total: UInt[9];
     total := resize(UInt[9], a) +% resize(UInt[9], b);
-    mean := resize(UInt[8], total >> 1);
-    odd := (total & 1) == 1;
+    mean := total[8:1];
+    odd := total[0];
 }
 // END average
 // STEP in=(a 200 b 100) out=(mean 150 odd false)

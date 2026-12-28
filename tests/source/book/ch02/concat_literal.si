@@ -1,0 +1,9 @@
+// Chapter 2: `##` gives its operands no type, so a literal operand needs a width.
+// TOP Pad()
+module Pad() domains() {
+    input x: UInt[8];
+    output y: UInt[12];
+    // expected-error S010 @+2
+    // expected-message: an operand of `##` needs a UInt or a Bool, not Int; give the value a width first, for example `n.u(8)`
+    y := 0 ## x;
+}
