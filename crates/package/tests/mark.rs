@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use package::{Aliases, PackageId, Pkg, Workspace, mark, unmark};
+use package::{Aliases, Member, PackageId, Pkg, Workspace, mark, unmark};
 
 fn pkg_at(name: &str, version: &str, source: &str) -> Pkg<String> {
     Pkg {
@@ -16,7 +16,7 @@ fn pkg_at(name: &str, version: &str, source: &str) -> Pkg<String> {
         },
         path: format!("{name}.si"),
         aliases: Aliases::new(),
-        file: String::new(),
+        members: vec![Member::file(String::new())],
     }
 }
 
