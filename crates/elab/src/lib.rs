@@ -346,7 +346,13 @@ fn top_selection(
             return Ok((pos, i, params.len(), xs));
         }
     }
-    Err(Abort::Usage(format!("`{m}` is not a module of the file")))
+    // A member of a root directory has a stem, and a one-file root has none (F83).
+    let root = if file.stem(0).is_some() {
+        "the root directory"
+    } else {
+        "the file"
+    };
+    Err(Abort::Usage(format!("`{m}` is not a module of {root}")))
 }
 
 #[cfg(test)]
