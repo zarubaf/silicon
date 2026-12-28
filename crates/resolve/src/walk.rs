@@ -34,11 +34,14 @@ pub(crate) fn run(
     };
     let ids: Vec<Vec<DeclId>> = files
         .iter()
-        .map(|items| {
+        .enumerate()
+        .map(|(file, items)| {
             let ids: Vec<DeclId> = items.iter().map(|item| walker.declare_item(item)).collect();
-            let table = items.iter().zip(&ids);
-            let table = table.map(|(item, &id)| (item.name().name.clone(), id));
-            walker.paths.tables.push(table.collect());
+            // The file table holds each file, and `exports` holds each package of the table
+            // (`resolve_files`), so both indices exist.
+            let table = &mut walker.paths.exports[walker.paths.package_of[file]];
+            let named = items.iter().zip(&ids);
+            table.extend(named.map(|(item, &id)| (item.name().name.clone(), id)));
             walker.steps += items.len() as u64;
             ids
         })
@@ -1422,7 +1425,7 @@ impl Walker {
         let index = *self.paths.aliases.get(self.file)?.get(dep)?;
         let found = self
             .paths
-            .tables
+            .exports
             .get(index + 1)
             .and_then(|table| table.get(&name.name))
             .copied();

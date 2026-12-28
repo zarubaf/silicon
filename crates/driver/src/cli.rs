@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The commands of `silicon` and their exit codes (spec section 6.4.2).
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io::{self, BufRead, Read, Write};
@@ -18,6 +17,7 @@ use core_ir::interp::Sim;
 use core_ir::text::{canonicalize, parse, print};
 use core_ir::vectors::{parse_input, print_output};
 use core_ir::{ast, typed};
+use package::Member;
 use parse::ast::Pos;
 
 use crate::discover;
@@ -532,13 +532,27 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
     }
 }
 
+/// The text of a one-file root, or `None` for a root directory (F83). Each member of a
+/// directory has a name, and a one-file root has one file with none.
+fn root_file(files: &Files) -> Option<&str> {
+    match files.root.as_slice() {
+        [m] if m.name.is_none() => Some(&m.file),
+        _ => None,
+    }
+}
+
 /// The path of the root of `sources` when it is a root directory (F83).
 fn root_directory(sources: &Sources) -> Option<&Path> {
-    if sources.files.members.contains_key(&0) {
-        sources.paths.first().map(PathBuf::as_path)
-    } else {
-        None
+    match root_file(&sources.files) {
+        Some(_) => None,
+        None => sources.paths.first().map(PathBuf::as_path),
     }
+}
+
+/// The bytes that `silicon-check` reads from its pipe: the text of a one-file root. A root
+/// directory gives its path instead (`root_directory`), so its members need no bytes here.
+fn root_text(files: &Files) -> &[u8] {
+    root_file(files).map_or(&[], str::as_bytes)
 }
 
 /// The prefix of the artifacts of `build` without `--out` (section 8.1): the root file without
@@ -595,25 +609,32 @@ fn with_sources<W: Write>(
 }
 
 /// A directory of a command (section 11.6, F83), as Lean `Cli.readDirectory`: the listing to
-/// hash, the text of its member, and the name of the member.
-fn read_directory(dir: &Path) -> Result<(Vec<u8>, String, String), Usage> {
+/// hash, and its members in member order, each with its name and its text.
+fn read_directory(dir: &Path) -> Result<(Vec<u8>, Vec<Member<String>>), Usage> {
     let members = discover::members(dir).map_err(Usage)?;
-    let [m] = members.as_slice() else {
-        return Err(Usage(format!("{}: {}", dir.display(), discover::NO_MEMBER)));
-    };
-    let listing = package::listing(&[(m.name.as_str(), m.bytes.as_slice())]);
-    Ok((listing, m.text.clone(), m.name.clone()))
+    let names: Vec<(&str, &[u8])> = members
+        .iter()
+        .map(|m| (m.name.as_str(), m.bytes.as_slice()))
+        .collect();
+    let listing = package::listing(&names);
+    let files = members
+        .into_iter()
+        .map(|m| Member {
+            name: Some(m.name),
+            file: m.text,
+        })
+        .collect();
+    Ok((listing, files))
 }
 
 /// The root of a command, as Lean `Cli.readRoot`: a file, or a root directory (section 9.7,
 /// F83). The type of the path in the file system decides, and a link to a directory names a
-/// directory. The result is the text and the name of the member of a directory.
-fn read_root(file: &Path) -> Result<(String, Option<String>), Usage> {
+/// directory. The result is the files of the root.
+fn read_root(file: &Path) -> Result<Vec<Member<String>>, Usage> {
     if file.is_dir() {
-        let (_, text, name) = read_directory(file)?;
-        return Ok((text, Some(name)));
+        return Ok(read_directory(file)?.1);
     }
-    Ok((read_source(file)?, None))
+    Ok(vec![Member::file(read_source(file)?)])
 }
 
 /// The source files of the root `file`: the root alone, or the workspace of the map of
@@ -624,11 +645,8 @@ fn read_root(file: &Path) -> Result<(String, Option<String>), Usage> {
 /// map is relative to the directory of the map.
 fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage> {
     let Some(map_path) = &deps.deps else {
-        let (root, name) = read_root(file)?;
-        let mut files = Files::from(root);
-        files.members.extend(name.map(|n| (0, n)));
         return Ok(Ok(Sources {
-            files,
+            files: Files::of_root(read_root(file)?),
             paths: vec![file.to_path_buf()],
         }));
     };
@@ -636,7 +654,7 @@ fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage
         Ok(map) => map,
         Err(e) => return Ok(Err(report_line(None, e.code, e.pos, &e.message))),
     };
-    let (root, root_name) = read_root(file)?;
+    let root = read_root(file)?;
     let dir = map_path.parent().unwrap_or(Path::new(""));
     let read = |path: &str| {
         let path = dir.join(path);
@@ -648,14 +666,12 @@ fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage
     };
     let mut bytes = Vec::new();
     let mut texts = Vec::new();
-    let mut members: BTreeMap<usize, String> = root_name.into_iter().map(|n| (0, n)).collect();
-    for (i, path) in map.paths().enumerate() {
+    for path in map.paths() {
         let (b, t) = if path.ends_with('/') {
-            let (listing, text, name) = read_directory(&dir.join(path))?;
-            members.insert(i + 1, name);
-            (listing, text)
+            read_directory(&dir.join(path))?
         } else {
-            read(path)?
+            let (b, t) = read(path)?;
+            (b, vec![Member::file(t)])
         };
         bytes.push(b);
         texts.push(t);
@@ -668,8 +684,7 @@ fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage
         return Ok(Err(report_line(None, e.code, e.pos, &e.message)));
     }
     let paths = map_inputs(file, map_path, map.paths().chain(map.lean_paths()));
-    let mut files = map.workspace(root, texts);
-    files.members = members;
+    let files = map.workspace(root, texts);
     Ok(Ok(Sources { files, paths }))
 }
 
@@ -711,14 +726,21 @@ fn parse_files(files: &Files, depth: usize) -> Result<package::Workspace<parse::
 }
 
 /// The output and the exit code of `parse`: pass 1 over each file in index order, then the AST
-/// dump of the root, or the first syntax error as a line.
+/// dump of the files of the root, or the first syntax error as a line.
 fn parse_source(files: &Files, depth: usize) -> Result<Output, Usage> {
     let parsed = parse_files(files, depth)?;
     if let Some(e) = parsed.files().find_map(|p| p.errors().first()) {
         return Ok(error_line(files, e.code, e.pos, &e.message));
     }
-    let dump = parsed.root.dump().map_err(|e| Usage(e.to_string()))?;
-    Ok((dump.unwrap_or_default(), Exit::Success))
+    let mut dump = String::new();
+    for p in parsed.root_files() {
+        dump.push_str(
+            &p.dump()
+                .map_err(|e| Usage(e.to_string()))?
+                .unwrap_or_default(),
+        );
+    }
+    Ok((dump, Exit::Success))
 }
 
 /// The files of `files` after the passes before elaboration, or the line of the first
@@ -1072,7 +1094,7 @@ fn build_source(
         flags.extend(["--deps".to_owned(), map.to_string_lossy().into_owned()]);
     }
     let verdict = validate_elaboration(
-        files.root.as_bytes(),
+        root_text(files),
         root_directory(sources),
         top,
         &artifacts.sil,
@@ -1128,7 +1150,7 @@ fn certify_source(
             flags.extend(["--deps".to_owned(), map.to_owned()]);
         }
         let verdict = validate_elaboration(
-            files.root.as_bytes(),
+            root_text(files),
             root_directory(sources),
             top,
             &artifacts.sil,
