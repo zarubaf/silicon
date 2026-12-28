@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+// A member of the package `rocket`. Each section names its upstream file of Rocket Chip
+// (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
 import base as b;
 
 // `IBuf`: a port of src/main/scala/rocket/IBuf.scala (Apache-2.0) with the bundles of the Chisel

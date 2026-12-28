@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
-// Ports of src/main/scala/rocket/{Multiplier,ALU,Breakpoint,RVC,PMP,IBuf,HellaCacheArbiter,CSR}.scala,
-// src/main/scala/rocket/{RocketCore,IDecode,Consts,Instructions,Instructions32,CustomInstructions,AMOALU}.scala,
-// and src/main/scala/util/Counters.scala of Rocket Chip
+// A member of the package `rocket`, ported from Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
 // The package `rocket`, version 0.1.0: modules of the Rocket core, ported from the algorithm of their
 // public Chisel source. Each section names its upstream file and the license of that file.
@@ -10,12 +8,9 @@
 import base as b;
 import util as util;
 
-// `Rocket`: a port of src/main/scala/rocket/RocketCore.scala (Apache-2.0 AND BSD-3-Clause), with the
-// decode tables of src/main/scala/rocket/IDecode.scala (Apache-2.0 AND BSD-3-Clause), the codes of
-// src/main/scala/rocket/Consts.scala (BSD-3-Clause), and the instruction encodings of
-// src/main/scala/rocket/Instructions.scala, Instructions32.scala, and CustomInstructions.scala
-// (Apache-2.0 AND BSD-3-Clause), and `StoreGen` of src/main/scala/rocket/AMOALU.scala
-// (Apache-2.0 AND BSD-3-Clause).
+// `Rocket`: a port of src/main/scala/rocket/RocketCore.scala (Apache-2.0 AND BSD-3-Clause), with
+// `StoreGen` of src/main/scala/rocket/AMOALU.scala (Apache-2.0 AND BSD-3-Clause). Its decode is
+// in the member `decode`.
 
 // The immediate of an instruction in the format `sel`: the Chisel object `ImmGen`.
 fn imm_gen(sel: UInt[3], inst: UInt[32]) -> UInt[32] {
