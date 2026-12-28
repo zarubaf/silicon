@@ -1,0 +1,4 @@
+; A package with a deep chain of `type` items.
+(deps
+  (root (aliases (deep 0)))
+  (package 0 "deep_alias" "1.0.0" "path+deep_alias" bb1d97eabd6099480aba4c8e78678313b9426e65e39983bbf9bee75552a287b7 "deep_alias/lib.si" (aliases)))
