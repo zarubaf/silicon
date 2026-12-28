@@ -22,11 +22,11 @@ Ported files:
   lib/rocket/core.si <-  src/main/scala/rocket/CSR.scala
   lib/rocket/core.si <-  src/main/scala/util/Counters.scala
   lib/rocket/core.si <-  src/main/scala/rocket/RocketCore.scala
-  lib/rocket/core.si <-  src/main/scala/rocket/IDecode.scala
-  lib/rocket/core.si <-  src/main/scala/rocket/Consts.scala
-  lib/rocket/core.si <-  src/main/scala/rocket/Instructions.scala
-  lib/rocket/core.si <-  src/main/scala/rocket/Instructions32.scala
-  lib/rocket/core.si <-  src/main/scala/rocket/CustomInstructions.scala
+  lib/rocket/decode.si <-  src/main/scala/rocket/IDecode.scala
+  lib/rocket/decode.si <-  src/main/scala/rocket/Consts.scala
+  lib/rocket/decode.si <-  src/main/scala/rocket/Instructions.scala
+  lib/rocket/decode.si <-  src/main/scala/rocket/Instructions32.scala
+  lib/rocket/decode.si <-  src/main/scala/rocket/CustomInstructions.scala
   lib/rocket/core.si <-  src/main/scala/rocket/AMOALU.scala
 
 The upstream files Multiplier.scala, ALU.scala, HellaCacheArbiter.scala,
