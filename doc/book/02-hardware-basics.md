@@ -94,7 +94,7 @@ In the third step, `offset -% 100` is -30 minus 100. The result -130 does not fi
 
 ### Literals
 
-A number is decimal, hexadecimal with `0x`, or binary with `0b`. A literal has no width suffix. It is an integer of elaboration, and it gets the type of the position that uses it. In `level >= 128`, the literal becomes a `UInt[8]`, because `level` is a `UInt[8]`. In `offset < 0`, the literal becomes an `SInt[8]`.
+A number is decimal, hexadecimal with `0x`, or binary with `0b`. A `_` can stand between two digits, for example in `0xFFFF_F000` or `0b0110_0011`, and it has no other effect. A literal has no width suffix. It is an integer of elaboration, and it gets the type of the position that uses it. In `level >= 128`, the literal becomes a `UInt[8]`, because `level` is a `UInt[8]`. In `offset < 0`, the literal becomes an `SInt[8]`.
 
 A literal must fit its type. [`literal_fit.si`](../../tests/source/book/ch02/literal_fit.si) adds 256 to a value of 8 bits:
 
@@ -112,7 +112,66 @@ module Fit() domains() {
 
 SystemVerilog truncates such a constant, and at most a lint tool tells you. In Silicon, a constant that loses bits is an error. `S012` is the code of the fit rule. The same rule checks a reset value, and it rejects `-1` for a `UInt`.
 
-To give a literal a type yourself, write the type and then the value in parentheses: `UInt[8](200)`.
+### A literal with a width
+
+Some operators give a literal operand no type. `~`, unary `-`, and the left operand of `<<` and `>>` take their type from their operand. A literal operand thus stays an integer of elaboration, without a width. [`align.si`](../../tests/source/book/ch02/align.si) clears the two low bits of an address:
+
+```si ch02/align.si
+// Chapter 2: `~` takes its type from its operand, and a static operand gives a negative number.
+// TOP Align()
+module Align() domains() {
+    input address: UInt[32];
+    output aligned: UInt[32];
+    // expected-error S012 @+2
+    // expected-message: -4 does not fit UInt[32]; use a value in the range of UInt[32]
+    aligned := address & ~3;
+}
+```
+
+An integer of elaboration has no width, so `~3` gives -4. Then the operand rule gives -4 the type `UInt[32]`, and -4 does not fit.
+
+To give a literal a width, call `u` or `s` on it. `3.u(32)` is the value 3 as a `UInt[32]`, and `(-5).s(8)` is the value -5 as an `SInt[8]`. [`align_fixed.si`](../../tests/source/book/ch02/align_fixed.si) has the fix:
+
+```si ch02/align_fixed.si#align
+module Align() domains() {
+    input address: UInt[32];
+    output aligned: UInt[32];
+    output page: UInt[32];
+    output offset: SInt[8];
+    aligned := address & ~3.u(32);
+    page := address & 0xFFFF_F000;
+    offset := (-5).s(8);
+}
+```
+
+```si ch02/align_fixed.si#steps
+// STEP in=(address 4660) out=(aligned 4660 offset -5 page 4096)
+// STEP in=(address 4294967295) out=(aligned 4294967292 offset -5 page 4294963200)
+```
+
+The width call follows these rules:
+
+- `3.u(32)` comes before `~`, because a call after a value binds more strongly than an operator before it. `~3.u(32)` thus inverts the 32 bits of the value 3.
+- The width is a static value. It can be a parameter, for example `0.u(W)`.
+- The value must fit the width. `0x1F.u(4)` is the error `S012`, because 31 does not fit `UInt[4]`.
+- The value before the dot is a static integer. To change the width of a hardware value, use `resize`, as [the section on operators](#one-type-for-both-operands) shows.
+
+`page` needs no width call. The operand `address` gives the literal `0xFFFF_F000` its type, as `level` gave a type to `128` above. Write a width only where no use gives one. The form `v.u(W)` is a receiver call, which chapter 5 explains.
+
+A `-` directly before a number with `.u` or `.s` is an error. [`width_minus.si`](../../tests/source/book/ch02/width_minus.si) shows it:
+
+```si ch02/width_minus.si
+// Chapter 2: a `-` directly before a number with `.u` or `.s` is a syntax error.
+// TOP Ones()
+module Ones() domains() {
+    output all: UInt[8];
+    // expected-error S001 @+2
+    // expected-message: a `-` before `1.u(8)` or `1.s(8)` applies after the call, not to the number; write the value, for example `255.u(8)`, or a signed value, for example `(-1).s(8)`
+    all := -1.u(8);
+}
+```
+
+The call binds more strongly than the `-`. Thus `-1.u(8)` is the negation of `1.u(8)`, and that negation wraps to 255. A reader expects -1, so the language rejects the form. Write the value that you mean: `255.u(8)`, or `(-1).s(8)` for a signed value. [The hardware style guide](../guide/hardware-style.md#constants-and-enums) gives the house rules for widths.
 
 ### A `Bool` is not an integer
 
@@ -263,6 +322,73 @@ module Conversions() domains() {
 
 In the first step, `s` is -3. `wide_s` is still -3 in 16 bits. `pattern` shows the same 8 bits as an unsigned number, 253.
 
+### Bit ranges and concatenation
+
+A data sheet gives each field of a word its bits, for example the bits 15 to 12. Three forms take a word apart and put it together with the bounds of the data sheet. [`bits.si`](../../tests/source/book/ch02/bits.si) uses each form:
+
+```si ch02/bits.si#fields
+module Fields() domains() {
+    input word: UInt[16];
+    output opcode: UInt[4];
+    output low: UInt[8];
+    output negative: Bool;
+    output swapped: UInt[16];
+    opcode := word[15:12];
+    low := word[7:0];
+    negative := word[15];
+    swapped := word[7:0] ## word[15:8];
+}
+```
+
+```si ch02/bits.si#steps
+// STEP in=(word 41394) out=(low 178 negative true opcode 10 swapped 45729)
+// STEP in=(word 3841) out=(low 1 negative false opcode 0 swapped 271)
+```
+
+- `word[15:12]` is a bit range: the bits 15 down to 12. The high bound comes first, as in the data sheet. The result is a `UInt[4]`.
+- `word[15]` is a bit index. It gives the bit 15 as a `Bool`, so it can be a condition. `word[15:15]` gives the same bit as a `UInt[1]`.
+- `a ## b` is a concatenation. The first operand gives the high bits, as in a table of the data sheet. Each operand is a `UInt` or a `Bool`, and the result is a `UInt` with the sum of the widths.
+
+In the first step, `word` is 0xA1B2. `opcode` is 0xA, `low` is 0xB2, and `swapped` is 0xB2A1.
+
+The bounds are static values, so a hardware value cannot select the bits. Only a `UInt` takes a bit range or a bit index. For an `SInt`, first make a `UInt` with `reinterpret`. A bit range is not a `:=` target: bind the whole value one time, and build it with `##`.
+
+`word[7:0]` gives the same value as `resize(UInt[8], word)`. The range also names the bits that stay, so prefer it where the bits have a meaning.
+
+`##` binds less strongly than a shift and more strongly than a comparison. Thus `a ## b << 1` shifts only `b`, and `a ## b == c` compares the joined value with `c`. A chain `a ## b ## c` joins from left to right.
+
+A reversed range is an error. [`range_order.si`](../../tests/source/book/ch02/range_order.si) writes the low bound first:
+
+```si ch02/range_order.si
+// Chapter 2: a bit range names the high bound first.
+// TOP Fields()
+module Fields() domains() {
+    input word: UInt[16];
+    output low: UInt[8];
+    // expected-error S013 @+2
+    // expected-message: the bit range [0:7] has its high bound below its low bound; write [7:0]
+    low := word[0:7];
+}
+```
+
+`S013` is the code of a static fault. A bound outside the width of the value has the same code.
+
+`##` gives its operands no type, so the operand rule does not apply. [`concat_literal.si`](../../tests/source/book/ch02/concat_literal.si) pads a byte with four zero bits:
+
+```si ch02/concat_literal.si
+// Chapter 2: `##` gives its operands no type, so a literal operand needs a width.
+// TOP Pad()
+module Pad() domains() {
+    input x: UInt[8];
+    output y: UInt[12];
+    // expected-error S010 @+2
+    // expected-message: an operand of `##` needs a UInt or a Bool, not Int; give the value a width first, for example `n.u(8)`
+    y := 0 ## x;
+}
+```
+
+The width of the result depends on the width of each operand, so a literal without a width cannot be an operand. Write `0.u(4) ## x`, with the width call of [the section on literals](#a-literal-with-a-width). [The hardware style guide](../guide/hardware-style.md#bit-ranges) gives the house rules for bit ranges.
+
 ## The hardware `if`
 
 The hardware `if` is an expression, not a statement. It gives one of two values, and it is a multiplexer in the circuit. Both arms always exist, and the condition selects one value. Thus `if` needs an `else`, and each arm holds one expression.
@@ -334,15 +460,18 @@ module Step() domains() {
 }
 ```
 
-A hardware value needs a width, and a literal has none. `S011` is the code of this stage rule, and chapter 3 explains the two stages. The fix is a type on the `let`, or a type on the literals, as [`if_literals_fixed.si`](../../tests/source/book/ch02/if_literals_fixed.si) shows:
+A hardware value needs a width, and a literal has none. `S011` is the code of this stage rule, and chapter 3 explains the two stages. The fix is a type on the `let`, as [`if_literals_fixed.si`](../../tests/source/book/ch02/if_literals_fixed.si) shows:
 
 ```si ch02/if_literals_fixed.si#step
 module Step() domains() {
     input fast: Bool;
     output step: UInt[8];
-    step := if (fast) { UInt[8](2) } else { UInt[8](1) };
+    let s: UInt[8] = if (fast) { 2 } else { 1 };
+    step := s;
 }
 ```
+
+The typed `let` is a use with a type, so both arms become `UInt[8]` values. The message names a second fix: a width on one arm, for example `1.u(8)`. The other arm then gets the type of that arm.
 
 ## Wires
 
@@ -356,12 +485,12 @@ module Average() domains() {
     output odd: Bool;
     wire total: UInt[9];
     total := resize(UInt[9], a) +% resize(UInt[9], b);
-    mean := resize(UInt[8], total >> 1);
-    odd := (total & 1) == 1;
+    mean := total[8:1];
+    odd := total[0];
 }
 ```
 
-`wire total: UInt[9];` declares the wire, and `total := ...;` binds its value. An output works the same way: the port declaration comes first, and one `:=` binds it. A module can also read its own output, as it reads a wire.
+`wire total: UInt[9];` declares the wire, and `total := ...;` binds its value. `total[8:1]` drops the low bit, so `mean` is half of the sum. `total[0]` is the low bit, and it is true for an odd sum. An output works the same way: the port declaration comes first, and one `:=` binds it. A module can also read its own output, as it reads a wire.
 
 ### Exactly one binding
 
@@ -585,10 +714,11 @@ Compare the module with its SystemVerilog form. Each width change is visible as 
 
 | Code | Rule | Example |
 | -- | -- | -- |
-| `S001` | The source follows the grammar | `else_if.si` |
-| `S010` | Operands, conditions, and arms have the required types | `plus.si`, `condition.si`, `mixed_widths.si`, `if_arms.si` |
-| `S011` | A hardware `if` does not select between two static values | `if_literals.si` |
-| `S012` | A value fits its type | `literal_fit.si` |
+| `S001` | The source follows the grammar | `else_if.si`, `width_minus.si` |
+| `S010` | Operands, conditions, and arms have the required types | `plus.si`, `condition.si`, `mixed_widths.si`, `concat_literal.si`, `if_arms.si` |
+| `S011` | A hardware `if` with literal arms gets its type from its use | `if_literals.si` |
+| `S012` | A value fits its type | `literal_fit.si`, `align.si` |
+| `S013` | A bit range is in order and inside the width | `range_order.si` |
 | `S018` | Each wire, output, and register has exactly one binding | `wire_twice.si`, `counter_unbound.si` of chapter 1 |
 | `S020` | The design has no combinational cycle | `wire_loop.si` |
 
