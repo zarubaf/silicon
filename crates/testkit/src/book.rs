@@ -127,6 +127,11 @@ fn names_map(examples: &[Example], map: &Path) -> bool {
         .any(|example| example.map.as_ref().is_some_and(|(path, _)| path == map))
 }
 
+/// Whether the map text `map` lists the package file `entry`, a path relative to the map.
+fn listed(map: &str, entry: &Path) -> bool {
+    map.contains(&format!("\"{}\"", entry.display()))
+}
+
 /// Whether the test of an example reads the package file `file`. The map of the example lists
 /// the file by its path relative to the map, and the example expects no error. An example that
 /// expects an error can stop before a front end parses the package file.
@@ -142,8 +147,7 @@ fn reads_package(examples: &[Example], file: &Path) -> Result<bool, String> {
         let Some(entry) = map.parent().and_then(|dir| file.strip_prefix(dir).ok()) else {
             continue;
         };
-        let listed = text.contains(&format!("\"{}\"", entry.display()));
-        if listed && expected_error(&example.source, Marker::Si)?.is_none() {
+        if listed(text, entry) && expected_error(&example.source, Marker::Si)?.is_none() {
             return Ok(true);
         }
     }
