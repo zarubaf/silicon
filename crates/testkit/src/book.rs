@@ -9,8 +9,9 @@
 //!   checks its code, and both front ends must elaborate it to one design here.
 //! - A dependency map is a `.deps` file. The `DEPS` line of an example of its chapter names it.
 //! - A package file is a `.si` file below a chapter directory. An example of its chapter that
-//!   expects no error lists it in its map, or lists its package directory with a last `/`. That example elaborates, so both front ends read
-//!   the package file, compare its digest, and check each of its items.
+//!   expects no error lists it in its map, or lists its package directory with a last `/`. That
+//!   example elaborates, so both front ends read the package file, compare its digest, and check
+//!   each of its items.
 
 use std::path::{Path, PathBuf};
 
