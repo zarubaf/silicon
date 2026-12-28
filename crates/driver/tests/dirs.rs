@@ -1027,6 +1027,29 @@ fn build_of_a_root_directory_with_more_members_validates() -> Test {
     Ok(())
 }
 
+/// A top selection that names no module of the root is a usage error with exit code 2. Its text
+/// names a root directory as such, with and without the last `/`, and a one-file root keeps the
+/// text of a file (section 8, #913). Both front ends print the same text, `silicon` after its
+/// prefix.
+#[test]
+fn a_top_that_is_no_module_names_a_root_directory() -> Test {
+    let dir = tree("no-top", &[(b"top/cfg.si", CFG), (b"one.si", CFG)])?;
+    for (root, text) in [
+        ("top/", "`Nope` is not a module of the root directory"),
+        ("top", "`Nope` is not a module of the root directory"),
+        ("one.si", "`Nope` is not a module of the file"),
+    ] {
+        let args = ["elab", root, "--top", "Nope()"];
+        usage(&dir, &args, text)?;
+        for (name, out) in run_both(&dir, &args)? {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let line = stderr.strip_prefix("silicon: ").unwrap_or(&stderr);
+            assert_eq!(line, format!("{text}\n"), "{name} {root}");
+        }
+    }
+    Ok(())
+}
+
 /// A position of the command line, the expression of `eval` and the top selection, has no file,
 /// so its error line has no path: for a file root and for a root directory, never a member
 /// (section 8, F83).
