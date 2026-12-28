@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use package::{Aliases, Member, PackageId, Pkg, Workspace, mark, unmark};
+use package::{Aliases, Member, PackageId, Pkg, Workspace, expand_in, mark, stemmed, unmark};
 
 fn pkg_at(name: &str, version: &str, source: &str) -> Pkg<String> {
     Pkg {
@@ -40,20 +40,20 @@ fn the_root_has_no_mark() {
 fn a_message_takes_the_lowest_level_that_tells_the_packages_apart() {
     let both = format!("`{}` and `{}`", mark(1, "S"), mark(2, "T"));
     let w = two(pkg_at("a", "1", "s"), pkg_at("b", "1", "s"));
-    assert_eq!(w.expand(&both), "`a::S` and `b::T`");
+    assert_eq!(w.expand(0, &both), "`a::S` and `b::T`");
     let same = format!("`{}` and `{}`", mark(1, "S"), mark(2, "S"));
     let w = two(pkg_at("a", "1", "s"), pkg_at("a", "2", "s"));
-    assert_eq!(w.expand(&same), "`a@1::S` and `a@2::S`");
-    assert_eq!(w.expand(&format!("`{}`", mark(1, "S"))), "`a::S`");
+    assert_eq!(w.expand(0, &same), "`a@1::S` and `a@2::S`");
+    assert_eq!(w.expand(0, &format!("`{}`", mark(1, "S"))), "`a::S`");
     let w = two(pkg_at("a", "1", "s"), pkg_at("a", "1", "t"));
-    assert_eq!(w.expand(&same), "`a@1(s)::S` and `a@1(t)::S`");
+    assert_eq!(w.expand(0, &same), "`a@1(s)::S` and `a@1(t)::S`");
 }
 
 #[test]
 fn a_message_without_a_mark_stays_and_a_cut_mark_prints_nothing() {
     let w = two(pkg_at("a", "1", "s"), pkg_at("b", "1", "s"));
-    assert_eq!(w.expand("no mark"), "no mark");
-    assert_eq!(w.expand("x \u{1}12"), "x ");
+    assert_eq!(w.expand(0, "no mark"), "no mark");
+    assert_eq!(w.expand(0, "x \u{1}12"), "x ");
 }
 
 #[test]
@@ -70,5 +70,47 @@ fn a_message_with_many_marks_expands_each_one() {
         let _ = write!(out, "p{i}::S");
         out
     });
-    assert_eq!(w.expand(&message), expected);
+    assert_eq!(w.expand(0, &message), expected);
+}
+
+/// The message form of an item of a member (section 5.6, F83), as the Lean guards of
+/// `expandIn`. A serialization writes the mark of a stem as `s::` (`elab`), and `unmark` keeps it.
+#[test]
+fn a_message_prints_an_item_of_a_member_as_its_reader_writes_it() {
+    let ids = [pkg_at("a", "1", "s").id, pkg_at("b", "1", "s").id];
+    assert_eq!(stemmed("csr", "S").len(), "csr::S".len());
+    assert_eq!(
+        unmark(&mark(2, &stemmed("csr", "S"))),
+        (2, "\u{3}csr\u{4}S")
+    );
+    let e = |own: Option<&str>, s: &str| expand_in(&ids, own, s).into_owned();
+    assert_eq!(
+        e(Some("alu"), &format!("`{}`", stemmed("alu", "Op"))),
+        "`Op`"
+    );
+    assert_eq!(
+        e(Some("alu"), &format!("`{}`", stemmed("csr", "Operand"))),
+        "`csr::Operand`"
+    );
+    assert_eq!(
+        e(None, &format!("`{}[8]`", stemmed("alu", "Op"))),
+        "`alu::Op[8]`"
+    );
+    let dep = |st: &str, x: &str| mark(1, &stemmed(st, x)).into_owned();
+    assert_eq!(
+        e(Some("alu"), &format!("`{}`", dep("csr", "Op"))),
+        "`a::Op`"
+    );
+    let two_items = format!("{} and {}", dep("csr", "Op"), dep("alu", "Op"));
+    assert_eq!(e(None, &two_items), "a::csr::Op and a::alu::Op");
+    let one_item = format!("{} and {}", dep("csr", "Op"), dep("csr", "Op"));
+    assert_eq!(e(None, &one_item), "a::Op and a::Op");
+    let clash = format!("{} and {}", stemmed("a", "T"), mark(1, "T"));
+    assert_eq!(e(None, &clash), "a::T and a@1::T");
+    assert_eq!(e(Some("a"), &clash), "T and a::T");
+    assert_eq!(e(None, "x \u{3}cs"), "x ");
+    let nested = format!("x {}[{}]", mark(2, &stemmed("q", "R")), stemmed("q", "S"));
+    assert_eq!(e(None, &nested), "x b::R[q::S]");
+    let w = two(pkg_at("a", "1", "s"), pkg_at("b", "1", "s"));
+    assert_eq!(w.expand(0, &stemmed("c", "S")), "c::S");
 }

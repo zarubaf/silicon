@@ -448,24 +448,68 @@ fn a_design_with_a_package_directory_agrees() -> Test {
     Ok(())
 }
 
-/// A struct of a member of a root directory serializes with the stem and the token `root`, and
-/// a message prints it with the stem, also in the member itself, until the message form of ADR
-/// 0051, section 3.8, comes in its own pull request of #840.
+/// A struct of a member of a root directory serializes with the stem and the token `root`. A
+/// message prints the name that its reader writes (section 5.6, F83): in the member, its own
+/// items are bare, and the items of another member have their stem.
 #[test]
-fn a_root_member_names_its_items_with_its_stem() -> Test {
-    let err = b"struct S {\n    a: UInt[1],\n}\nstruct R {\n    a: UInt[1],\n}\n\
-        module M() domains() {\n    let x: S = R(0);\n}\n";
-    let dir = tree("stem", &[(b"top/cfg.si", CFG), (b"err/err.si", err)])?;
+fn a_root_member_names_its_items_as_its_reader_writes_them() -> Test {
+    let structs = b"struct S {\n    a: UInt[1],\n}\nstruct R {\n    a: UInt[1],\n}\n";
+    let err = [
+        &structs[..],
+        b"module M() domains() {\n    let x: S = R(0);\n}\n",
+    ]
+    .concat();
+    let other = b"module M() domains() {\n    let x: err::S = err::R(0);\n}\n";
+    let dir = tree(
+        "stem",
+        &[
+            (b"top/cfg.si", CFG),
+            (b"err/err.si", &err),
+            (b"two/err.si", structs),
+            (b"two/use.si", other),
+        ],
+    )?;
     let value = same(&dir, &["eval", "top/", "cfg::Cfg(8)"], 0)?;
     assert_eq!(value, "(record (struct root cfg::Cfg ()) ((int 8)))\n");
-    let error = same(&dir, &["elab", "err/", "--top", "M()"], 1)?;
+    let own = same(&dir, &["elab", "err/", "--top", "M()"], 1)?;
     assert!(
-        error.starts_with("error[S") && error.contains(" err.si:8:"),
-        "{error}"
+        own.starts_with("error[S") && own.contains(" err.si:8:"),
+        "{own}"
     );
+    assert!(own.ends_with(": expected S, but the value is R\n"), "{own}");
+    let used = same(&dir, &["elab", "two/", "--top", "M()"], 1)?;
+    assert!(used.contains(" use.si:2:"), "{used}");
+    assert!(used.contains("err::S") && used.contains("err::R"), "{used}");
+    Ok(())
+}
+
+/// Two items of one name in two members of a dependency print their members in one message, and
+/// one item of the dependency prints without its member (section 5.6, F83).
+#[test]
+fn a_message_adds_the_member_only_where_two_items_print_one_text() -> Test {
+    let alu = b"pub struct Op {\n    a: UInt[1],\n}\n";
+    let csr = b"struct Op {\n    b: UInt[2],\n}\npub fn mk() -> Op {\n    return Op(1);\n}\n";
+    let root = b"import r as r;\nmodule T() domains() {\n    let x: r::Op = r::mk();\n}\n";
+    let dir = package_r("message-twice", &[("alu.si", alu), ("csr.si", csr)], root)?;
+    let out = same(
+        &dir,
+        &["elab", "root.si", "--top", "T()", "--deps", "deps.map"],
+        1,
+    )?;
     assert!(
-        error.contains("err::S") && error.contains("err::R"),
-        "{error}"
+        out.contains("r::alu::Op") && out.contains("r::csr::Op"),
+        "{out}"
+    );
+    let one = b"import r as r;\nmodule T() domains() {\n    let x: r::Op = 1;\n}\n";
+    let dir = package_r("message-once", &[("alu.si", alu), ("csr.si", csr)], one)?;
+    let out = same(
+        &dir,
+        &["elab", "root.si", "--top", "T()", "--deps", "deps.map"],
+        1,
+    )?;
+    assert!(
+        out.ends_with(": expected r::Op, but the value is Int\n"),
+        "{out}"
     );
     Ok(())
 }
