@@ -1,0 +1,7 @@
+// Chapter 10: a file of the package `timer`. It holds the time value and the bound of each digit.
+pub struct Time {
+    ones: UInt[4],
+    tens: UInt[4],
+}
+const ONES: Nat = 10;
+const TENS: Nat = 6;

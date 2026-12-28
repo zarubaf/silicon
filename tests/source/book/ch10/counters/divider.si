@@ -1,4 +1,4 @@
-// Chapter 10: the package `counters`. A path of another package names only an item with `pub`.
+// Chapter 10: the package `counters`, a directory with one file. A path of another package names only an item with `pub`.
 pub const MAX: Nat = 16;
 comptime fn fits(N: Nat) -> Bool {
     return N >= 1 && N <= MAX;
