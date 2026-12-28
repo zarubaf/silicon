@@ -21,6 +21,7 @@ method resolve::Prelude::modes
 method resolve::Prelude::receiver
 method resolve::Resolved::ast
 method resolve::Resolved::attachment
+method resolve::Resolved::command_file
 method resolve::Resolved::decl
 method resolve::Resolved::decls
 method resolve::Resolved::depth

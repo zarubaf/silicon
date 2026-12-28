@@ -798,7 +798,8 @@ fn eval_source(files: &Files, expr: &str, budget: &Budgets) -> Result<Output, Us
         Ok(file) => file,
         Err(line) => return Ok(line),
     };
-    let expr = match parse::parse_expr(expr, depth).map_err(|e| Usage(e.to_string()))? {
+    let command = file.command_file();
+    let expr = match parse::parse_expr(expr, depth, command).map_err(|e| Usage(e.to_string()))? {
         Ok(expr) => expr,
         Err(e) => return Ok(first_line(files, &e, |e| (e.code, e.pos, &e.message))),
     };
@@ -831,7 +832,11 @@ fn eval_source(files: &Files, expr: &str, budget: &Budgets) -> Result<Output, Us
         return Ok(error_line(
             files,
             elab::Code::S015,
-            Pos::root(1, 1),
+            Pos {
+                file: command,
+                line: 1,
+                col: 1,
+            },
             &message,
         ));
     }
