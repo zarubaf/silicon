@@ -18,7 +18,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 
 use crate::repo::Repo;
-use crate::sec::{self, map, pins};
+use crate::sec::{self, SIDES, map, pins};
 use crate::svsim::{self, LIMIT, TIME_LIMIT, limited, output};
 use crate::{paths, silicon};
 use bench::{Controls, Deposit, Port, Variable};
@@ -39,8 +39,6 @@ fn flags() -> Vec<&'static str> {
         .chain(["--trace", "--prefix", "Vcosim"])
         .collect()
 }
-
-const SIDES: [&str; 2] = ["reference", "subject"];
 
 /// The options of the command.
 #[derive(Debug, clap::Args)]

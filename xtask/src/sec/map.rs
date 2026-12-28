@@ -47,6 +47,7 @@ use std::fmt;
 
 use anyhow::{Result, bail};
 
+use super::SIDES;
 use super::rtlil::Side;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -364,9 +365,6 @@ pub fn resolve(
 pub fn width(bits: &[Bits]) -> usize {
     bits.iter().map(|(_, high, low)| high - low + 1).sum()
 }
-
-/// The names of the two sides in a fault.
-const SIDES: [&str; 2] = ["reference", "subject"];
 
 /// The faults of `pairs` on the two sides. Each part of a line names bits of
 /// a register of its side, and the two sides of a line have the same number

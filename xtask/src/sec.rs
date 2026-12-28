@@ -226,7 +226,7 @@ fn silicon_side(file: &Path) -> Result<bool> {
 }
 
 /// The names of the two sides of a pair, in their order.
-const SIDES: [&str; 2] = ["reference", "subject"];
+pub(crate) const SIDES: [&str; 2] = ["reference", "subject"];
 
 /// The directory in `dir` where `silicon build` writes the side `index`.
 /// Each side has its own, so a build that writes no file cannot leave the
@@ -407,7 +407,7 @@ fn stand_ins<'a>(
             .zip(side.kept.iter())
             .collect();
         let (found, paths) = child::parent(&side.plain, clocks[index], &instances);
-        let which = ["reference", "subject"][index];
+        let which = SIDES[index];
         faults.extend(found.into_iter().map(|fault| format!("{which}: {fault}")));
         faults.extend(first_clock_faults(lines, index, &side.plain, clocks[index]));
         faults.extend(clock_net_faults(lines, index, &side.plain));
@@ -451,7 +451,7 @@ fn first_clock_faults(lines: &[Line], index: usize, plain: &str, clocks: &[&str]
         };
         let (path, pin) = (line.paths[index], &pins[index]);
         if !wires.contains(&format!("\\{path}.{pin}")) {
-            let which = ["reference", "subject"][index];
+            let which = SIDES[index];
             faults.push(format!(
                 "{which}: the pin `{pin}` of the child `{path}` is not the first clock, and the proof `{}` has a reset",
                 proof.name
@@ -480,7 +480,7 @@ fn clock_net_faults(lines: &[Line], index: usize, plain: &str) -> Vec<String> {
             };
             let net = module.group(&format!("\\{path}.{}", solo.name));
             if !net.contains(&format!("\\{path}.{clock}")) {
-                let which = ["reference", "subject"][index];
+                let which = SIDES[index];
                 faults.push(format!(
                     "{which}: the pins `{}` and `{clock}` of the child `{path}` are not one net, and the proof `{}` needs it",
                     solo.name, proof.name
@@ -543,7 +543,7 @@ fn read_sides(
     }
     for (index, source) in pair.sides.iter().enumerate() {
         let (file, top) = emitted(source, silicon, &build_dir(dir, index)?)?;
-        let side = ["reference", "subject"][index];
+        let side = SIDES[index];
         let paths: Vec<&str> = children.iter().map(|c| c[index]).collect();
         let (plain, kept) = match engine::read_side(dir, &file, &top, index, &paths) {
             Ok(Ok(read)) => read,
