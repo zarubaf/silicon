@@ -1,0 +1,13 @@
+// Chapter 10: a user of a package names a `pub` item without the file of the item.
+// TOP Clock()
+// DEPS watch.deps
+import timer as t;
+module Clock() {
+    input enable: Bool;
+    // expected-error S003 @+2
+    // expected-message: the package `timer` has no item `time`; use an item that `timer` declares
+    output now: t::time::Time;
+    instance seconds = t::Seconds();
+    seconds.enable := enable;
+    now := seconds.now;
+}
