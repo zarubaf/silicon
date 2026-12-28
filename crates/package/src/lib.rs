@@ -231,13 +231,28 @@ impl Extern {
 /// The extern entries of a map by their keys. Pass 0 makes each key unique.
 pub type Externs = BTreeMap<String, Extern>;
 
-/// A package of a workspace, as Lean `Package.Pkg`: its `PackageId`, the path of its file in the
-/// map, its alias table, and the content of its file. The package `i` has the file index `i + 1`.
+/// A file of a package or of the root, as Lean `Package.Member`: the name of a member of a
+/// directory (section 11.6, F83), and the content of the file. A package file and a one-file
+/// root have no name.
+pub struct Member<T> {
+    pub name: Option<String>,
+    pub file: T,
+}
+
+impl<T> Member<T> {
+    /// A package file or a one-file root: a file with no member name.
+    pub fn file(file: T) -> Member<T> {
+        Member { name: None, file }
+    }
+}
+
+/// A package of a workspace, as Lean `Package.Pkg`: its `PackageId`, the path of its entry in
+/// the map, its alias table, and its files in member order. A package file has one file.
 pub struct Pkg<T> {
     pub id: PackageId,
     pub path: String,
     pub aliases: Aliases,
-    pub file: T,
+    pub members: Vec<Member<T>>,
 }
 
 /// The entry of a file in the file table of a workspace (section 9.7), as Lean
@@ -251,53 +266,77 @@ pub struct FileInfo {
     pub stem: Option<String>,
 }
 
-/// A workspace (section 9.7 of the front-end spec), as Lean `Package.Workspace`: the root file
-/// with its alias table, the packages in index order, and the extern entries. `namespaces` maps
-/// the index of each package with a `lean` entry to its Lean namespace (slice 6a). `members`
-/// maps the file index of each member of a root directory or of a package directory to its name
-/// (section 11.6, F83). The root has the file index 0. `T` is the content of a file, for example
-/// its parse. A command without a dependency map has a workspace with the root only.
+/// A workspace (section 9.7 of the front-end spec), as Lean `Package.Workspace`: the files of
+/// the root with its alias table, the packages in index order, and the extern entries.
+/// `namespaces` maps the index of each package with a `lean` entry to its Lean namespace (slice
+/// 6a). `T` is the content of a file, for example its parse. A command without a dependency map
+/// has a workspace with the root only.
 pub struct Workspace<T> {
-    pub root: T,
+    pub root: Vec<Member<T>>,
     pub aliases: Aliases,
     pub packages: Vec<Pkg<T>>,
     pub externs: Externs,
     pub namespaces: BTreeMap<usize, String>,
-    pub members: BTreeMap<usize, String>,
 }
 
 /// A single file is the workspace of its root, as the Lean coercion gives it.
 impl<T> From<T> for Workspace<T> {
     fn from(root: T) -> Workspace<T> {
+        Workspace::of_root(vec![Member::file(root)])
+    }
+}
+
+/// The files `ms` with a reference to the content of each file.
+fn borrow<T>(ms: &[Member<T>]) -> Vec<Member<&T>> {
+    ms.iter()
+        .map(|m| Member {
+            name: m.name.clone(),
+            file: &m.file,
+        })
+        .collect()
+}
+
+impl<T> Workspace<T> {
+    /// The workspace of the files `root` of a root alone, with no dependency map: a one-file root
+    /// or a root directory.
+    #[must_use]
+    pub fn of_root(root: Vec<Member<T>>) -> Workspace<T> {
         Workspace {
             root,
             aliases: Aliases::new(),
             packages: Vec::new(),
             externs: Externs::new(),
             namespaces: BTreeMap::new(),
-            members: BTreeMap::new(),
         }
     }
-}
 
-impl<T> Workspace<T> {
-    /// The content of each file in index order: the root, then the packages.
+    /// The content of each file in index order (section 9.7), as Lean `Workspace.files`: the
+    /// files of the root, then the files of each package in the order of the map. The files of a
+    /// directory are in member order.
     pub fn files(&self) -> impl Iterator<Item = &T> {
-        std::iter::once(&self.root).chain(self.packages.iter().map(|p| &p.file))
+        self.root
+            .iter()
+            .chain(self.packages.iter().flat_map(|p| &p.members))
+            .map(|m| &m.file)
+    }
+
+    /// The content of each file of the root, in member order, as Lean `Workspace.rootFiles`.
+    pub fn root_files(&self) -> impl Iterator<Item = &T> {
+        self.root.iter().map(|m| &m.file)
     }
 
     /// The file table by file index (section 9.7), as Lean `Workspace.table`: the package of
-    /// each file, the path of its error line, and its stem. The root file has the package 0, and
-    /// the file of the package `i` has the package `i + 1`. A package file has its path in the
-    /// map. A member has the path of its directory in the map and then its name, and a member of
-    /// a root directory has its name (section 6.2, F83).
+    /// each file, the path of its error line, and its stem. The files of the root have the
+    /// package 0, and the files of the package `i` have the package `i + 1`. A package file has
+    /// its path in the map. A member has the path of its directory in the map and then its name,
+    /// and a member of a root directory has its name (section 6.2, F83).
     #[must_use]
     pub fn table(&self) -> Vec<FileInfo> {
-        let info = |file: usize, package: usize, dir: Option<&str>| match self.members.get(&file) {
-            Some(m) => FileInfo {
+        let info = |package: usize, dir: Option<&str>, m: &Member<T>| match &m.name {
+            Some(n) => FileInfo {
                 package,
-                path: Some(format!("{}{m}", dir.unwrap_or_default())),
-                stem: Some(m.strip_suffix(".si").unwrap_or(m).to_owned()),
+                path: Some(format!("{}{n}", dir.unwrap_or_default())),
+                stem: Some(n.strip_suffix(".si").unwrap_or(n).to_owned()),
             },
             None => FileInfo {
                 package,
@@ -305,12 +344,14 @@ impl<T> Workspace<T> {
                 stem: None,
             },
         };
-        std::iter::once(info(0, 0, None))
+        let packages = self.packages.iter().enumerate();
+        self.root
+            .iter()
+            .map(|m| info(0, None, m))
             .chain(
-                self.packages
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| info(i + 1, i + 1, Some(&p.path))),
+                packages.flat_map(|(i, p)| {
+                    p.members.iter().map(move |m| info(i + 1, Some(&p.path), m))
+                }),
             )
             .collect()
     }
@@ -378,7 +419,7 @@ impl<T> Workspace<T> {
     #[must_use]
     pub fn borrowed(&self) -> Workspace<&T> {
         Workspace {
-            root: &self.root,
+            root: borrow(&self.root),
             aliases: self.aliases.clone(),
             packages: self
                 .packages
@@ -387,12 +428,11 @@ impl<T> Workspace<T> {
                     id: p.id.clone(),
                     path: p.path.clone(),
                     aliases: p.aliases.clone(),
-                    file: &p.file,
+                    members: borrow(&p.members),
                 })
                 .collect(),
             externs: self.externs.clone(),
             namespaces: self.namespaces.clone(),
-            members: self.members.clone(),
         }
     }
 
@@ -405,15 +445,24 @@ impl<T> Workspace<T> {
         self,
         mut f: impl FnMut(usize, T) -> Result<U, E>,
     ) -> Result<Workspace<U>, E> {
-        let root = f(0, self.root)?;
+        let mut next = 0;
+        let mut members = |ms: Vec<Member<T>>| -> Result<Vec<Member<U>>, E> {
+            ms.into_iter()
+                .map(|m| {
+                    let file = f(next, m.file)?;
+                    next += 1;
+                    Ok(Member { name: m.name, file })
+                })
+                .collect()
+        };
+        let root = members(self.root)?;
         let mut packages = Vec::with_capacity(self.packages.len());
         for p in self.packages {
-            let file = f(packages.len() + 1, p.file)?;
             packages.push(Pkg {
                 id: p.id,
                 path: p.path,
                 aliases: p.aliases,
-                file,
+                members: members(p.members)?,
             });
         }
         Ok(Workspace {
@@ -422,7 +471,6 @@ impl<T> Workspace<T> {
             packages,
             externs: self.externs,
             namespaces: self.namespaces,
-            members: self.members,
         })
     }
 }

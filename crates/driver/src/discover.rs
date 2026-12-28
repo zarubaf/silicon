@@ -61,7 +61,7 @@ const LINK: &str = "a package directory holds a link (rule 6); remove the link, 
                     target into the directory";
 const NESTED: &str = "a subdirectory of a package directory holds a `.si` file (rule 7); move the \
                       file out of the package directory, or start its name with `_`";
-pub const NO_MEMBER: &str = "the directory has no member (rule 8); add a `.si` file to it";
+const NO_MEMBER: &str = "the directory has no member (rule 8); add a `.si` file to it";
 const NAME_UTF8: &str = "the name is not valid UTF-8 (rule 10); rename the entry";
 const TEXT_UTF8: &str = "a member is not valid UTF-8 (rule 10); save the file as UTF-8";
 const ONE_MEMBER: &str = "a package directory has one member in this version (#840); keep one \

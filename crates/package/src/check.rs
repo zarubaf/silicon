@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use syntax::{Pos, SyntaxKind};
 
 use crate::map::{Alias, Entry, LeanEntry, Parsed, parse_map};
-use crate::{Aliases, Code, Extern, Externs, PackageId, Pkg, Workspace, sha256};
+use crate::{Aliases, Code, Extern, Externs, Member, PackageId, Pkg, Workspace, sha256};
 
 /// A dependency map that passed steps 2 to 5 of pass 0. Its fields stay private, so only a
 /// checked map makes a workspace.
@@ -592,10 +592,10 @@ impl Map {
         Ok(())
     }
 
-    /// The workspace of the map with the content of the root and of each package file, in the
-    /// order of `paths`.
+    /// The workspace of the map with the files of the root and of each package, in the order of
+    /// `paths`.
     #[must_use]
-    pub fn workspace<T>(self, root: T, files: Vec<T>) -> Workspace<T> {
+    pub fn workspace<T>(self, root: Vec<Member<T>>, files: Vec<Vec<Member<T>>>) -> Workspace<T> {
         let Parsed {
             root: table,
             entries,
@@ -605,7 +605,7 @@ impl Map {
         let packages = entries
             .into_iter()
             .zip(files)
-            .map(|(e, file)| Pkg {
+            .map(|(e, members)| Pkg {
                 id: PackageId {
                     name: e.name,
                     version: e.version,
@@ -614,7 +614,7 @@ impl Map {
                 },
                 path: e.path,
                 aliases: alias_map(e.aliases),
-                file,
+                members,
             })
             .collect();
         Workspace {
@@ -633,7 +633,6 @@ impl Map {
                 })
                 .collect::<Externs>(),
             namespaces: leans.into_iter().map(|l| (l.index, l.ns)).collect(),
-            members: BTreeMap::new(),
         }
     }
 }
