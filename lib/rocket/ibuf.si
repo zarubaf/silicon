@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+import base as b;
+
+// `IBuf`: a port of src/main/scala/rocket/IBuf.scala (Apache-2.0) with the bundles of the Chisel
+// source as records.
+
+// The fetch exceptions of a parcel: a page fault, a guest page fault, and an access fault. The
+// Chisel bundle holds each flag in a field `inst`, as `pf.inst`.
+pub struct FrontendExceptions {
+    pf: Bool,
+    gf: Bool,
+    ae: Bool,
+}
+
+// A fetch word from the front end. The configuration has no branch target buffer, and no module
+// reads the mask, so the record has neither.
+pub struct FrontendResp {
+    pc: UInt[32],
+    data: UInt[32],
+    xcpt: FrontendExceptions,
+    replay: Bool,
+}
+
+// An instruction for the decode stage. `xcpt0` holds the fetch exceptions of its first parcel,
+// and `xcpt1` those of its second parcel. `inst` is the 32-bit form, and `raw` is the instruction
+// before the expansion.
+pub struct Instruction {
+    xcpt0: FrontendExceptions,
+    xcpt1: FrontendExceptions,
+    replay: Bool,
+    rvc: Bool,
+    inst: rvc::ExpandedInstruction,
+    raw: UInt[32],
+}
+
+// The parcel of 16 bits that the buffer keeps for the next cycle, with its address and the status
+// of its fetch. The Chisel register `buf` is a whole `FrontendResp`, but this configuration keeps
+// only the upper parcel of a word.
+struct Parcel {
+    pc: UInt[32],
+    data: UInt[16],
+    xcpt: FrontendExceptions,
+    replay: Bool,
+}
+
+// A number of parcels, from 0 to 2.
+type Parcels = UInt[2];
+
+// The instruction buffer of the Rocket core as `TinyRocketConfig` configures it. A fetch word of
+// 32 bits holds two parcels of 16 bits. A fetch to the upper parcel of a word brings only that
+// parcel. In each cycle the buffer gives the decode stage one instruction, which starts at the
+// parcel in the buffer, else at the first parcel of the word. A compressed instruction takes one
+// parcel, and each other instruction takes two.
+//
+// The buffer keeps at most one parcel: the upper parcel of a word, when the decode stage is ready
+// and takes each other parcel of that word. Thus it also keeps the only parcel of a fetch to the
+// upper parcel when the core takes nothing. A 32-bit instruction that starts in the upper parcel
+// waits for the next word. A kill empties the buffer.
+pub module IBuf() {
+    input imem: b::Valid[FrontendResp];
+    output imem_ready: Bool;
+    input kill: Bool;
+    output pc: UInt[32];
+    output inst: b::Valid[Instruction];
+    input inst_ready: Bool;
+
+    // `nBufValid` in Chisel: a count of 0 or 1 parcels, thus a flag here.
+    reg buf_valid: Bool = false;
+    reg buf: Parcel = _;
+
+    let resp = imem.data;
+    let halves = reinterpret([UInt[16]; 2], resp.data);
+    let from_upper = resp.pc[1];
+    let first = if (from_upper) { halves[1] } else { halves[0] };
+    let raw = if (buf_valid) { first ## buf.data } else { halves[1] ## first };
+    let rvc = rvc::is_compressed(raw);
+
+    // The parcels of this cycle are the parcel in the buffer, then the parcels of the word.
+    let n_ic: Parcels = if (from_upper) { 1 } else { 2 };
+    let n_buf: Parcels = if (buf_valid) { 1 } else { 0 };
+    let n_valid = (if (imem.valid) { n_ic } else { 0 }) +% n_buf;
+    // A parcel in the buffer with a replay goes to the core alone, so that the core fetches it
+    // again.
+    let buf_replay = buf_valid && buf.replay;
+    let full_insn = rvc || n_valid >= 2 || buf_replay;
+    let size: Parcels = if (rvc) { 1 } else { 2 };
+    let n_ready = if (full_insn) { size } else { 0 };
+
+    // The core takes the parcel in the buffer first. The front end may send the next word when at
+    // most one parcel of this word is left, and the buffer keeps that parcel. Nothing moves while
+    // the decode stage is not ready.
+    let buf_drained = n_ready >= n_buf;
+    let n_ic_ready = n_ready -% n_buf;
+    let n_ic_left = n_ic -% n_ic_ready;
+    let load = inst_ready && imem.valid && buf_drained && n_ic_ready < n_ic && n_ic_left <= 1;
+    // The address of the upper parcel has the bit 1 set.
+    let upper = Parcel(resp.pc | 2, halves[1], resp.xcpt, resp.replay);
+
+    let ic_replay0 = buf_replay || (resp.replay && n_valid >= 1 && !buf_valid);
+    let ic_replay1 = resp.replay && n_valid >= 2;
+    let xcpt0 = if (buf_valid) { buf.xcpt } else { resp.xcpt };
+    let xcpt1 = if (rvc) { FrontendExceptions() } else { resp.xcpt };
+    let replay = ic_replay0 || (!rvc && ic_replay1);
+    // The port `inst` has the name of the field `inst`, so the call `expand` stands for a local.
+    let data = Instruction(xcpt0, xcpt1, replay, rvc, rvc::expand(raw), raw);
+    let valid = n_valid >= 1 && full_insn;
+
+    buf_valid := !kill && (load || (buf_valid && !(inst_ready && buf_drained)));
+    buf := if (load) { upper } else { buf };
+    imem_ready := inst_ready && buf_drained && (n_ic_ready >= n_ic || n_ic_left <= 1);
+    pc := if (buf_valid) { buf.pc } else { resp.pc };
+    inst := b::Valid[Instruction](data, valid);
+}
