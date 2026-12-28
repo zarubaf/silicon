@@ -24,7 +24,7 @@ module Sender() {
     line := match (state) {
         State::Idle => true,
         State::Start(_) => false,
-        State::Data(_, word) => (word & 1) == 1,
+        State::Data(_, word) => word[0],
         State::Stop => true,
     };
     ready := match (state) {

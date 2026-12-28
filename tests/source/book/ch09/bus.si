@@ -2,9 +2,9 @@
 // TOP Bus(2)
 // BEGIN lane
 fn lane(comptime Side: String, comptime k: Nat, free: Bool) -> (Bool, UInt[8]) {
-    input valid: Bool as PortKey(Side + "_valid", true, k);
-    input word: UInt[8] as PortKey(Side + "_word", true, k);
-    output taken: Bool as PortKey(Side + "_taken", true, k);
+    input valid: Bool as PortKey { name: Side + "_valid", indexed: true, index: k };
+    input word: UInt[8] as PortKey { name: Side + "_word", indexed: true, index: k };
+    output taken: Bool as PortKey { name: Side + "_taken", indexed: true, index: k };
     let wins = valid && free;
     taken := wins;
     return (wins, word);

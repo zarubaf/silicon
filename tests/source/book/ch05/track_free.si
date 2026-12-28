@@ -11,7 +11,7 @@ module Track() {
     output stats: Stats;
     // expected-error S018 @+2
     // expected-message: the register part `r.last` has no binding and does not hold; bind it, keep it with `r.last := r.last;`, or write `..r` in a whole binding
-    reg r: Stats = Stats();
+    reg r: Stats = Stats { count: 0, last: 0, seen: false };
     r.count := if (hit) { r.count +% 1 } else { r.count };
     r.seen := r.seen || hit;
     stats := r;
