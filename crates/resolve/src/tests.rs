@@ -587,8 +587,8 @@ fn the_first_argument_of_instance_is_a_module_item() {
     assert_eq!(errors(&src), [(S003, 2, 26)]);
     assert_eq!(
         message(&src),
-        "`q` is not an enum or an import, so `q::A` names nothing; use the name of an enum or \
-         of an import"
+        "`q` is not an enum, an import, or a file of this package, so `q::A` names nothing; use \
+         the name of an enum, an import, or a file"
     );
     // The error replaces each `S003` of the argument; an error of another argument stays.
     let src = format!("{counter}const T: Type = (z, Instance[N]);\n");
@@ -1969,8 +1969,8 @@ fn a_first_part_that_is_no_enum_is_s003_at_the_path() {
     assert_eq!(errors(&src), [(S003, 2, 23)]);
     assert_eq!(
         first_message(&src),
-        "`foo` is not an enum or an import, so `foo::x` names nothing; use the name of an \
-         enum or of an import"
+        "`foo` is not an enum, an import, or a file of this package, so `foo::x` names nothing; \
+         use the name of an enum, an import, or a file"
     );
     assert_eq!(
         errors("struct S { a: Bool }\nfn f() -> S { return S::a; }"),
@@ -1994,18 +1994,13 @@ fn a_first_part_that_is_no_enum_is_s003_at_the_path() {
     );
 }
 
+/// The rule "Head of a path" (F83): a local or a parameter does not hide an enum in a path.
 #[test]
-fn a_local_or_a_parameter_shadows_an_enum_in_a_path() {
-    assert_eq!(
-        errors(&format!("{OPS}fn f(Op: Nat) -> Nat {{ return Op::Add; }}")),
-        [(S003, 2, 31)]
-    );
-    assert_eq!(
-        errors(&format!(
-            "{OPS}fn f() -> Op {{ let Op = 1; return Op::Add; }}"
-        )),
-        [(S003, 2, 35)]
-    );
+fn a_local_or_a_parameter_does_not_hide_an_enum_in_a_path() {
+    ok(&format!("{OPS}fn f(Op: Nat) -> Nat {{ return Op::Add; }}"));
+    ok(&format!(
+        "{OPS}fn f() -> Op {{ let Op = 1; return Op::Add; }}"
+    ));
     ok(&format!(
         "{OPS}fn f() -> Op {{ {{ let Op = 1; }} return Op::Add; }}"
     ));
@@ -2114,15 +2109,12 @@ fn a_pattern_path_has_the_s003_texts_of_a_variant_path() {
     assert_eq!(errors(&src), [(S003, 3, 20)]);
     assert_eq!(
         first_message(&src),
-        "`p` is not an enum or an import, so `p::Add` names nothing; use the name of an \
-         enum or of an import"
+        "`p` is not an enum, an import, or a file of this package, so `p::Add` names nothing; \
+         use the name of an enum, an import, or a file"
     );
-    assert_eq!(
-        errors(&format!(
-            "{PAIR}fn f(x: Op) -> UInt[8] {{\nlet Op = 1;\nreturn match (x) {{ Op::Add => 0 }};\n}}"
-        )),
-        [(S003, 4, 20)]
-    );
+    ok(&format!(
+        "{PAIR}fn f(x: Op) -> UInt[8] {{\nlet Op = 1;\nreturn match (x) {{ Op::Add => 0 }};\n}}"
+    ));
     assert_eq!(errors(&arms("_ => q")), [(S003, 3, 25)]);
     assert_eq!(
         errors(&format!(
@@ -2575,10 +2567,6 @@ fn no_std_item(x: &str) -> String {
     format!("the package `std` has no item `{x}`; use an item that `std` declares")
 }
 
-/// The `S003` text "Path without an enum" of a path whose first part is a declaration `std`.
-const STD_NO_ENUM: &str = "`std` is not an enum or an import, so `std::prelude` names nothing; \
-                           use the name of an enum or of an import";
-
 #[test]
 fn a_path_of_std_prelude_names_the_prelude_declaration() {
     let r = ok("fn f() -> Bool { return std::prelude::len([true]) == 1; }");
@@ -2604,33 +2592,19 @@ fn a_path_of_std_prelude_names_the_prelude_declaration() {
     assert_ne!(target_at(&r, pos(2, 9)), target_at(&r, pos(3, 9)));
 }
 
+/// The rule "Head of a path" (F83): an import alias or an enum `std` shadows the package in a
+/// path, and a local, a parameter, a port family, or another item `std` does not.
 #[test]
-fn a_declaration_of_std_shadows_the_package() {
+fn only_an_alias_or_an_enum_std_shadows_the_package_in_a_path() {
     let read = "std::prelude::read";
-    assert_eq!(
-        errors(&format!("fn f(std: Bool) -> Bool {{ return {read}; }}")),
-        [(S003, 1, 34)]
-    );
-    assert_eq!(
-        first_message(&format!("fn f(std: Bool) -> Bool {{ return {read}; }}")),
-        STD_NO_ENUM
-    );
-    assert_eq!(
-        errors(&format!("fn f() -> Bool {{ let std = 1; return {read}; }}")),
-        [(S003, 1, 38)]
-    );
-    assert_eq!(
-        errors(&format!(
-            "struct std {{ a: Bool }}\nfn f() -> Bool {{ return {read}; }}"
-        )),
-        [(S003, 2, 25)]
-    );
-    assert_eq!(
-        errors(&format!(
-            "module M() {{\ninput std[0]: Bool;\noutput y: Bool;\ny := {read};\n}}"
-        )),
-        [(S003, 4, 6)]
-    );
+    ok(&format!("fn f(std: Bool) -> Bool {{ return {read}; }}"));
+    ok(&format!("fn f() -> Bool {{ let std = 1; return {read}; }}"));
+    ok(&format!(
+        "struct std {{ a: Bool }}\nfn f() -> Bool {{ return {read}; }}"
+    ));
+    ok(&format!(
+        "module M() {{\ninput std[0]: Bool;\noutput y: Bool;\ny := {read};\n}}"
+    ));
     ok("enum std: UInt[1] { prelude = 0 }\nfn f() -> std { return std::prelude; }");
     ok("fn std() -> Bool { return true; }\nfn f() -> Bool { return len([std()]) == 1; }");
     ok("const std: Bool = true;\nfn f() -> Bool { return std; }");
@@ -2916,11 +2890,8 @@ fn the_error_of_a_path_after_the_dot_stays_the_error_of_the_call() {
     );
     let src = "enum E: UInt[1] { B = 0 }\nfn g(p: Bool) -> Bool { return p.E::W(); }";
     assert_eq!(errors(src), [(S003, 2, 37)]);
-    // A local hides the import alias in a path.
-    assert_eq!(
-        receiver_first("let a = p;\nreturn p.a::f();"),
-        Some((S003, 3, 10))
-    );
+    // A local does not hide the import alias in a path (F83).
+    assert_eq!(receiver_first("let a = p;\nreturn p.a::f();"), None);
 }
 
 #[test]
@@ -3018,4 +2989,307 @@ fn u_and_s_are_prelude_functions() {
         Some(Target::Decl(_))
     ));
     ok("fn f() -> Nat { return 3.std::prelude::u(8) + u(3, 8); }\n");
+}
+
+/// A workspace of slice 4b of #840 (F83), as the tests of Lean `dirPkg` and `rootDir` build it.
+/// `root` holds the files of the root: one file with no name, or the members of a root
+/// directory. `package` holds the members of the package directory `axi/`, which the root names
+/// by the alias `axi`; an empty list gives no package. The files take their indices in this
+/// order.
+fn members(root: &[(&str, &str)], package: &[(&str, &str)]) -> Workspace<parse::Parse> {
+    let mut next = 0;
+    let mut member = |(name, src): &(&str, &str)| {
+        let file = parse::parse_file(src, parse::DEFAULT_SYNTAX_DEPTH, next)
+            .unwrap_or_else(|e| panic!("{e}"));
+        next += 1;
+        package::Member {
+            name: (!name.is_empty()).then(|| (*name).to_owned()),
+            file,
+        }
+    };
+    let root: Vec<_> = root.iter().map(&mut member).collect();
+    let members: Vec<_> = package.iter().map(&mut member).collect();
+    let packages = if members.is_empty() {
+        Vec::new()
+    } else {
+        vec![package::Pkg {
+            id: package::PackageId {
+                name: "axi".to_owned(),
+                version: "1.0.0".to_owned(),
+                source: "src".to_owned(),
+                digest: "0".to_owned(),
+            },
+            path: "axi/".to_owned(),
+            aliases: package::Aliases::new(),
+            members,
+        }]
+    };
+    Workspace {
+        root,
+        aliases: package::Aliases::from([("axi".to_owned(), 0)]),
+        packages,
+        ..Workspace::from(parse::parse("").unwrap_or_else(|e| panic!("{e}")))
+    }
+}
+
+/// The first error of a workspace of `members` as code, file, line, column, and text, or `None`.
+fn first(
+    root: &[(&str, &str)],
+    package: &[(&str, &str)],
+) -> Option<(Code, usize, usize, usize, String)> {
+    match resolve_files(members(root, package)) {
+        Err(Failed::Names(errors)) => errors
+            .first()
+            .map(|e| (e.code, e.pos.file, e.pos.line, e.pos.col, e.message.clone())),
+        Err(Failed::Parse(_)) => panic!("the sources must parse"),
+        Err(Failed::Stack(e)) => panic!("{e}"),
+        Ok(_) => None,
+    }
+}
+
+const TRU_G: &str = "fn g() -> Bool { return true; }";
+const PUB_G: &str = "pub fn g() -> Bool { return true; }";
+const TRU_H: &str = "fn h() -> Bool { return true; }";
+const USE_G: &str = "import axi as a;\nfn f() -> Bool { return a::g(); }";
+
+#[test]
+fn a_package_path_finds_a_pub_item_of_the_second_member() {
+    let workspace = members(&[("", USE_G)], &[("a.si", TRU_H), ("b.si", PUB_G)]);
+    let Ok(resolved) = resolve_files(workspace) else {
+        panic!("the workspace must resolve")
+    };
+    // The root has the items 0 and 1, `a.si` the item 2, and `b.si` the item 3.
+    let call = Pos {
+        file: 0,
+        line: 2,
+        col: 25,
+    };
+    assert_eq!(
+        target_at(&resolved, call),
+        Some(Target::Decl(crate::DeclId(3)))
+    );
+    let use_h = "import axi as a;\nfn f() -> Bool { return a::h(); }";
+    assert_eq!(
+        first(&[("", use_h)], &[("a.si", TRU_H), ("b.si", PUB_G)]),
+        Some((
+            Code::S003,
+            0,
+            2,
+            28,
+            "`h` is private to the package `axi`; mark it `pub` in `axi`, or use a `pub` item"
+                .to_owned()
+        ))
+    );
+}
+
+#[test]
+fn a_pub_item_wins_over_a_private_item_of_one_name() {
+    assert_eq!(
+        first(&[("", USE_G)], &[("a.si", TRU_G), ("b.si", PUB_G)]),
+        None
+    );
+    assert_eq!(
+        first(&[("", USE_G)], &[("a.si", PUB_G), ("b.si", TRU_G)]),
+        None
+    );
+}
+
+#[test]
+fn members_name_each_other_through_their_stems() {
+    let a = "fn h() -> Bool { return b::g(); }";
+    let b = "fn g() -> Bool { return a::h(); }";
+    assert_eq!(first(&[("", "")], &[("a.si", a), ("b.si", b)]), None);
+    assert_eq!(
+        first(
+            &[("", "")],
+            &[("a.si", "fn h() -> Bool { return a::h(); }")]
+        ),
+        None
+    );
+    let a = "fn h() -> b::E { return b::E::V; }";
+    let b = "enum E: UInt[1] { V = 0 }\nstruct S { x: c::T }";
+    assert_eq!(
+        first(
+            &[("", "")],
+            &[("a.si", a), ("b.si", b), ("c.si", "type T = Bool;")]
+        ),
+        None
+    );
+}
+
+#[test]
+fn a_stem_path_to_no_item_of_the_member_is_no_item_in_the_file() {
+    let text = "the file `axi/b.si` has no item `k`; use an item that `axi/b.si` declares";
+    let a = "fn h() -> Bool { return b::k(); }";
+    assert_eq!(
+        first(&[("", "")], &[("a.si", a), ("b.si", TRU_G)]),
+        Some((Code::S003, 1, 1, 28, text.to_owned()))
+    );
+    let a = "fn h() -> Bool { return b::c(); }";
+    let found = first(&[("", "")], &[("a.si", a), ("b.si", "import axi as c;")]);
+    assert_eq!(
+        found.map(|e| (e.0, e.1, e.2, e.3)),
+        Some((Code::S003, 1, 1, 28))
+    );
+}
+
+#[test]
+fn a_path_of_three_parts_through_a_member_names_a_variant() {
+    let b = "enum E: UInt[1] { V = 0 }\nstruct S { x: Bool }";
+    let text = |a: &str| first(&[("", "")], &[("a.si", a), ("b.si", b)]).map(|e| e.4);
+    assert_eq!(
+        text("fn h() -> b::E { return b::E::W; }").as_deref(),
+        Some("`b::E` has no variant `W`; use a variant that `b::E` declares")
+    );
+    assert_eq!(
+        text("fn h() -> Bool { return b::k::V; }").as_deref(),
+        Some("the file `axi/b.si` has no item `k`; use an item that `axi/b.si` declares")
+    );
+    assert_eq!(
+        text("fn h() -> Bool { return b::S::V; }").as_deref(),
+        Some(
+            "`b::S` is not an enum, an import, or a file of this package, so `b::S::V` names \
+             nothing; use the name of an enum, an import, or a file"
+        )
+    );
+}
+
+#[test]
+fn pub_names_and_module_names_are_unique_in_a_package() {
+    assert_eq!(
+        first(&[("", "")], &[("a.si", PUB_G), ("b.si", PUB_G)]),
+        Some((
+            Code::S002,
+            2,
+            1,
+            8,
+            "`g` is `pub` here and in `axi/a.si` at 1:8; a package exports each name once, so \
+             rename one of the two items"
+                .to_owned()
+        ))
+    );
+    let module = "the module `M` is declared here and in `axi/a.si` at 1:8; a package has one \
+                  module of each name, so rename one module";
+    assert_eq!(
+        first(
+            &[("", "")],
+            &[("a.si", "module M() {}"), ("b.si", "pub module M() {}")]
+        ),
+        Some((Code::S002, 2, 1, 12, module.to_owned()))
+    );
+    let both = first(
+        &[("", "")],
+        &[("a.si", "pub module M() {}"), ("b.si", "pub module M() {}")],
+    );
+    assert!(both.is_some_and(|e| e.4.starts_with("the module `M`")));
+    let fn_m = "pub fn M() -> Bool { return true; }";
+    let mixed = first(
+        &[("", "")],
+        &[("a.si", "pub module M() {}"), ("b.si", fn_m)],
+    );
+    assert!(mixed.is_some_and(|e| e.4.starts_with("`M` is `pub` here")));
+    let private_fn = "fn M() -> Bool { return true; }";
+    assert_eq!(
+        first(
+            &[("", "")],
+            &[("a.si", "pub module M() {}"), ("b.si", private_fn)]
+        ),
+        None
+    );
+    assert_eq!(
+        first(&[("", "")], &[("a.si", TRU_G), ("b.si", TRU_G)]),
+        None
+    );
+}
+
+#[test]
+fn a_root_directory_has_unique_module_names_but_not_unique_pub_names() {
+    assert_eq!(first(&[("a.si", PUB_G), ("b.si", PUB_G)], &[]), None);
+    assert_eq!(
+        first(&[("a.si", "module M() {}"), ("b.si", "module M() {}")], &[]),
+        Some((
+            Code::S002,
+            1,
+            1,
+            8,
+            "the module `M` is declared here and in `a.si` at 1:8; a package has one module of \
+             each name, so rename one module"
+                .to_owned()
+        ))
+    );
+}
+
+#[test]
+fn an_enum_or_an_alias_with_the_name_of_a_stem_is_namespace_name_taken() {
+    let a = "enum b: UInt[1] { V = 0 }";
+    assert_eq!(
+        first(&[("", "")], &[("a.si", a), ("b.si", "")]),
+        Some((
+            Code::S002,
+            1,
+            1,
+            6,
+            "`b` is the name of the file `axi/b.si` of this package; rename the import alias or \
+             the enum"
+                .to_owned()
+        ))
+    );
+    let taken = first(&[("a.si", "import axi as a;")], &[("x.si", PUB_G)]);
+    assert_eq!(
+        taken.map(|e| (e.0, e.1, e.2, e.3)),
+        Some((Code::S002, 0, 1, 15))
+    );
+    assert_eq!(
+        first(
+            &[("", "")],
+            &[("a.si", "struct b { x: Bool }"), ("b.si", "")]
+        ),
+        None
+    );
+}
+
+#[test]
+fn the_head_of_a_path_never_names_a_local() {
+    let alias = [("x.si", PUB_G)];
+    let param = "import axi as a;\nfn f(a: Bool) -> Bool { return a::g(); }";
+    assert_eq!(first(&[("", param)], &alias), None);
+    let local = "import axi as a;\nfn f() -> Bool { let a = 1; return a::g(); }";
+    assert_eq!(first(&[("", local)], &alias), None);
+    ok("enum E: UInt[1] { V = 0 }\nfn f() -> E { let E = 1; return E::V; }");
+    ok("fn f() -> UInt[8] { let std = 0; return std::prelude::resize(UInt[8], 3); }");
+    ok("struct std { a: Bool }\nfn f() -> UInt[8] { return std::prelude::resize(UInt[8], 3); }");
+    let stem = "fn f(b: Bool) -> Bool { return b::g(); }";
+    assert_eq!(first(&[("a.si", stem), ("b.si", TRU_G)], &[]), None);
+}
+
+#[test]
+fn eval_on_a_root_directory_names_an_item_only_through_its_stem() {
+    let workspace = members(
+        &[
+            (
+                "a.si",
+                "import axi as x;\npub fn g() -> Bool { return true; }",
+            ),
+            ("b.si", TRU_H),
+        ],
+        &[("p.si", PUB_G)],
+    );
+    let Ok(resolved) = resolve_files(workspace) else {
+        panic!("the workspace must resolve")
+    };
+    let eval = |text: &str| {
+        let expr = parse::parse_expr(text, parse::DEFAULT_SYNTAX_DEPTH)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .unwrap_or_else(|e| panic!("the expression must parse: {e:?}"));
+        match crate::resolve_expr(&resolved, expr).unwrap_or_else(|e| panic!("{e}")) {
+            Ok(_) => None,
+            Err(errors) => errors.first().map(|e| e.message.clone()),
+        }
+    };
+    assert_eq!(eval("a::g()"), None);
+    assert_eq!(eval("b::h()"), None);
+    assert_eq!(eval("g()").as_deref(), Some("`g` is not declared"));
+    assert!(
+        eval("x::g()").is_some_and(|m| m.starts_with("`x` is not an enum, an import, or a file"))
+    );
 }
