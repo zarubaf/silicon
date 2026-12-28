@@ -64,8 +64,6 @@ const NESTED: &str = "a subdirectory of a package directory holds a `.si` file (
 const NO_MEMBER: &str = "the directory has no member (rule 8); add a `.si` file to it";
 const NAME_UTF8: &str = "the name is not valid UTF-8 (rule 10); rename the entry";
 const TEXT_UTF8: &str = "a member is not valid UTF-8 (rule 10); save the file as UTF-8";
-const ONE_MEMBER: &str = "a package directory has one member in this version (#840); keep one \
-                          `.si` file, or start the names of the others with `_`";
 
 /// The name of an entry that counts: it is valid UTF-8 (rule 10). Lean reads such a name with
 /// U+FFFD, and the type of that name fails to read, so both front ends stop.
@@ -103,8 +101,7 @@ fn check_subdirectory(dir: &Path) -> Result<(), String> {
 }
 
 /// The members of the directory `dir` in member order (section 11.6, rules 1 to 10), as Lean
-/// `Cli.discover`, with the same order of the checks. In this version a directory has one
-/// member (#840).
+/// `Cli.discover`, with the same order of the checks.
 ///
 /// # Errors
 /// Returns the usage error of the first broken rule, or of a read that fails.
@@ -141,9 +138,6 @@ pub fn members(dir: &Path) -> Result<Vec<Member>, String> {
     }
     if found.is_empty() {
         return Err(error(dir, NO_MEMBER));
-    }
-    if found.len() > 1 {
-        return Err(error(dir, ONE_MEMBER));
     }
     found
         .into_iter()

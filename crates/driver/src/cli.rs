@@ -726,19 +726,25 @@ fn parse_files(files: &Files, depth: usize) -> Result<package::Workspace<parse::
 }
 
 /// The output and the exit code of `parse`: pass 1 over each file in index order, then the AST
-/// dump of the files of the root, or the first syntax error as a line.
+/// dump of the root, or the first syntax error as a line, as Lean `parseOutcome`. A root
+/// directory with more than one member dumps each member in member order, after a line
+/// `(file "<name>")` with the name of the member, the form of the file field of a record
+/// (section 8.2, F83).
 fn parse_source(files: &Files, depth: usize) -> Result<Output, Usage> {
     let parsed = parse_files(files, depth)?;
     if let Some(e) = parsed.files().find_map(|p| p.errors().first()) {
         return Ok(error_line(files, e.code, e.pos, &e.message));
     }
+    let several = parsed.root.len() > 1;
     let mut dump = String::new();
-    for p in parsed.root_files() {
-        dump.push_str(
-            &p.dump()
-                .map_err(|e| Usage(e.to_string()))?
-                .unwrap_or_default(),
-        );
+    for m in &parsed.root {
+        if several {
+            dump.push_str("(file ");
+            parse::quote(m.name.as_deref().unwrap_or_default(), &mut dump);
+            dump.push_str(")\n");
+        }
+        let text = m.file.dump().map_err(|e| Usage(e.to_string()))?;
+        dump.push_str(&text.unwrap_or_default());
     }
     Ok((dump, Exit::Success))
 }
