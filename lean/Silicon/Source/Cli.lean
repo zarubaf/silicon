@@ -108,7 +108,7 @@ module name with literal arguments. A name alone has no argument, so `M` selects
 parser drops white space and parentheses around an expression, so `(M)` and `M ()` select `M` too.
 The result is the position of the selection, the module item, its parameters, and the arguments.
 The module is an item of a file of the root, and the items of the root come first in `checked`.
-Else a usage error.
+Else a usage error, whose text names a root directory as such: its members have names (F83).
 -/
 def topSelection (depth : Nat) (items : Package.Workspace (List Item))
     (checked : Array Resolve.Item) (t : String) :
@@ -123,12 +123,13 @@ def topSelection (depth : Nat) (items : Package.Workspace (List Item))
   let isTop (it : Item) : Bool := match (Resolve.unpub it).1 with
     | .module _ n .. => n.name == m
     | _ => false
+  let root := if items.root.any (·.name.isSome) then "the root directory" else "the file"
   match items.rootFiles.flatten.findIdx? isTop with
   | some i =>
     match checked[i]? with
     | some (.module _ _ ps _ _ _ _) => return (p, i, ps, xs)
-    | _ => throw s!"`{m}` is not a module of the file"
-  | none => throw s!"`{m}` is not a module of the file"
+    | _ => throw s!"`{m}` is not a module of {root}"
+  | none => throw s!"`{m}` is not a module of {root}"
 
 /-!
 The elaboration of the top selection `t` and its lowering with `Source.Flatten`. The result

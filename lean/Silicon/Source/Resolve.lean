@@ -1057,6 +1057,14 @@ def unknownDependencyText (a : String) : String :=
 def noItemText (p x : String) : String :=
   s!"the package `{p}` has no item `{x}`; use an item that `{p}` declares"
 
+/-!
+The `S003` text "File of a package" of section 6.2 for the stem `x` of a member of the package `p`,
+through the import alias `z`.
+-/
+def fileOfPackageText (x p z : String) : String :=
+  s!"`{x}` is a file of the package `{p}`; an importer names a `pub` item without its file, " ++
+    s!"as in `{z}::Name`"
+
 /-! The `S003` text "Private item" of section 6.2 for the name `x` and the package `p`. -/
 def privateText (x p : String) : String :=
   s!"`{x}` is private to the package `{p}`; mark it `pub` in `{p}`, or use a `pub` item"
@@ -1108,19 +1116,31 @@ def stdPath (h : Option Ident) (x y : Ident) : M Target := do
     | some d => return .prelude d
     | none => noItem y
 
+/-! The stems of the members of the package `pkg` in the file table `files`, by their files. -/
+def stemsOf (files : Array Package.FileInfo) (pkg : Nat) : Names :=
+  files.zipIdx.foldl (init := {}) fun t (f, i) =>
+    match f.stem with
+    | some s => if f.pkg == pkg then t.insert s i else t
+    | none => t
+
 /-!
-The item `x` of the package of the import item `i` (section 5.6). A name that the package does
-not declare is `S003` "No item in the package" at `x`. An item without `pub` is `S003` "Private
-item" at `x`; an import alias is never `pub`, so there is no re-export. An import of an unknown
-dependency has its own `S003` at the import, so its paths add none.
+The item `x` of the package of the import item `i` (section 5.6). An import alias is no item of
+the exports, so there is no re-export. A name that the package does not declare is `S003` "No
+item in the package" at `x`. A stem of a member of the package is "File of a package" instead
+(F83). An item without `pub` is `S003` "Private item" at `x`. An import of an unknown dependency
+has its own `S003` at the import, so its paths add none.
 -/
 def pkgItem (i : Nat) (x : Ident) : M (Option Nat) := do
   let c ← read
-  let some (.«import» _ d _) := c.items[i]? | return none
+  let some (.«import» _ d z) := c.items[i]? | return none
   let some k := c.aliases.get? d.name | return none
   let p := (c.packages[k]?).getD ""
   match (c.exports[k + 1]?).bind (·.get? x.name) with
-  | none => recordUnknown ⟨.S003, x.pos, noItemText p x.name⟩; return none
+  | none =>
+    if (stemsOf c.files (k + 1)).contains x.name then
+      recordUnknown ⟨.S003, x.pos, fileOfPackageText x.name p z.name⟩
+    else recordUnknown ⟨.S003, x.pos, noItemText p x.name⟩
+    return none
   | some j =>
     if c.pubs[j]?.getD false then return some j
     recordUnknown ⟨.S003, x.pos, privateText x.name p⟩
@@ -1813,8 +1833,9 @@ def names (base : Nat) (items : List Source.Item) : Names :=
 The workspace `w` as the walk needs it. It holds the items of all files in index order without
 their `pub` marks, and the mark of each item. It also holds the index of the first item of each
 file, and the item scope of each file. `exports` holds the items of each package by its number,
-for a path `a::x` (section 9.7). A `pub` item wins over an item without the mark. Thus the look-up
-finds the `pub` item of a name in each member of the package (F83).
+for a path `a::x` (section 9.7). An import alias is no item of a path, so it is not there
+(section 5.6). A `pub` item wins over an item without the mark. Thus the look-up finds the `pub`
+item of a name in each member of the package (F83).
 -/
 structure Space where
   items : Array Source.Item
@@ -1833,16 +1854,10 @@ def space (w : Package.Workspace (List Source.Item)) : Space :=
     let k := Package.packageOf table file
     let ex := (us.zipIdx.foldl (init := (sp.exports[k]?).getD {}) fun t ((it, pub), i) =>
       let x := (itemName it).name
-      if pub || !t.contains x then t.insert x (sp.items.size + i) else t)
+      if it matches .«import» .. then t
+      else if pub || !t.contains x then t.insert x (sp.items.size + i) else t)
     ⟨sp.items ++ (us.map (·.1)).toArray, sp.pubs ++ (us.map (·.2)).toArray,
       sp.bases ++ [sp.items.size], sp.tables.push (names sp.items.size f), sp.exports.set! k ex⟩
-
-/-! The stems of the members of the package `pkg` in the file table `files`, by their files. -/
-def stemsOf (files : Array Package.FileInfo) (pkg : Nat) : Names :=
-  files.zipIdx.foldl (init := {}) fun t (f, i) =>
-    match f.stem with
-    | some s => if f.pkg == pkg then t.insert s i else t
-    | none => t
 
 /-! The `S002` text "Namespace name taken" of section 6.2 for the name `x` and the file `f`. -/
 def namespaceTakenText (x f : String) : String :=
