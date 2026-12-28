@@ -1,6 +1,7 @@
 // The package `rocket`: `HellaCacheArbiter` gives the data cache the request of the core, else the request of the scratchpad port, and sends each response, kill, store data, and nack to its requestor. The top ties the inputs of the library module as the `TinyRocketConfig` parent does. A model of the arbiter gives the expected values, not the reference. The vectors cover each requestor alone, both at once with and without a ready cache, a nack in stage 2 for each requestor, a response for each value of the low tag bit, the top bit of the core tag, and random inputs. The registers `s1_id` and `s2_id` have no reset, so the vectors depend on the zero start of `run` in the first two steps. 32 steps.
 // TOP Arbiter()
 // DEPS ../../../../lib/rocket.deps
+import base as b;
 import rocket as r;
 module Arbiter() {
     output io_requestor_0_req_ready: Bool;
@@ -70,124 +71,137 @@ module Arbiter() {
     input io_mem_s2_xcpt_ae_st: Bool;
     input io_mem_ordered: Bool;
     input io_mem_perf_grant: Bool;
-    instance a = r::FlatHellaCacheArbiter();
-    a.io_requestor_0_req_valid := io_requestor_0_req_valid;
-    a.io_requestor_0_req_bits_addr := io_requestor_0_req_bits_addr;
-    a.io_requestor_0_req_bits_tag := io_requestor_0_req_bits_tag;
-    a.io_requestor_0_req_bits_cmd := io_requestor_0_req_bits_cmd;
-    a.io_requestor_0_req_bits_size := io_requestor_0_req_bits_size;
-    a.io_requestor_0_req_bits_signed := io_requestor_0_req_bits_signed;
-    a.io_requestor_0_req_bits_dv := io_requestor_0_req_bits_dv;
-    a.io_requestor_0_s1_kill := io_requestor_0_s1_kill;
-    a.io_requestor_0_s1_data_data := io_requestor_0_s1_data_data;
-    a.io_requestor_1_req_valid := io_requestor_1_req_valid;
-    a.io_requestor_1_req_bits_addr := io_requestor_1_req_bits_addr;
-    a.io_requestor_1_req_bits_cmd := io_requestor_1_req_bits_cmd;
-    a.io_requestor_1_req_bits_size := io_requestor_1_req_bits_size;
-    a.io_requestor_1_s1_kill := io_requestor_1_s1_kill;
-    a.io_requestor_1_s1_data_data := io_requestor_1_s1_data_data;
-    a.io_requestor_1_s1_data_mask := io_requestor_1_s1_data_mask;
-    a.io_mem_req_ready := io_mem_req_ready;
-    a.io_mem_s2_nack := io_mem_s2_nack;
-    a.io_mem_resp_valid := io_mem_resp_valid;
-    a.io_mem_resp_bits_tag := io_mem_resp_bits_tag;
-    a.io_mem_resp_bits_data := io_mem_resp_bits_data;
-    a.io_mem_resp_bits_replay := io_mem_resp_bits_replay;
-    a.io_mem_resp_bits_has_data := io_mem_resp_bits_has_data;
-    a.io_mem_resp_bits_data_word_bypass := io_mem_resp_bits_data_word_bypass;
-    a.io_mem_resp_bits_data_raw := io_mem_resp_bits_data_raw;
-    a.io_mem_replay_next := io_mem_replay_next;
-    a.io_mem_s2_xcpt_ma_ld := io_mem_s2_xcpt_ma_ld;
-    a.io_mem_s2_xcpt_ma_st := io_mem_s2_xcpt_ma_st;
-    a.io_mem_s2_xcpt_pf_ld := io_mem_s2_xcpt_pf_ld;
-    a.io_mem_s2_xcpt_pf_st := io_mem_s2_xcpt_pf_st;
-    a.io_mem_s2_xcpt_ae_ld := io_mem_s2_xcpt_ae_ld;
-    a.io_mem_s2_xcpt_ae_st := io_mem_s2_xcpt_ae_st;
-    a.io_mem_ordered := io_mem_ordered;
-    a.io_mem_perf_grant := io_mem_perf_grant;
-    // The constants of the TinyRocketConfig parent that reach an output of the reference.
-    a.io_requestor_0_req_bits_dprv := 3;
-    a.io_requestor_0_req_bits_no_xcpt := false;
-    a.io_requestor_0_s1_data_mask := 0;
-    a.io_requestor_1_req_bits_tag := 0;
-    a.io_requestor_1_req_bits_signed := false;
-    a.io_requestor_1_req_bits_dprv := 0;
-    a.io_requestor_1_req_bits_dv := false;
-    a.io_requestor_1_req_bits_no_xcpt := true;
-    // Inputs that reach no output of the reference: any value gives the same outputs.
-    a.io_requestor_0_req_bits_phys := false;
-    a.io_requestor_0_req_bits_no_resp := false;
-    a.io_requestor_0_req_bits_no_alloc := false;
-    a.io_requestor_0_req_bits_data := 0;
-    a.io_requestor_0_req_bits_mask := 0;
-    a.io_requestor_0_s2_kill := false;
-    a.io_requestor_0_keep_clock_enabled := false;
-    a.io_requestor_1_req_bits_phys := false;
-    a.io_requestor_1_req_bits_no_resp := false;
-    a.io_requestor_1_req_bits_no_alloc := false;
-    a.io_requestor_1_req_bits_data := 0;
-    a.io_requestor_1_req_bits_mask := 0;
-    a.io_requestor_1_s2_kill := false;
-    a.io_requestor_1_keep_clock_enabled := false;
-    a.io_mem_s2_nack_cause_raw := false;
-    a.io_mem_s2_uncached := false;
-    a.io_mem_s2_paddr := 0;
-    a.io_mem_resp_bits_addr := 0;
-    a.io_mem_resp_bits_cmd := 0;
-    a.io_mem_resp_bits_size := 0;
-    a.io_mem_resp_bits_signed := false;
-    a.io_mem_resp_bits_dprv := 0;
-    a.io_mem_resp_bits_dv := false;
-    a.io_mem_resp_bits_mask := 0;
-    a.io_mem_resp_bits_store_data := 0;
-    a.io_mem_s2_xcpt_gf_ld := false;
-    a.io_mem_s2_xcpt_gf_st := false;
-    a.io_mem_s2_gpa := 0;
-    a.io_mem_s2_gpa_is_pte := false;
-    a.io_mem_store_pending := false;
-    a.io_mem_perf_acquire := false;
-    a.io_mem_perf_release := false;
-    a.io_mem_perf_tlbMiss := false;
-    a.io_mem_perf_blocked := false;
-    a.io_mem_perf_canAcceptStoreThenLoad := false;
-    a.io_mem_perf_canAcceptStoreThenRMW := false;
-    a.io_mem_perf_canAcceptLoadThenLoad := false;
-    a.io_mem_perf_storeBufferEmptyAfterLoad := false;
-    a.io_mem_perf_storeBufferEmptyAfterStore := false;
-    a.io_mem_clock_enabled := false;
-    io_requestor_0_req_ready := a.io_requestor_0_req_ready;
-    io_requestor_0_s2_nack := a.io_requestor_0_s2_nack;
-    io_requestor_0_resp_valid := a.io_requestor_0_resp_valid;
-    io_requestor_0_resp_bits_tag := a.io_requestor_0_resp_bits_tag;
-    io_requestor_0_resp_bits_data := a.io_requestor_0_resp_bits_data;
-    io_requestor_0_resp_bits_replay := a.io_requestor_0_resp_bits_replay;
-    io_requestor_0_resp_bits_has_data := a.io_requestor_0_resp_bits_has_data;
-    io_requestor_0_resp_bits_data_word_bypass := a.io_requestor_0_resp_bits_data_word_bypass;
-    io_requestor_0_replay_next := a.io_requestor_0_replay_next;
-    io_requestor_0_s2_xcpt_ma_ld := a.io_requestor_0_s2_xcpt_ma_ld;
-    io_requestor_0_s2_xcpt_ma_st := a.io_requestor_0_s2_xcpt_ma_st;
-    io_requestor_0_s2_xcpt_pf_ld := a.io_requestor_0_s2_xcpt_pf_ld;
-    io_requestor_0_s2_xcpt_pf_st := a.io_requestor_0_s2_xcpt_pf_st;
-    io_requestor_0_s2_xcpt_ae_ld := a.io_requestor_0_s2_xcpt_ae_ld;
-    io_requestor_0_s2_xcpt_ae_st := a.io_requestor_0_s2_xcpt_ae_st;
-    io_requestor_0_ordered := a.io_requestor_0_ordered;
-    io_requestor_0_perf_grant := a.io_requestor_0_perf_grant;
-    io_requestor_1_req_ready := a.io_requestor_1_req_ready;
-    io_requestor_1_s2_nack := a.io_requestor_1_s2_nack;
-    io_requestor_1_resp_valid := a.io_requestor_1_resp_valid;
-    io_requestor_1_resp_bits_data_raw := a.io_requestor_1_resp_bits_data_raw;
-    io_mem_req_valid := a.io_mem_req_valid;
-    io_mem_req_bits_addr := a.io_mem_req_bits_addr;
-    io_mem_req_bits_tag := a.io_mem_req_bits_tag;
-    io_mem_req_bits_cmd := a.io_mem_req_bits_cmd;
-    io_mem_req_bits_size := a.io_mem_req_bits_size;
-    io_mem_req_bits_signed := a.io_mem_req_bits_signed;
-    io_mem_req_bits_dprv := a.io_mem_req_bits_dprv;
-    io_mem_req_bits_dv := a.io_mem_req_bits_dv;
-    io_mem_req_bits_no_xcpt := a.io_mem_req_bits_no_xcpt;
-    io_mem_s1_kill := a.io_mem_s1_kill;
-    io_mem_s1_data_data := a.io_mem_s1_data_data;
-    io_mem_s1_data_mask := a.io_mem_s1_data_mask;
+    instance a = r::HellaCacheArbiter(2);
+    // The core. Its `dprv` and `no_xcpt` and its store mask are the constants of the parent of the
+    // reference. The fields with `false` or 0 and no other comment reach no output of the
+    // reference, so any value gives the same outputs.
+    let core = r::HellaCacheReq {
+        addr: io_requestor_0_req_bits_addr,
+        tag: io_requestor_0_req_bits_tag,
+        cmd: io_requestor_0_req_bits_cmd,
+        size: io_requestor_0_req_bits_size,
+        signed: io_requestor_0_req_bits_signed,
+        dprv: 3,
+        dv: io_requestor_0_req_bits_dv,
+        phys: false,
+        no_resp: false,
+        no_alloc: false,
+        no_xcpt: false,
+        data: 0,
+        mask: 0,
+    };
+    // The scratchpad port. Its `tag`, `signed`, `dprv`, `dv`, and `no_xcpt` are the constants of
+    // the parent of the reference.
+    let scratchpad = r::HellaCacheReq {
+        addr: io_requestor_1_req_bits_addr,
+        tag: 0,
+        cmd: io_requestor_1_req_bits_cmd,
+        size: io_requestor_1_req_bits_size,
+        signed: false,
+        dprv: 0,
+        dv: false,
+        phys: false,
+        no_resp: false,
+        no_alloc: false,
+        no_xcpt: true,
+        data: 0,
+        mask: 0,
+    };
+    a.requestor := [
+        r::ToCache {
+            req: b::Valid[r::HellaCacheReq](core, io_requestor_0_req_valid),
+            s1_kill: io_requestor_0_s1_kill,
+            s1_data: r::HellaCacheWriteData { data: io_requestor_0_s1_data_data, mask: 0 },
+            s2_kill: false,
+            keep_clock_enabled: false,
+        },
+        r::ToCache {
+            req: b::Valid[r::HellaCacheReq](scratchpad, io_requestor_1_req_valid),
+            s1_kill: io_requestor_1_s1_kill,
+            s1_data: r::HellaCacheWriteData { data: io_requestor_1_s1_data_data, mask: io_requestor_1_s1_data_mask },
+            s2_kill: false,
+            keep_clock_enabled: false,
+        },
+    ];
+    let resp = r::HellaCacheResp {
+        addr: 0,
+        tag: io_mem_resp_bits_tag,
+        cmd: 0,
+        size: 0,
+        signed: false,
+        dprv: 0,
+        dv: false,
+        data: io_mem_resp_bits_data,
+        mask: 0,
+        replay: io_mem_resp_bits_replay,
+        has_data: io_mem_resp_bits_has_data,
+        data_word_bypass: io_mem_resp_bits_data_word_bypass,
+        data_raw: io_mem_resp_bits_data_raw,
+        store_data: 0,
+    };
+    let s2_xcpt = r::HellaCacheExceptions {
+        ma_ld: io_mem_s2_xcpt_ma_ld,
+        ma_st: io_mem_s2_xcpt_ma_st,
+        pf_ld: io_mem_s2_xcpt_pf_ld,
+        pf_st: io_mem_s2_xcpt_pf_st,
+        gf_ld: false,
+        gf_st: false,
+        ae_ld: io_mem_s2_xcpt_ae_ld,
+        ae_st: io_mem_s2_xcpt_ae_st,
+    };
+    let perf = r::HellaCachePerfEvents { grant: io_mem_perf_grant, ..r::HellaCachePerfEvents() };
+    a.cache_back := r::FromCache {
+        req_ready: io_mem_req_ready,
+        s2_nack: io_mem_s2_nack,
+        s2_nack_cause_raw: false,
+        s2_uncached: false,
+        s2_paddr: 0,
+        resp: b::Valid[r::HellaCacheResp](resp, io_mem_resp_valid),
+        replay_next: io_mem_replay_next,
+        s2_xcpt,
+        s2_gpa: 0,
+        s2_gpa_is_pte: false,
+        ordered: io_mem_ordered,
+        store_pending: false,
+        perf,
+        clock_enabled: false,
+    };
+    let core_back = a.requestor_back[0];
+    let scratchpad_back = a.requestor_back[1];
+    let cache = a.cache;
+    io_requestor_0_req_ready := core_back.req_ready;
+    io_requestor_0_s2_nack := core_back.s2_nack;
+    io_requestor_0_resp_valid := core_back.resp.valid;
+    io_requestor_0_resp_bits_tag := core_back.resp.data.tag;
+    io_requestor_0_resp_bits_data := core_back.resp.data.data;
+    io_requestor_0_resp_bits_replay := core_back.resp.data.replay;
+    io_requestor_0_resp_bits_has_data := core_back.resp.data.has_data;
+    io_requestor_0_resp_bits_data_word_bypass := core_back.resp.data.data_word_bypass;
+    io_requestor_0_replay_next := core_back.replay_next;
+    io_requestor_0_s2_xcpt_ma_ld := core_back.s2_xcpt.ma_ld;
+    io_requestor_0_s2_xcpt_ma_st := core_back.s2_xcpt.ma_st;
+    io_requestor_0_s2_xcpt_pf_ld := core_back.s2_xcpt.pf_ld;
+    io_requestor_0_s2_xcpt_pf_st := core_back.s2_xcpt.pf_st;
+    io_requestor_0_s2_xcpt_ae_ld := core_back.s2_xcpt.ae_ld;
+    io_requestor_0_s2_xcpt_ae_st := core_back.s2_xcpt.ae_st;
+    io_requestor_0_ordered := core_back.ordered;
+    io_requestor_0_perf_grant := core_back.perf.grant;
+    io_requestor_1_req_ready := scratchpad_back.req_ready;
+    io_requestor_1_s2_nack := scratchpad_back.s2_nack;
+    io_requestor_1_resp_valid := scratchpad_back.resp.valid;
+    io_requestor_1_resp_bits_data_raw := scratchpad_back.resp.data.data_raw;
+    io_mem_req_valid := cache.req.valid;
+    io_mem_req_bits_addr := cache.req.data.addr;
+    io_mem_req_bits_tag := cache.req.data.tag;
+    io_mem_req_bits_cmd := cache.req.data.cmd;
+    io_mem_req_bits_size := cache.req.data.size;
+    io_mem_req_bits_signed := cache.req.data.signed;
+    io_mem_req_bits_dprv := cache.req.data.dprv;
+    io_mem_req_bits_dv := cache.req.data.dv;
+    io_mem_req_bits_no_xcpt := cache.req.data.no_xcpt;
+    io_mem_s1_kill := cache.s1_kill;
+    io_mem_s1_data_data := cache.s1_data.data;
+    io_mem_s1_data_mask := cache.s1_data.mask;
 }
 // STEP in=(clock$0rst true io_mem_ordered true io_mem_perf_grant true io_mem_replay_next true io_mem_req_ready false io_mem_resp_bits_data 4277123788 io_mem_resp_bits_data_raw 1649779416 io_mem_resp_bits_data_word_bypass 2180900725 io_mem_resp_bits_has_data false io_mem_resp_bits_replay false io_mem_resp_bits_tag 12 io_mem_resp_valid false io_mem_s2_nack false io_mem_s2_xcpt_ae_ld false io_mem_s2_xcpt_ae_st false io_mem_s2_xcpt_ma_ld false io_mem_s2_xcpt_ma_st true io_mem_s2_xcpt_pf_ld false io_mem_s2_xcpt_pf_st true io_requestor_0_req_bits_addr 3810607798 io_requestor_0_req_bits_cmd 0 io_requestor_0_req_bits_dv false io_requestor_0_req_bits_signed true io_requestor_0_req_bits_size 1 io_requestor_0_req_bits_tag 40 io_requestor_0_req_valid false io_requestor_0_s1_data_data 2038611383 io_requestor_0_s1_kill false io_requestor_1_req_bits_addr 3052585960 io_requestor_1_req_bits_cmd 31 io_requestor_1_req_bits_size 2 io_requestor_1_req_valid false io_requestor_1_s1_data_data 3099972279 io_requestor_1_s1_data_mask 11 io_requestor_1_s1_kill false) out=(io_mem_req_bits_addr 3052585960 io_mem_req_bits_cmd 31 io_mem_req_bits_dprv 0 io_mem_req_bits_dv false io_mem_req_bits_no_xcpt true io_mem_req_bits_signed false io_mem_req_bits_size 2 io_mem_req_bits_tag 1 io_mem_req_valid false io_mem_s1_data_data 2038611383 io_mem_s1_data_mask 0 io_mem_s1_kill false io_requestor_0_ordered true io_requestor_0_perf_grant true io_requestor_0_replay_next true io_requestor_0_req_ready false io_requestor_0_resp_bits_data 4277123788 io_requestor_0_resp_bits_data_word_bypass 2180900725 io_requestor_0_resp_bits_has_data false io_requestor_0_resp_bits_replay false io_requestor_0_resp_bits_tag 6 io_requestor_0_resp_valid false io_requestor_0_s2_nack false io_requestor_0_s2_xcpt_ae_ld false io_requestor_0_s2_xcpt_ae_st false io_requestor_0_s2_xcpt_ma_ld false io_requestor_0_s2_xcpt_ma_st true io_requestor_0_s2_xcpt_pf_ld false io_requestor_0_s2_xcpt_pf_st true io_requestor_1_req_ready false io_requestor_1_resp_bits_data_raw 1649779416 io_requestor_1_resp_valid false io_requestor_1_s2_nack false)
 // STEP in=(clock$0rst false io_mem_ordered false io_mem_perf_grant true io_mem_replay_next true io_mem_req_ready true io_mem_resp_bits_data 1846278528 io_mem_resp_bits_data_raw 1586510288 io_mem_resp_bits_data_word_bypass 1034480434 io_mem_resp_bits_has_data false io_mem_resp_bits_replay false io_mem_resp_bits_tag 29 io_mem_resp_valid false io_mem_s2_nack true io_mem_s2_xcpt_ae_ld true io_mem_s2_xcpt_ae_st false io_mem_s2_xcpt_ma_ld true io_mem_s2_xcpt_ma_st true io_mem_s2_xcpt_pf_ld false io_mem_s2_xcpt_pf_st true io_requestor_0_req_bits_addr 4142393027 io_requestor_0_req_bits_cmd 25 io_requestor_0_req_bits_dv false io_requestor_0_req_bits_signed false io_requestor_0_req_bits_size 2 io_requestor_0_req_bits_tag 27 io_requestor_0_req_valid true io_requestor_0_s1_data_data 3207443808 io_requestor_0_s1_kill true io_requestor_1_req_bits_addr 441053440 io_requestor_1_req_bits_cmd 28 io_requestor_1_req_bits_size 0 io_requestor_1_req_valid false io_requestor_1_s1_data_data 1333921897 io_requestor_1_s1_data_mask 1 io_requestor_1_s1_kill true) out=(io_mem_req_bits_addr 4142393027 io_mem_req_bits_cmd 25 io_mem_req_bits_dprv 3 io_mem_req_bits_dv false io_mem_req_bits_no_xcpt false io_mem_req_bits_signed false io_mem_req_bits_size 2 io_mem_req_bits_tag 54 io_mem_req_valid true io_mem_s1_data_data 1333921897 io_mem_s1_data_mask 1 io_mem_s1_kill true io_requestor_0_ordered false io_requestor_0_perf_grant true io_requestor_0_replay_next true io_requestor_0_req_ready true io_requestor_0_resp_bits_data 1846278528 io_requestor_0_resp_bits_data_word_bypass 1034480434 io_requestor_0_resp_bits_has_data false io_requestor_0_resp_bits_replay false io_requestor_0_resp_bits_tag 14 io_requestor_0_resp_valid false io_requestor_0_s2_nack true io_requestor_0_s2_xcpt_ae_ld true io_requestor_0_s2_xcpt_ae_st false io_requestor_0_s2_xcpt_ma_ld true io_requestor_0_s2_xcpt_ma_st true io_requestor_0_s2_xcpt_pf_ld false io_requestor_0_s2_xcpt_pf_st true io_requestor_1_req_ready false io_requestor_1_resp_bits_data_raw 1586510288 io_requestor_1_resp_valid false io_requestor_1_s2_nack false)

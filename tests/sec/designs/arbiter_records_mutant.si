@@ -1,0 +1,16 @@
+// `HellaCacheArbiter(2)` of the package `rocket` with a mutant that cannot drift from the library:
+// the top forwards each port, and the cache also takes the stage-2 kill of the scratchpad port when
+// the core requests.
+import rocket as r;
+module Arbiter() {
+    input requestor: [r::ToCache; 2];
+    output requestor_back: [r::FromCache; 2];
+    output cache: r::ToCache;
+    input cache_back: r::FromCache;
+    instance a = r::HellaCacheArbiter(2);
+    a.requestor := requestor;
+    a.cache_back := cache_back;
+    requestor_back := a.requestor_back;
+    let late_kill = requestor[1].s2_kill && requestor[0].req.valid;
+    cache := r::ToCache { s2_kill: a.cache.s2_kill || late_kill, ..a.cache };
+}
