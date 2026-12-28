@@ -1,0 +1,17 @@
+# `arbiter_records` against a top whose cache also takes the stage-2 kill of the scratchpad port
+# when the core requests.
+map = "map.txt"
+
+[reference]
+file = "../designs/arbiter_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "HellaCacheArbiter()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/arbiter_records_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Arbiter()"
+clock = "clock$0clk"
+reset = "clock$0rst"

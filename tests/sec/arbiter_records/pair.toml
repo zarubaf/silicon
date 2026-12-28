@@ -1,0 +1,18 @@
+# The flat `HellaCacheArbiter` of f424c2ab against the `HellaCacheArbiter` with its records, with the
+# package directory as the root of the subject. The `port` lines of the map pair each flat port with
+# the leaf of a record port, and the `shared` lines pair the two registers.
+map = "map.txt"
+
+[reference]
+file = "../designs/arbiter_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "HellaCacheArbiter()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../../../lib/rocket/"
+deps = "../../../lib/rocket.deps"
+top = "HellaCacheArbiter(2)"
+clock = "clock$0clk"
+reset = "clock$0rst"
