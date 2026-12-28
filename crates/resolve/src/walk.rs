@@ -37,16 +37,26 @@ pub(crate) fn run(
         .enumerate()
         .map(|(file, items)| {
             let ids: Vec<DeclId> = items.iter().map(|item| walker.declare_item(item)).collect();
+            let table = items.iter().zip(&ids);
+            let table = table.map(|(item, &id)| (item.name().name.clone(), id));
+            walker.paths.tables.push(table.collect());
             // The file table holds each file, and `exports` holds each package of the table
             // (`resolve_files`), so both indices exist.
-            let table = &mut walker.paths.exports[walker.paths.package_of[file]];
-            let named = items.iter().zip(&ids);
-            table.extend(named.map(|(item, &id)| (item.name().name.clone(), id)));
+            let package = walker.paths.files[file].package;
+            let pubs = &walker.paths.pubs;
+            let exports = &mut walker.paths.exports[package];
+            for (item, &id) in items.iter().zip(&ids) {
+                let name = &item.name().name;
+                if pubs.get(id.0).copied().unwrap_or(false) || !exports.contains_key(name) {
+                    exports.insert(name.clone(), id);
+                }
+            }
             walker.steps += items.len() as u64;
             ids
         })
         .collect();
     walker.declare_prelude(built);
+    walker.package_names(&ids);
     let mut root = None;
     for (file, (items, ids)) in files.iter_mut().zip(&ids).enumerate() {
         walker.scopes = Scopes::default();
@@ -54,11 +64,19 @@ pub(crate) fn run(
         for (item, &id) in items.iter().zip(ids) {
             walker.bind_item(item.name(), id);
         }
+        for &id in ids {
+            walker.namespace(id);
+        }
         for item in items.iter_mut() {
             walker.item(item);
         }
         let scopes = std::mem::take(&mut walker.scopes);
         root.get_or_insert_with(|| scopes.into_items());
+    }
+    // A root directory has no flat surface, so an expression of `eval` sees no item by its bare
+    // name (`resolve_expr`).
+    if walker.paths.files.first().is_some_and(|f| f.stem.is_some()) {
+        root = None;
     }
     let Walker {
         decls,
@@ -389,6 +407,95 @@ impl Walker {
             ),
         });
         self.scopes.rebind_item(&name.name, id);
+    }
+
+    /// `S002` "Namespace name taken" for the item `id` when it is an import alias or an enum with
+    /// the name of a stem of the package, as Lean `namespaces` (section 5.6, F83). It is at the
+    /// name of the alias or the enum.
+    fn namespace(&mut self, id: DeclId) {
+        let d = &self.decls[id.0];
+        if !matches!(d.kind, Kind::Import | Kind::Enum) {
+            return;
+        }
+        let Some(file) = self.stem_file(&d.name) else {
+            return;
+        };
+        let (pos, x) = (d.pos, d.name.clone());
+        let f = self.file_path(file);
+        self.duplicates.push(Error {
+            code: Code::S002,
+            pos,
+            message: format!(
+                "`{x}` is the name of the file `{f}` of this package; rename the import alias or \
+                 the enum"
+            ),
+        });
+    }
+
+    /// The `S002` errors of the names of a package across its members, as Lean `packageNames`
+    /// (section 5.6, F83). A module name is unique in the package, with or without `pub`. Thus a
+    /// later module of a name in another file is "Module name twice". A `pub` name is unique in
+    /// a package of the map. Thus a later `pub` item of a name in another file is "Exported name
+    /// twice", unless both are modules. Two items of one file have the `S002` of their item
+    /// scope. Each error is at the name of the later item in member order, and it names the
+    /// first item of the name.
+    fn package_names(&mut self, ids: &[Vec<DeclId>]) {
+        let mut modules: BTreeMap<(usize, String), (usize, Pos)> = BTreeMap::new();
+        let mut pubs: BTreeMap<(usize, String), (usize, Pos, bool)> = BTreeMap::new();
+        let mut errors = Vec::new();
+        for (file, ids) in ids.iter().enumerate() {
+            let package = self.paths.files.get(file).map_or(0, |f| f.package);
+            for &id in ids {
+                let decl = &self.decls[id.0];
+                let module = decl.kind == Kind::Module;
+                let key = (package, decl.name.clone());
+                let (x, pos) = (&decl.name, decl.pos);
+                if module {
+                    match modules.get(&key) {
+                        Some(&(first, at)) if first != file => {
+                            let f = self.file_path(first);
+                            errors.push(Error {
+                                code: Code::S002,
+                                pos,
+                                message: format!(
+                                    "the module `{x}` is declared here and in `{f}` at {}:{}; a \
+                                     package has one module of each name, so rename one module",
+                                    at.line, at.col
+                                ),
+                            });
+                        }
+                        Some(_) => {}
+                        None => {
+                            modules.insert(key.clone(), (file, pos));
+                        }
+                    }
+                }
+                if package == 0 || !self.paths.pubs.get(id.0).copied().unwrap_or(false) {
+                    continue;
+                }
+                match pubs.get(&key) {
+                    Some(&(first, at, both)) if first != file && !(module && both) => {
+                        let f = self.file_path(first);
+                        errors.push(Error {
+                            code: Code::S002,
+                            pos,
+                            message: format!(
+                                "`{x}` is `pub` here and in `{f}` at {}:{}; a package exports \
+                                 each name once, so rename one of the two items",
+                                at.line, at.col
+                            ),
+                        });
+                    }
+                    Some(_) => {}
+                    None => {
+                        pubs.insert(key, (file, pos, module));
+                    }
+                }
+            }
+        }
+        // These errors come before the errors of the walk, so at one position they win, as the
+        // `S002` of Lean `packageNames` wins over the `S002` of a file.
+        self.duplicates.extend(errors);
     }
 
     /// Declares the prelude structs and gives the names of their items their targets, past the
@@ -1313,49 +1420,100 @@ impl Walker {
     }
 
     /// The target of the path `x::y`, or `h::x::y` with the first part `h`, at `pos`, as Lean
-    /// `pathRef` (section 5.6). The first part resolves by the ordinary scoping, so a local
-    /// shadows an item. An enum `E` gives the variant of `E::V`. An import alias `a` gives the
-    /// item of `a::x` (`package_item`), and in a path of three parts that item must be an enum,
-    /// with the variant of `a::E::V`. A first part `std` without a declaration is the built-in
-    /// package (`std_path`). Each other prefix is `S003` "Path without an enum" at `pos`. Its
-    /// `{x}` is the first part, or the first two parts when the first part is an enum or an
-    /// import. Each step is one look-up in a map, so a path takes work in its length.
+    /// `pathRef` (section 5.6). The first part resolves by the rule "Head of a path" (F83). Its
+    /// order is an import alias of the file, a stem of the package, an enum of the file, and then
+    /// `std`. A local never names it, because a local has no items. An import alias `a`
+    /// gives the item of `a::x` (`package_item`), and a stem gives the item of `stem::x`
+    /// (`member_item`). In a path of three parts that item must be an enum, with the variant of
+    /// `a::E::V`. An enum `E` gives the variant of `E::V`. Each other prefix is `S003` "Path
+    /// without an enum" at `pos`. Its `{x}` is the first part, or the first two parts when the
+    /// first part resolves. Each step is one look-up in a map, so a path takes work in its
+    /// length.
     fn path_ref(&mut self, pos: Pos, head: Option<&Ident>, x: &Ident, y: &Ident) -> Path {
         self.steps += 1;
         let first = head.unwrap_or(x);
-        if self.is_std(&first.name) {
-            return self.std_path(head, x, y);
-        }
+        let inner = if head.is_some() { x } else { y };
         let item = self
             .scopes
-            .lookup(&first.name)
+            .item(&first.name)
             .filter(|id| id.0 < self.paths.pubs.len());
         let kind = item.map(|id| self.decls[id.0].kind);
-        let prefix = || match head {
-            Some(h) => format!("{}::{}", h.name, x.name),
-            None => x.name.clone(),
-        };
+        if let (Some(i), Some(Kind::Import)) = (item, kind) {
+            let found = self.package_item(i, inner);
+            return self.through(found, pos, head, x, y);
+        }
+        if let Some(file) = self.stem_file(&first.name) {
+            let found = self.member_item(file, inner);
+            return self.through(found, pos, head, x, y);
+        }
         match (item, kind, head) {
             (Some(i), Some(Kind::Enum), None) => self.variant_of(i, None, x, y),
-            (Some(i), Some(Kind::Import), None) => match self.package_item(i, y) {
-                Some(j) => Path::Item(j),
-                None => Path::None,
-            },
-            (Some(i), Some(Kind::Import), Some(_)) => match self.package_item(i, x) {
-                Some(j) if self.decls[j.0].kind == Kind::Enum => self.variant_of(j, head, x, y),
-                Some(_) => self.not_enum(pos, &prefix(), &y.name),
-                None => Path::None,
-            },
-            (Some(_), Some(Kind::Enum), Some(_)) => self.not_enum(pos, &prefix(), &y.name),
+            (Some(_), Some(Kind::Enum), Some(h)) => {
+                self.not_enum(pos, &format!("{}::{}", h.name, x.name), &y.name)
+            }
+            _ if first.name == STD => self.std_path(head, x, y),
             (_, _, None) => self.not_enum(pos, &x.name, &y.name),
             (_, _, Some(a)) => self.not_enum(pos, &a.name, &x.name),
         }
     }
 
-    /// Whether the name `name` is the built-in package: `std` with no declaration in scope, as
-    /// Lean `isStd`. Each declaration of `std` shadows the package.
-    fn is_std(&self, name: &str) -> bool {
-        name == STD && self.scopes.lookup(name).is_none()
+    /// The target of a path whose first part names a package or a member, with the item `found`
+    /// of its second part: the item of a path of two parts, or the variant `y` of the enum
+    /// `found` in a path of three parts.
+    fn through(
+        &mut self,
+        found: Option<DeclId>,
+        pos: Pos,
+        head: Option<&Ident>,
+        x: &Ident,
+        y: &Ident,
+    ) -> Path {
+        match (found, head) {
+            (Some(j), None) => Path::Item(j),
+            (Some(j), Some(_)) if self.decls[j.0].kind == Kind::Enum => {
+                self.variant_of(j, head, x, y)
+            }
+            (Some(_), Some(h)) => self.not_enum(pos, &format!("{}::{}", h.name, x.name), &y.name),
+            (None, _) => Path::None,
+        }
+    }
+
+    /// The file of the member of the package of the current file with the stem `name`, as the
+    /// stems of Lean `File`. A package file and a one-file root have no stem.
+    fn stem_file(&self, name: &str) -> Option<usize> {
+        let k = self.paths.files.get(self.file)?.package;
+        self.paths.stems.get(k)?.get(name).copied()
+    }
+
+    /// The item `x` of the member with the file index `file` of the own package, as Lean
+    /// `memberItem` (section 5.6, F83). Each item of the member counts, with or without `pub`.
+    /// An import alias is no item of a path, so a name that the member does not declare, or that
+    /// names an import alias, is `S003` "No item in the file" at `x`.
+    fn member_item(&mut self, file: usize, name: &Ident) -> Option<DeclId> {
+        self.steps += 2;
+        let found = self
+            .paths
+            .tables
+            .get(file)
+            .and_then(|table| table.get(&name.name))
+            .copied()
+            .filter(|j| self.decls[j.0].kind != Kind::Import);
+        if found.is_none() {
+            // The path of the file is copied only for the error.
+            let f = self.file_path(file);
+            let x = &name.name;
+            self.reject(
+                name.pos,
+                format!("the file `{f}` has no item `{x}`; use an item that `{f}` declares"),
+            );
+        }
+        found
+    }
+
+    /// The path of the file `file` as its error line prints it (section 6.2).
+    fn file_path(&self, file: usize) -> String {
+        let path = self.paths.files.get(file).and_then(|f| f.path.clone());
+        path.unwrap_or_default()
     }
 
     /// The target of a path of the built-in package `std`, with the parts after `std`, as Lean
@@ -1381,8 +1539,8 @@ impl Walker {
         self.reject(
             pos,
             format!(
-                "`{x}` is not an enum or an import, so `{x}::{y}` names nothing; use the name of an \
-                 enum or of an import"
+                "`{x}` is not an enum, an import, or a file of this package, so `{x}::{y}` names \
+                 nothing; use the name of an enum, an import, or a file"
             ),
         );
         Path::None
@@ -1502,8 +1660,8 @@ impl Walker {
 
     /// The function of the receiver call with the callee `callee` (section 5.6, ADR 0046), as
     /// Lean `method`. A name resolves in the item scope, then in the prelude, and never to a
-    /// local. A path resolves as the callee path of a plain call (`path_ref`), so a local hides
-    /// an import alias in it. Its target must be a function only when the path resolves without
+    /// local. A path resolves as the callee path of a plain call (`path_ref`), so a local never
+    /// hides an import alias in it. Its target must be a function only when the path resolves without
     /// an error, so the error of the path stays the error of the call. A path to a function
     /// becomes a name with the text of the path, as the callee of a plain call does. Each target
     /// that is no function is `S003` at the name or the start of the path (`not_fn_text`). A
