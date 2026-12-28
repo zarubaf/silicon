@@ -204,6 +204,12 @@ def Workspace.files (w : Workspace α) : List α :=
 /-! The content of each file of the root, in member order. -/
 def Workspace.rootFiles (w : Workspace α) : List α := w.root.toList.map (·.file)
 
+/-!
+The file index of the command line: the index after the last file. The table of `w` has no entry
+for it, so a position of the command line has no path in an error line (section 8).
+-/
+def Workspace.commandFile (w : Workspace α) : Nat := w.files.length
+
 /-! The `PackageId` of each package in index order: the package tokens of a serialization. -/
 def Workspace.ids (w : Workspace α) : Array Id := w.packages.map (·.id)
 
@@ -228,8 +234,9 @@ def pathOf (files : Array FileInfo) (file : Nat) : Option String :=
 
 /-!
 The package number of the file `file` in the file table `files`. The table of a workspace covers
-each of its files, so no file is outside it. A command without a table has the root file alone,
-and the root has the package 0. Thus the value 0 for a missing entry names no other package.
+each of its files. The command line (`Workspace.commandFile`) is outside it and gives the root,
+the package 0. The expression of `eval` and the top selection belong to the root. A command
+without a table has the root file alone, which has the package 0 too.
 -/
 def packageOf (files : Array FileInfo) (file : Nat) : Nat :=
   ((files[file]?).map (·.pkg)).getD 0
