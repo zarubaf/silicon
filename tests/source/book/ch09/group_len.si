@@ -3,7 +3,7 @@
 module ArraySum(comptime N: Nat) domains() {
     input word: [UInt[8]; N];
     output sum: UInt[8];
-    let mut acc = UInt[8](0);
+    let mut acc: UInt[8] = 0;
     // expected-error S005 @+2
     // expected-message: `word` is a port; write a static value at a static position, for example a literal, a `const`, or a `comptime` parameter
     comptime for k in 0..len(word) {

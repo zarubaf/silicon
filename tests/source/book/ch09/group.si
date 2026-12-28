@@ -2,7 +2,7 @@
 // TOP Both()
 // BEGIN total
 fn total(comptime N: Nat, words: [UInt[8]; N]) -> UInt[8] {
-    let mut sum = UInt[8](0);
+    let mut sum: UInt[8] = 0;
     comptime for k in 0..N {
         sum = sum +% words[k];
     }

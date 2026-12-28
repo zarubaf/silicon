@@ -1,0 +1,8 @@
+// Chapter 2: a `-` directly before a number with `.u` or `.s` is a syntax error.
+// TOP Ones()
+module Ones() domains() {
+    output all: UInt[8];
+    // expected-error S001 @+2
+    // expected-message: a `-` before `1.u(8)` or `1.s(8)` applies after the call, not to the number; write the value, for example `255.u(8)`, or a signed value, for example `(-1).s(8)`
+    all := -1.u(8);
+}

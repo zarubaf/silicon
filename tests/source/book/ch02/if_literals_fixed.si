@@ -1,10 +1,11 @@
-// Chapter 2: `T(n)` gives a literal a hardware type.
+// Chapter 2: a type on the `let` gives two literal arms their type.
 // TOP Step()
 // BEGIN step
 module Step() domains() {
     input fast: Bool;
     output step: UInt[8];
-    step := if (fast) { UInt[8](2) } else { UInt[8](1) };
+    let s: UInt[8] = if (fast) { 2 } else { 1 };
+    step := s;
 }
 // END step
 // STEP in=(fast true) out=(step 2)

@@ -1,0 +1,20 @@
+// Chapter 7: a `match` with integer arms takes its type from its use.
+// TOP Size()
+// BEGIN size
+module Size() domains() {
+    input size: UInt[2];
+    output bytes: UInt[4];
+    bytes := match (size) {
+        0 => 1,
+        1 => 2,
+        2 => 4,
+        3 => 8,
+    };
+}
+// END size
+// BEGIN steps
+// STEP in=(size 0) out=(bytes 1)
+// STEP in=(size 1) out=(bytes 2)
+// STEP in=(size 2) out=(bytes 4)
+// STEP in=(size 3) out=(bytes 8)
+// END steps
