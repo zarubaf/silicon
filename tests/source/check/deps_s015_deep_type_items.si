@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/deep_alias.deps
+// expected-error S015 @deep_alias/lib.si:7
+// expected-message: the depth 1001 goes above the nesting depth 1000; raise --depth to at least 1001
+// A use of a `type` item of a package starts a nested evaluation, as one of the root does. Each item of the chain holds the one before it at the depth 200, so the nesting depth goes above its bound at `T5`. The Rust evaluator sizes its stack for these levels and reports the bound; it does not overflow its stack.
+import deep as a;
+const K: Nat = data_bits(a::T23);
+module M() domains() {
+    output y: UInt[K];
+    y := 0;
+}
