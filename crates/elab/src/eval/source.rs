@@ -363,7 +363,7 @@ mod tests {
 
     /// The text of the expression `e` after a parse, at the context 0.
     fn printed(e: &str) -> String {
-        let parsed = parse::parse_expr(e, 64).unwrap().unwrap();
+        let parsed = parse::parse_expr(e, 64, 0).unwrap().unwrap();
         print(parsed.expr(), 0)
     }
 
@@ -384,11 +384,14 @@ mod tests {
         ] {
             let text = printed(e);
             assert_eq!(text, want, "{e}");
-            assert!(parse::parse_expr(&text, 64).unwrap().is_ok(), "{text}");
+            assert!(parse::parse_expr(&text, 64, 0).unwrap().is_ok(), "{text}");
         }
         assert_eq!(
             print(
-                parse::parse_expr("-(1.u(8))", 64).unwrap().unwrap().expr(),
+                parse::parse_expr("-(1.u(8))", 64, 0)
+                    .unwrap()
+                    .unwrap()
+                    .expr(),
                 POSTFIX
             ),
             "(-(1.u(8)))"
