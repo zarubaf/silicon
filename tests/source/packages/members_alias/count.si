@@ -1,0 +1,4 @@
+// A member that names the package `leaf` through its import alias `c`.
+import leaf as c;
+pub module Divider() domains() {
+}
