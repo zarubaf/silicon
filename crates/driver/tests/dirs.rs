@@ -277,8 +277,6 @@ fn tree_cases() -> Vec<(&'static str, Files<'static>, String)> {
                   file out of the package directory, or start its name with `_`";
     let none = "d/: the directory has no member (rule 8); add a `.si` file to it".to_owned();
     let bad_name = "the name is not valid UTF-8 (rule 10); rename the entry";
-    let two = "d/: a package directory has one member in this version (#840); keep one `.si` \
-               file, or start the names of the others with `_`";
     let at = |p: &str, why: &str| format!("{p}: {why}");
     vec![
         (
@@ -326,11 +324,6 @@ fn tree_cases() -> Vec<(&'static str, Files<'static>, String)> {
             "utf8-sub",
             vec![e(b"d/m.si", COUNTER), e(b"d/docs/n\xff.md", b"x")],
             at("d/docs/n\u{fffd}.md", bad_name),
-        ),
-        (
-            "two",
-            vec![e(b"d/a.si", COUNTER), e(b"d/b.si", COUNTER)],
-            two.to_owned(),
         ),
         (
             "dir-member",
@@ -456,13 +449,14 @@ fn a_design_with_a_package_directory_agrees() -> Test {
 }
 
 /// A struct of a member of a root directory serializes with the stem and the token `root`, and
-/// a message prints it with the stem, also in the member itself, until slice 4b of #840.
+/// a message prints it with the stem, also in the member itself, until the message form of ADR
+/// 0051, section 3.8, comes in its own pull request of #840.
 #[test]
 fn a_root_member_names_its_items_with_its_stem() -> Test {
     let err = b"struct S {\n    a: UInt[1],\n}\nstruct R {\n    a: UInt[1],\n}\n\
         module M() domains() {\n    let x: S = R(0);\n}\n";
     let dir = tree("stem", &[(b"top/cfg.si", CFG), (b"err/err.si", err)])?;
-    let value = same(&dir, &["eval", "top/", "Cfg(8)"], 0)?;
+    let value = same(&dir, &["eval", "top/", "cfg::Cfg(8)"], 0)?;
     assert_eq!(value, "(record (struct root cfg::Cfg ()) ((int 8)))\n");
     let error = same(&dir, &["elab", "err/", "--top", "M()"], 1)?;
     assert!(
@@ -506,5 +500,286 @@ fn a_certificate_of_a_root_directory_has_the_digest_of_its_listing() -> Test {
         listing_digest("counter.si", source)
     );
     assert!(cert.contains(&line), "{cert}");
+    Ok(())
+}
+
+/// The digest of a directory with the members `members`, each a name and its bytes, in member
+/// order.
+fn listing_of(members: &[(&str, &[u8])]) -> String {
+    package::sha256::hex(&package::sha256::hash(&package::listing(members)))
+}
+
+/// The member `alu` of the package `r` (slice 4b of #840): an enum, a generic struct, a type
+/// alias, a constant, a function, a `comptime fn`, and a module. Each kind is used across the
+/// members, in both directions, and the two `comptime fn` call each other in a cycle.
+const ALU: &[u8] = b"pub enum Op: UInt[1] { Add = 0, Sub = 1 }
+pub struct Pair(comptime W: Nat) {
+    a: UInt[W],
+    b: UInt[W],
+}
+type Word = UInt[4];
+const ONE: UInt[4] = 1;
+comptime fn od(n: Nat) -> Bool {
+    return if (n == 0) { false } else { csr::ev(n - 1) };
+}
+fn twice(x: Word) -> Word {
+    return csr::bump(x) +% alu::ONE;
+}
+pub fn apply(o: Op, p: Pair[4]) -> UInt[4] {
+    return match (o) { Op::Add => p.a +% p.b, Op::Sub => twice(p.a -% p.b) };
+}
+module Inner() domains() {
+    input a: alu::Word;
+    output q: Word;
+    q := a.csr::bump();
+}
+";
+
+/// The member `csr` of the package `r`: a helper, the other half of the cycle, and the `pub`
+/// module that the root instantiates. It names the items of `alu` through `alu::`.
+const CSR: &[u8] = b"fn bump(x: UInt[4]) -> UInt[4] {
+    return x +% 1;
+}
+comptime fn ev(n: Nat) -> Bool {
+    return if (n == 0) { true } else { alu::od(n - 1) };
+}
+pub module Core(comptime p: alu::Pair[4]) domains() {
+    input o: alu::Op;
+    output q: UInt[4];
+    instance i = alu::Inner();
+    i.a := alu::apply(o, p);
+    q := if (alu::od(3)) { i.q } else { csr::bump(i.q) };
+}
+";
+
+/// A root that uses the `pub` items of both members of `r` flat, as `r::x`.
+const USES_R: &[u8] = b"import r as r;
+module T() domains() {
+    input o: r::Op;
+    output y: UInt[4];
+    instance c = r::Core(r::Pair[4](1, 2));
+    c.o := o;
+    diagnostic(\"pair\", r::Pair[4](3, 4));
+    y := c.q;
+}
+";
+
+/// A tree with the package `r` in the folder `r/`, its members created in the order of
+/// `members`, the root `root.si`, and its map.
+fn package_r(name: &str, members: &[(&str, &[u8])], root: &[u8]) -> std::io::Result<PathBuf> {
+    let mut sorted = members.to_vec();
+    sorted.sort_by_key(|(n, _)| *n);
+    let deps = format!(
+        "(deps\n  (root (aliases (r 0)))\n  (package 0 \"r\" \"1.0.0\" \"path+r\" {} \"r/\" \
+         (aliases)))\n",
+        listing_of(&sorted)
+    );
+    let paths: Vec<String> = members.iter().map(|(n, _)| format!("r/{n}")).collect();
+    let mut files: Files = paths
+        .iter()
+        .zip(members)
+        .map(|(p, (_, b))| e(p.as_bytes(), b))
+        .collect();
+    files.push(e(b"root.si", root));
+    files.push(e(b"deps.map", deps.as_bytes()));
+    tree(name, &files)
+}
+
+/// The outputs of `elab`, `names`, `observe`, `schema`, and `cost` of `root.si` in the folder
+/// `dir`, which agree in both front ends.
+fn outputs(dir: &Path, top: &str) -> Result<Vec<String>, String> {
+    ["elab", "names", "observe", "schema", "cost"]
+        .iter()
+        .map(|c| same(dir, &[c, "root.si", "--top", top, "--deps", "deps.map"], 0))
+        .collect()
+}
+
+/// A package directory with two members elaborates the same in both front ends. The root uses a
+/// `pub` item of each member flat, and each member names the items of the other through its
+/// stem: a struct, a generic struct, an enum and its variants, a type alias, a constant, a
+/// function, a receiver call `x.csr::f()`, a module, and a cycle of `comptime fn`. The output
+/// does not depend on the order in which the members came into being.
+#[test]
+fn a_package_directory_with_two_members_agrees() -> Test {
+    let one = package_r("members-ab", &[("alu.si", ALU), ("csr.si", CSR)], USES_R)?;
+    let two = package_r("members-ba", &[("csr.si", CSR), ("alu.si", ALU)], USES_R)?;
+    let out = outputs(&one, "T()")?;
+    assert_eq!(out, outputs(&two, "T()")?);
+    assert!(out[1].contains(" \"r/csr.si\" "), "{}", out[1]);
+    assert!(out[1].contains(" \"r/alu.si\" "), "{}", out[1]);
+    assert!(out[2].starts_with("(record 7 5 "), "{}", out[2]);
+    Ok(())
+}
+
+/// A member of a dependency that is no `pub` item is "Private item" for the root, and the first
+/// error of a package is the same in both front ends, with the path of its member, whatever the
+/// order of the faults: an `S002` in a later member wins over an `S003` in an earlier one.
+#[test]
+fn the_first_error_of_a_package_directory_names_its_member() -> Test {
+    let private = b"import r as r;\nmodule T() domains() {\n    instance i = r::Inner();\n}\n";
+    let dir = package_r(
+        "members-private",
+        &[("alu.si", ALU), ("csr.si", CSR)],
+        private,
+    )?;
+    let out = same(
+        &dir,
+        &["elab", "root.si", "--top", "T()", "--deps", "deps.map"],
+        1,
+    )?;
+    assert!(
+        out.starts_with("error[S003]: 3:21: `Inner` is private"),
+        "{out}"
+    );
+    let unknown = b"fn f() -> Bool { return alu::k(); }\n";
+    let twice = b"pub module Core() domains() {\n}\n";
+    for (case, members, start) in [
+        (
+            "s003-s003",
+            vec![
+                ("a.si", &unknown[..]),
+                ("alu.si", ALU),
+                ("csr.si", CSR),
+                ("z.si", unknown),
+            ],
+            "error[S003]: r/a.si:1:30: the file `r/alu.si` has no item `k`",
+        ),
+        (
+            "s003-s002",
+            vec![
+                ("a.si", &unknown[..]),
+                ("alu.si", ALU),
+                ("csr.si", CSR),
+                ("z.si", twice),
+            ],
+            "error[S002]: r/z.si:1:12: the module `Core` is declared here and in `r/csr.si` at 7:12",
+        ),
+    ] {
+        let dir = package_r(&format!("members-{case}"), &members, USES_R)?;
+        let out = same(
+            &dir,
+            &["elab", "root.si", "--top", "T()", "--deps", "deps.map"],
+            1,
+        )?;
+        assert!(out.starts_with(start), "{case}: {out}");
+    }
+    Ok(())
+}
+
+/// A root directory of two, three, and ten members elaborates the same in both front ends. The
+/// top can be a module of any member. A chain of calls runs through each member by its stem.
+#[test]
+fn a_root_directory_with_several_members_agrees() -> Test {
+    for n in [2, 3, 10] {
+        let texts: Vec<String> = (0..n)
+            .map(|i| {
+                let call = if i + 1 < n {
+                    format!("m{}::f{}(x) +% 1", i + 1, i + 1)
+                } else {
+                    "x".to_owned()
+                };
+                let mut t = format!("fn f{i}(x: UInt[4]) -> UInt[4] {{\n    return {call};\n}}\n");
+                if i == n / 2 {
+                    t.push_str(
+                        "module Top() domains() {\n    input a: UInt[4];\n    output q: UInt[4];\n    \
+                         q := m0::f0(a);\n}\n",
+                    );
+                }
+                t
+            })
+            .collect();
+        let names: Vec<String> = (0..n).map(|i| format!("top/m{i}.si")).collect();
+        let files: Files = names
+            .iter()
+            .zip(&texts)
+            .map(|(p, t)| e(p.as_bytes(), t.as_bytes()))
+            .collect();
+        let dir = tree(&format!("root-{n}"), &files)?;
+        for c in ["elab", "names", "observe", "cost"] {
+            same(&dir, &[c, "top/", "--top", "Top()"], 0)?;
+        }
+    }
+    Ok(())
+}
+
+/// `parse` of a root directory with several members dumps each member after a line with its
+/// name, and a root directory with one member dumps as its file (F83).
+#[test]
+fn parse_of_a_root_directory_dumps_each_member() -> Test {
+    let dir = tree(
+        "parse-members",
+        &[
+            (b"two/a.si", b"const A: Nat = 1;\n"),
+            (b"two/b.si", b"const B: Nat = 2;\n"),
+            (b"one/a.si", b"const A: Nat = 1;\n"),
+        ],
+    )?;
+    let a = same(&dir, &["parse", "one/a.si"], 0)?;
+    assert_eq!(same(&dir, &["parse", "one/"], 0)?, a);
+    let two = same(&dir, &["parse", "two/"], 0)?;
+    assert!(
+        two.starts_with(&format!("(file \"a.si\")\n{a}(file \"b.si\")\n")),
+        "{two}"
+    );
+    Ok(())
+}
+
+/// `eval` on a root directory names an item of a member only as `stem::x`: a bare name is not
+/// declared, and an import alias of a member names nothing, so `eval` reaches no item of a
+/// dependency (F83).
+#[test]
+fn eval_on_a_root_directory_names_items_through_their_stems() -> Test {
+    let digest = listing_digest("cfg.si", CFG);
+    let top = b"import p as a;\npub const K: Nat = 3;\n";
+    let dir = tree(
+        "eval-stems",
+        &[
+            (b"top/cfg.si", CFG),
+            (b"top/use.si", top),
+            (b"p/cfg.si", CFG),
+            (b"deps.map", map("p/", &digest).as_bytes()),
+        ],
+    )?;
+    let deps = ["--deps", "deps.map"];
+    assert_eq!(
+        same(&dir, &["eval", "top/", "use::K", deps[0], deps[1]], 0)?,
+        "(int 3)\n"
+    );
+    let bare = same(&dir, &["eval", "top/", "K", deps[0], deps[1]], 1)?;
+    assert!(bare.contains(": `K` is not declared"), "{bare}");
+    let alias = same(&dir, &["eval", "top/", "a::Cfg(8)", deps[0], deps[1]], 1)?;
+    assert!(
+        alias.contains(": `a` is not an enum, an import, or a file of this package"),
+        "{alias}"
+    );
+    Ok(())
+}
+
+/// The rule "Head of a path" (F83): a local with the name of an import alias does not hide the
+/// alias in a path, also after the dot of a receiver call. The source suites cannot hold these
+/// cases without an error, because a design with a package counts in the cap of `tests_tags`
+/// (#720).
+#[test]
+fn a_local_does_not_hide_an_import_alias_in_a_path() -> Test {
+    let lib = b"pub const K: UInt[4] = 5;\npub fn id(x: UInt[4]) -> UInt[4] {\n    return x;\n}\n";
+    let root = b"import p as a;\nmodule M() domains() {\n    input x: UInt[4];\n    \
+        output y: UInt[4];\n    output z: UInt[4];\n    let a = 1;\n    y := a::K;\n    \
+        z := x.a::id();\n}\n";
+    let digest = package::sha256::hex(&package::sha256::hash(lib));
+    let dir = tree(
+        "head-alias",
+        &[
+            (b"p.si", lib),
+            (b"root.si", root),
+            (b"deps.map", map("p.si", &digest).as_bytes()),
+        ],
+    )?;
+    for c in ["elab", "names", "observe", "cost"] {
+        same(
+            &dir,
+            &[c, "root.si", "--top", "M()", "--deps", "deps.map"],
+            0,
+        )?;
+    }
     Ok(())
 }
