@@ -213,7 +213,7 @@ fn late(src: &str) -> String {
     let Ok(file) = resolve::resolve_files(Workspace::from(parsed)) else {
         panic!("the source must resolve")
     };
-    let e = parse::parse_expr("f()", depth_n).unwrap().unwrap();
+    let e = parse::parse_expr("f()", depth_n, 0).unwrap().unwrap();
     let e = resolve::resolve_expr(&file, e).unwrap().unwrap();
     match eval(&file, &e, Budget::default()).unwrap() {
         Ok((done, _)) => done.serialize(),

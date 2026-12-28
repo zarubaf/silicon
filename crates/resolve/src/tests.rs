@@ -947,7 +947,7 @@ fn a_deep_nesting_with_shadowing_resolves_in_linear_time() {
 /// Resolves `expr` in the file scope of `src`.
 fn run_expr(src: &str, expr: &str) -> Result<crate::ResolvedExpr, Vec<(Code, usize, usize)>> {
     let file = ok(src);
-    let expr = parse::parse_expr(expr, parse::DEFAULT_SYNTAX_DEPTH)
+    let expr = parse::parse_expr(expr, parse::DEFAULT_SYNTAX_DEPTH, 0)
         .unwrap()
         .unwrap_or_else(|e| panic!("the expression must parse: {e:?}"));
     crate::resolve_expr(&file, expr).unwrap().map_err(|errors| {
@@ -3278,7 +3278,7 @@ fn eval_on_a_root_directory_names_an_item_only_through_its_stem() {
         panic!("the workspace must resolve")
     };
     let eval = |text: &str| {
-        let expr = parse::parse_expr(text, parse::DEFAULT_SYNTAX_DEPTH)
+        let expr = parse::parse_expr(text, parse::DEFAULT_SYNTAX_DEPTH, 0)
             .unwrap_or_else(|e| panic!("{e}"))
             .unwrap_or_else(|e| panic!("the expression must parse: {e:?}"));
         match crate::resolve_expr(&resolved, expr).unwrap_or_else(|e| panic!("{e}")) {
