@@ -122,7 +122,10 @@ def diagnose (p : Pos) (g : String) (m v : Val) : M (Option Out) := do
   let ctx ← read
   let line := recordLine ctx.files p ctx.inst ctx.calls m (render ctx.ids specs v)
   charge p line.utf8ByteSize
-  modify fun s => { s with records := s.records.push line }
+  -- Each record is one message, so it takes its own level of the package prefixes, and it
+  -- prints as the file of the call reads it.
+  let shown := Package.expandIn ctx.ids (Package.ownStem ctx.files p.file) line
+  modify fun s => { s with records := s.records.push shown }
   return some ⟨.static .unit, false, none⟩
 
 end Silicon.Source.Eval

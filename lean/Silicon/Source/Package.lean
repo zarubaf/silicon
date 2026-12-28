@@ -74,16 +74,30 @@ type of the root keeps its form, and two items of one name in two packages have 
 def mark (pkg : Nat) (x : String) : String :=
   if pkg == 0 then x else "\x01" ++ toString pkg ++ "\x02" ++ x
 
-/-! The package number and the name without its mark of a name that `mark` gives. -/
+/-!
+The name of an item of a member of a directory (section 7.1, F83). The mark of the stem `s` is the
+character U+0003, the stem, and the character U+0004, which takes the place of `s::`. Thus the
+mark has the length of the text that it stands for, and a bound of a message counts the same
+bytes. A message prints the stem only where its reader writes it (`expandIn`).
+-/
+def stemmed (s x : String) : String := "\x03" ++ s ++ "\x04" ++ x
+
+/-! The name `y` with `s::` in place of the mark of each stem (`stemmed`). -/
+def plainName (y : String) : String := (y.replace "\x03" "").replace "\x04" "::"
+
+/-!
+The package number and the name without its mark of a name that `mark` gives. A stem of a member
+prints as `s::` (`stemmed`), so a serialization names `csr::Operand`.
+-/
 def unmark (x : String) : Nat × String :=
   match x.splitOn "\x01" with
   | ["", rest] =>
     match rest.splitOn "\x02" with
     | [f, y] => match f.toNat? with
-      | some k => (k, y)
-      | none => (0, x)
-    | _ => (0, x)
-  | _ => (0, x)
+      | some k => (k, plainName y)
+      | none => (0, plainName x)
+    | _ => (0, plainName x)
+  | _ => (0, plainName x)
 
 /-! An alias table (section 9.7): an ordered map from an alias to a package index. -/
 abbrev Aliases := Std.TreeMap String Nat compare
@@ -243,11 +257,12 @@ def packageOf (files : Array FileInfo) (file : Nat) : Nat :=
 
 /-!
 The name of the item `x` of the file `file` in a type or a value. It has the mark of its package.
-In a member, its stem and `::` come first (section 7.1, F83). A module keeps its bare name.
+In a member, the mark of its stem comes first (`stemmed`, section 7.1, F83). A module keeps its
+bare name.
 -/
 def itemName (files : Array FileInfo) (file : Nat) (x : String) : String :=
   let y := match (files[file]?).bind (·.stem) with
-    | some s => s ++ "::" ++ x
+    | some s => stemmed s x
     | none => x
   mark (packageOf files file) y
 
@@ -263,38 +278,112 @@ def Workspace.map (f : α → β) (w : Workspace α) : Workspace β :=
 
 /-!
 The prefix of the package with the number `pkg` at the level `level` (section 5.6, message form
-of a dependency type). Level 1 is the package name of the map, level 2 adds `@` and the version,
-and level 3 adds the source in parentheses.
+of a dependency type). `ids` holds the `PackageId` of each package in index order. Level 1 is the
+package name of the map, level 2 adds `@` and the version, and level 3 adds the source in
+parentheses.
 -/
-def Workspace.prefixAt (w : Workspace α) (level pkg : Nat) : String :=
-  match w.packages[pkg - 1]? with
+def prefixAt (ids : Array Id) (level pkg : Nat) : String :=
+  match ids[pkg - 1]? with
   | some p =>
-    if level == 1 then p.id.name
-    else if level == 2 then s!"{p.id.name}@{p.id.version}"
-    else s!"{p.id.name}@{p.id.version}({p.id.source})"
+    if level == 1 then p.name
+    else if level == 2 then s!"{p.name}@{p.version}"
+    else s!"{p.name}@{p.version}({p.source})"
   | none => ""
 
+/-! A piece of a message: text, or the name `x` of an item with its package and its stem. -/
+inductive Piece where
+  | text (s : String)
+  | name (pkg : Nat) (stem : Option String) (x : String)
+
+/-! The name at the start of `s`: its identifier characters, and the text after them. -/
+def nameAt (s : String) : String × String :=
+  let cs := s.toList
+  let ok (c : Char) : Bool := c.isAlphanum || c == '_'
+  (String.ofList (cs.takeWhile ok), String.ofList (cs.dropWhile ok))
+
 /-!
-The message `s` with the prefix of its package and `::` at each mark (`mark`). The message takes
-the lowest level at which the packages that it names have different prefixes. Pass 0 rejects two
-entries with one name, version, and source, so level 3 always separates them. The bound of a
-message can cut a mark (`Source.boundText`). The rest of a cut mark is its digits, and they print
+The pieces of the text `t` of the package `pkg`. The text before the first mark of a stem comes
+first. Each mark of a stem then gives the name of the item of `pkg` after it, and the text after
+the name. The bound of a message can cut a mark of a stem, and the rest of a cut mark prints
 nothing.
 -/
-def Workspace.expand (w : Workspace α) (s : String) : String :=
+def stemPieces (pkg : Nat) (t : String) : List Piece :=
+  match t.splitOn "\x03" with
+  | [] => []
+  | first :: parts => .text first :: parts.flatMap fun part =>
+    match part.splitOn "\x04" with
+    | s :: y :: ys =>
+      let (x, rest) := nameAt ("\x04".intercalate (y :: ys))
+      [.name pkg (some s) x, .text rest]
+    | _ => []
+
+/-!
+The pieces of a message `s` (`mark`, `stemmed`). A mark of a package gives the package of the
+name after it. A mark of a stem right after it belongs to that name. Each other mark of a stem
+names an item of the root. The rest of a cut mark of a package is its digits, and they print
+nothing.
+-/
+def pieces (s : String) : List Piece :=
   match s.splitOn "\x01" with
-  | [] => s
-  | first :: parts =>
-    let pieces : List (Option Nat × String) := parts.map fun part =>
-      match part.splitOn "\x02" with
-      | f :: y :: ys => (f.toNat?, "\x02".intercalate (y :: ys))
-      | _ => (none, String.ofList (part.toList.dropWhile Char.isDigit))
-    let pkgs := (pieces.filterMap (·.1)).eraseDups
-    let apart (level : Nat) := (pkgs.map (w.prefixAt level)).eraseDups.length == pkgs.length
-    let level := if apart 1 then 1 else if apart 2 then 2 else 3
-    pieces.foldl (init := first) fun o (f, y) => match f with
-      | some k => o ++ w.prefixAt level k ++ "::" ++ y
-      | none => o ++ y
+  | [] => [.text s]
+  | first :: parts => stemPieces 0 first ++ parts.flatMap fun part =>
+    match part.splitOn "\x02" with
+    | f :: y :: ys =>
+      let rest := "\x02".intercalate (y :: ys)
+      match f.toNat?, rest.startsWith "\x03" with
+      | some k, true =>
+        match (String.ofList (rest.toList.drop 1)).splitOn "\x04" with
+        | st :: z :: zs =>
+          let (x, after) := nameAt ("\x04".intercalate (z :: zs))
+          .name k (some st) x :: stemPieces 0 after
+        | _ => []
+      | some k, false =>
+        let (x, after) := nameAt rest
+        .name k none x :: stemPieces 0 after
+      | none, _ => stemPieces 0 rest
+    | _ => [.text (String.ofList (part.toList.dropWhile Char.isDigit))]
+
+/-!
+The message `s` as its reader writes it (section 5.6, F83). `own` is the stem of the member of the
+root in which the message stands, if it stands in one. An item of that member prints its bare
+name, and an item of another member of the root prints `stem::x`. An item of a package prints
+`<prefix>::x`. The member comes after the prefix only when two items of that package print one
+text. The message takes the lowest level at which no two packages print one head. An item of a
+package has the head of its prefix with its member. An item of the root has its stem as its head
+when it prints one. Pass 0 rejects two entries with one name, version, and source, so level 3
+always separates them.
+-/
+def expandIn (ids : Array Id) (own : Option String) (s : String) : String :=
+  let ps := pieces s
+  let names := ps.filterMap fun
+    | .name k st x => some (k, st, x)
+    | .text _ => none
+  -- An item of a package takes its member when another item of the package has its name.
+  let twice (k : Nat) (st : Option String) (x : String) : Bool :=
+    names.any fun (k', st', x') => k' == k && x' == x && st' != st
+  let head (level k : Nat) (st : Option String) (x : String) : Option String :=
+    if k == 0 then (if st == own then none else st)
+    else match st with
+      | some m => if twice k st x then some (prefixAt ids level k ++ "::" ++ m)
+        else some (prefixAt ids level k)
+      | none => some (prefixAt ids level k)
+  let apart (level : Nat) : Bool :=
+    let hs := names.filterMap fun (k, st, x) => (head level k st x).map (·, k)
+    hs.all fun (h, k) => hs.all fun (h', k') => h != h' || k == k'
+  let level := if apart 1 then 1 else if apart 2 then 2 else 3
+  ps.foldl (init := "") fun o p => match p with
+    | .text t => o ++ t
+    | .name k st x => match head level k st x with
+      | some h => o ++ h ++ "::" ++ x
+      | none => o ++ x
+
+/-! The stem of the file `reader` when it is a member of the root (`expandIn`). -/
+def ownStem (files : Array FileInfo) (reader : Nat) : Option String :=
+  (files[reader]?).bind fun f => if f.pkg == 0 then f.stem else none
+
+/-! The message `s` at a position in the file `reader` of the workspace `w` (`expandIn`). -/
+def Workspace.expand (w : Workspace α) (reader : Nat) (s : String) : String :=
+  expandIn w.ids (ownStem w.table reader) s
 
 /-! Applies `f` to the file index and the content of each file, in index order. -/
 def Workspace.mapM [Monad m] (f : Nat → α → m β) (w : Workspace α) : m (Workspace β) := do
