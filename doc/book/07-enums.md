@@ -330,7 +330,31 @@ A `UInt[2]` has four values, and four arms name them. This `match` needs no `_`.
 // STEP in=(a 3 b 5 invert true mode 3) out=(y 255)
 ```
 
-A pattern is a literal, a variant path, or `_`. It is not an expression, a range, or a list of values. A literal pattern must fit the type of the scrutinee.
+A pattern is a literal, a variant path, or `_`. It is not an expression, a range, or a list of values. A literal pattern must fit the type of the scrutinee. A pattern has no width call: write `3`, not `3.u(2)`.
+
+The arms of a `match` can all be literals, as the arms of an `if` can. Such a `match` waits for its type, and its use gives the type, as chapter 2 shows for the `if`. [`sizes.si`](../../tests/source/book/ch07/sizes.si) decodes a size code into a number of bytes:
+
+```si ch07/sizes.si#size
+module Size() domains() {
+    input size: UInt[2];
+    output bytes: UInt[4];
+    bytes := match (size) {
+        0 => 1,
+        1 => 2,
+        2 => 4,
+        3 => 8,
+    };
+}
+```
+
+```si ch07/sizes.si#steps
+// STEP in=(size 0) out=(bytes 1)
+// STEP in=(size 1) out=(bytes 2)
+// STEP in=(size 2) out=(bytes 4)
+// STEP in=(size 3) out=(bytes 8)
+```
+
+The output `bytes` gives each arm the type `UInt[4]`. A `let` without a type gives no type, so `let n = match (size) { ... };` is the error `S011` of chapter 2. Give the `let` a type, or give one arm a width with `.u`.
 
 The coverage rule has two more cases. Both have the code `S021`.
 

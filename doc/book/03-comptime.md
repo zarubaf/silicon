@@ -365,9 +365,9 @@ A `comptime for` executes its body one time for each integer of a range. [`compt
 module PopCount(comptime W: Nat) domains() {
     input x: UInt[W];
     output count: UInt[8];
-    let mut sum = UInt[8](0);
+    let mut sum: UInt[8] = 0;
     comptime for i in 0..W {
-        let bit = ((x >> i) & 1) == 1;
+        let bit = x[i];
         sum = if (bit) { sum +% 1 } else { sum };
     }
     count := sum;
@@ -396,18 +396,18 @@ silicon elab tests/source/book/ch03/comptime_for.si --top 'PopCount(3)'
   (module PopCount$3
     (input x (bits 3))
     (output count (bits 8))
-    (let i$0$bit (bits 1) (icmp eq (and (shru x (const 3 0)) (const 3 1)) (const 3 1)))
+    (let i$0$bit (bits 1) (extract x 0 1))
     (let i$0$sum (bits 8) (mux i$0$bit (const 8 1) (const 8 0)))
-    (let i$1$bit (bits 1) (icmp eq (and (shru x (const 3 1)) (const 3 1)) (const 3 1)))
+    (let i$1$bit (bits 1) (extract x 1 1))
     (let i$1$sum (bits 8) (mux i$1$bit (add i$0$sum (const 8 1)) i$0$sum))
-    (let i$2$bit (bits 1) (icmp eq (and (shru x (const 3 2)) (const 3 1)) (const 3 1)))
+    (let i$2$bit (bits 1) (extract x 2 1))
     (let i$2$sum (bits 8) (mux i$2$bit (add i$1$sum (const 8 1)) i$1$sum))
     (assign count i$2$sum)))
 ```
 
 Each pass has its own names. `i$1$sum` is the value of `sum` after the pass with `i` at 1. The loop is gone, and three copies of its body stay. This is what a `generate for` of SystemVerilog does, but here the loop also carries a value through its passes.
 
-The first value of `sum` is `UInt[8](0)`, a static value with a hardware type. The first value gives a `let mut` local its type, so each later value is a `UInt[8]` too.
+The `let mut` has the type `UInt[8]`, so its first value 0 becomes a `UInt[8]`. Each later value must have that type too. `x[i]` is the bit `i` of `x` as a `Bool`, and chapter 2 shows this form. The index `i` is static, so each pass selects one fixed bit.
 
 ```si ch03/comptime_for.si#steps
 // STEP in=(x 0) out=(count 0)

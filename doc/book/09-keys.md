@@ -277,7 +277,7 @@ A port of an array type and a port family both give the body a name with an inde
 
 ```si ch09/group.si#total
 fn total(comptime N: Nat, words: [UInt[8]; N]) -> UInt[8] {
-    let mut sum = UInt[8](0);
+    let mut sum: UInt[8] = 0;
     comptime for k in 0..N {
         sum = sum +% words[k];
     }
@@ -440,7 +440,7 @@ Each element of the input has exactly one binding, as chapter 5 shows for a regi
 module ArraySum(comptime N: Nat) domains() {
     input word: [UInt[8]; N];
     output sum: UInt[8];
-    let mut acc = UInt[8](0);
+    let mut acc: UInt[8] = 0;
     // expected-error S005 @+2
     // expected-message: `word` is a port; write a static value at a static position, for example a literal, a `const`, or a `comptime` parameter
     comptime for k in 0..len(word) {
@@ -457,7 +457,7 @@ module ArraySum(comptime N: Nat) domains() {
     input word: [UInt[8]; N];
     output sum: UInt[8];
     let n = len(word);
-    let mut acc = UInt[8](0);
+    let mut acc: UInt[8] = 0;
     comptime for k in 0..n {
         acc = acc +% word[k];
     }
