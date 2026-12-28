@@ -5,7 +5,7 @@ import timer as t;
 module Clock() {
     input enable: Bool;
     // expected-error S003 @+2
-    // expected-message: the package `timer` has no item `time`; use an item that `timer` declares
+    // expected-message: `time` is a file of the package `timer`; an importer names a `pub` item without its file, as in `t::Name`
     output now: t::time::Time;
     instance seconds = t::Seconds();
     seconds.enable := enable;
