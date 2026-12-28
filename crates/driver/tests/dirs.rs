@@ -783,3 +783,96 @@ fn a_local_does_not_hide_an_import_alias_in_a_path() -> Test {
     }
     Ok(())
 }
+
+/// A receiver call `x.f()` with a bare name finds a function of the own member or of the
+/// prelude, never one of another member (section 5.6, F83): the name is not declared.
+#[test]
+fn a_bare_receiver_call_does_not_reach_another_member() -> Test {
+    let f = b"fn f(x: UInt[4]) -> UInt[4] {\n    return x;\n}\n";
+    let m = b"module M() domains() {\n    input x: UInt[4];\n    output y: UInt[4];\n    \
+        y := x.f();\n}\n";
+    let dir = tree("receiver-member", &[(b"top/a.si", f), (b"top/b.si", m)])?;
+    let out = same(&dir, &["elab", "top/", "--top", "M()"], 1)?;
+    assert!(
+        out.starts_with("error[S003]: b.si:4:12: `f` is not declared"),
+        "{out}"
+    );
+    Ok(())
+}
+
+/// `S019` still rejects a constant, a type, and a module that depend on themselves across the
+/// members of a directory (section 5.6, F83).
+#[test]
+fn a_cycle_across_members_is_s019() -> Test {
+    let cases: [(&str, &[u8], &[u8]); 3] = [
+        (
+            "const",
+            b"const A: Nat = b::B;\n",
+            b"const B: Nat = a::A;\nmodule M() domains() {\n    let z = B;\n}\n",
+        ),
+        (
+            "type",
+            b"type T = b::U;\n",
+            b"type U = a::T;\nmodule M() domains() {\n    let z = U;\n}\n",
+        ),
+        (
+            "module",
+            b"module N() domains() {\n    instance m = b::M();\n}\n",
+            b"module M() domains() {\n    instance n = a::N();\n}\n",
+        ),
+    ];
+    for (case, a, b) in cases {
+        let dir = tree(
+            &format!("cycle-{case}"),
+            &[(b"top/a.si", a), (b"top/b.si", b)],
+        )?;
+        let out = same(&dir, &["elab", "top/", "--top", "M()"], 1)?;
+        assert!(out.starts_with("error[S019]: "), "{case}: {out}");
+    }
+    Ok(())
+}
+
+/// In a root directory, `pub` has no effect, so two members can each have a `pub` item of one
+/// name, and two private constants of one name in two members are valid in any directory
+/// (section 5.6, F83).
+#[test]
+fn pub_names_need_not_be_unique_in_a_root_directory() -> Test {
+    let a = b"pub fn g(x: UInt[4]) -> UInt[4] {\n    return x;\n}\nconst TENS: Nat = 6;\n";
+    let b = b"pub fn g(x: UInt[4]) -> UInt[4] {\n    return x +% 1;\n}\nconst TENS: Nat = 6;\n\
+        module M() domains() {\n    input x: UInt[4];\n    output y: UInt[4];\n    \
+        y := a::g(b::g(x));\n}\n";
+    let dir = tree("root-pub", &[(b"top/a.si", a), (b"top/b.si", b)])?;
+    for c in ["elab", "names", "observe", "cost"] {
+        same(&dir, &[c, "top/", "--top", "M()"], 0)?;
+    }
+    Ok(())
+}
+
+/// `build` of a root directory with more than one member validates and writes its artifacts
+/// next to the directory (section 8.1, F83).
+#[test]
+fn build_of_a_root_directory_with_more_members_validates() -> Test {
+    let leaf =
+        b"pub module Leaf() domains() {\n    input a: UInt[4];\n    output q: UInt[4];\n    \
+        q := a;\n}\n";
+    let top = b"module Top() domains() {\n    input a: UInt[4];\n    output q: UInt[4];\n    \
+        instance l = leaf::Leaf();\n    l.a := a;\n    q := l.q;\n}\n";
+    let dir = tree(
+        "build-members",
+        &[(b"top/leaf.si", leaf), (b"top/top.si", top)],
+    )?;
+    let [(_, mut rust), _] = front_ends();
+    let out = spawn(
+        rust.current_dir(&dir)
+            .args(["build", "top/", "--top", "Top()"]),
+        "",
+    )?;
+    assert_eq!(
+        (text(&out).as_str(), out.status.code()),
+        ("validated\n", Some(0)),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(dir.join("top.sil").is_file() && dir.join("top.names").is_file());
+    Ok(())
+}
