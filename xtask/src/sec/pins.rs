@@ -17,6 +17,7 @@ use std::fmt::Write as _;
 
 use sha2::{Digest as _, Sha256};
 
+use super::SIDES;
 use super::map::{Lone as Kind, LoneLine};
 use super::rtlil::{Port, Side};
 
@@ -175,9 +176,6 @@ pub struct Lone {
     pub input: bool,
     pub bound: Bound,
 }
-
-/// The names of the two sides in a fault.
-const SIDES: [&str; 2] = ["reference", "subject"];
 
 /// The name of the kind `kind` in a map line.
 fn word(kind: Kind) -> &'static str {

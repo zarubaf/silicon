@@ -22,6 +22,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
+use super::SIDES;
 use super::child::Kept;
 use super::miter;
 use super::pins::{self, Lone};
@@ -60,9 +61,6 @@ pub struct Proof {
     /// section 4.16).
     pub solos: [Vec<Lone>; 2],
 }
-
-/// The names of the two sides in a fault.
-const SIDES: [&str; 2] = ["reference", "subject"];
 
 /// The pins `pins` as a set.
 fn pin_set(pins: impl Iterator<Item = (String, usize, bool)>) -> BTreeSet<(String, usize, bool)> {

@@ -61,6 +61,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use super::SIDES as NAMES;
 use super::map::{self, Bits, Kind, Pair};
 use super::pins::{Bound, Lone};
 use super::rtlil::{Cut, Side};
@@ -168,9 +169,6 @@ pub struct Pin {
     pub reset: Option<bool>,
     pub only: Option<(usize, Bound)>,
 }
-
-/// The names of the two sides in a label.
-const NAMES: [&str; 2] = ["reference", "subject"];
 
 /// A child stand-in: the path of its instance on each side, and its pins.
 pub struct Child<'a> {
