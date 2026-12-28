@@ -54,7 +54,9 @@ pub(crate) fn load_with_map(src: &str, map: &str) -> Result<resolve::Resolved, S
     if let Some(e) = parsed.errors().first() {
         return Err(at(&e.code, e.pos));
     }
-    let file = match resolve::resolve_files(map.workspace(parsed, Vec::new())) {
+    let file = match resolve::resolve_files(
+        map.workspace(vec![package::Member::file(parsed)], Vec::new()),
+    ) {
         Ok(file) => file,
         Err(resolve::Failed::Names(e)) => return Err(at(&e[0].code, e[0].pos)),
         Err(resolve::Failed::Parse(_) | resolve::Failed::Stack(_)) => panic!("no resolve"),
@@ -1175,7 +1177,7 @@ fn workspace_at(root: &str, packages: &[(&str, &str)], file: &str) -> resolve::R
                 },
                 path: format!("{source}/{file}"),
                 aliases: package::Aliases::new(),
-                file: parsed(k + 1, text),
+                members: vec![package::Member::file(parsed(k + 1, text))],
             })
             .collect(),
         ..Workspace::from(parsed(0, root))
