@@ -1,5 +1,5 @@
-# The `RVCExpander` of the package `rocket` against itself, each side with the package directory as the
-# root and the module as the top: no wrapper names the ports again. The module has no clock.
+# The `RVCExpander` of the package `rocket` against itself, each side with the package directory as
+# the root and the module as the top: no wrapper names the ports again. The module has no clock.
 
 [reference]
 file = "../../../lib/rocket/"

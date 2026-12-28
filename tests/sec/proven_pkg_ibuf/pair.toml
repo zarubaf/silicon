@@ -1,7 +1,7 @@
-# The `IBuf` of the package `rocket` against itself, each side with the package directory as the root
-# and the module as the top. The ports and the registers of the module are records, so each
-# emitted name is the path of a leaf. The module calls the function `expand` and holds no
-# instance: `proven_pkg_rocket` covers the instances (the design, section 4.17).
+# The `IBuf` of the package `rocket` against itself, each side with the package directory as the
+# root and the module as the top. The ports and the registers of the module are records, so each
+# emitted name is the path of a leaf. The module calls the function `expand` and holds no instance:
+# `proven_pkg_rocket` covers the instances (the design, section 4.17).
 map = "map.txt"
 
 [reference]
