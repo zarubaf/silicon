@@ -1,0 +1,8 @@
+// TOP M()
+// The rule "Head of a path" (F83): a local `std` does not hide the package `std` in the path after the dot, as in each path.
+module M() domains() {
+    input x: UInt[2];
+    output y: UInt[4];
+    let std = x;
+    y := x.std::prelude::resize(UInt[4]);
+}

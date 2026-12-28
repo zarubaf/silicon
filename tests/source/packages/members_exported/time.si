@@ -1,0 +1,4 @@
+// A second time type with the same `pub` name.
+pub struct Time {
+    ones: UInt[4],
+}

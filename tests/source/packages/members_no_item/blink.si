@@ -1,0 +1,2 @@
+// A path to an item that the member `phase.si` does not declare.
+const HIGH: Nat = phase::LIMIT;

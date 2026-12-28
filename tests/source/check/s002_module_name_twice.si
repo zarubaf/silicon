@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/members_module.deps
+// expected-error S002 @members_module/queue.si:2
+// expected-message: the module `Queue` is declared here and in `members_module/fifo.si` at 2:8; a package has one module of each name, so rename one module
+// S002 "Module name twice" (F83): a module name is unique in a package, also when only one of the two modules is `pub`.
+module M() domains() {
+}

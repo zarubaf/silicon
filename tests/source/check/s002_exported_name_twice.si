@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/members_exported.deps
+// expected-error S002 @members_exported/time.si:2
+// expected-message: `Time` is `pub` here and in `members_exported/clock.si` at 2:12; a package exports each name once, so rename one of the two items
+// S002 "Exported name twice" (F83): `clock.si` comes before `time.si` in member order, so the error is at `time.si`.
+module M() domains() {
+}

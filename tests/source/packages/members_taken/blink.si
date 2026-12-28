@@ -1,0 +1,2 @@
+// An enum with the name of the member `phase.si`.
+enum phase: UInt[1] { Low = 0, High = 1 }

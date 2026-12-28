@@ -1,0 +1,4 @@
+// The third member: a second S003, after the first in member order.
+fn g() -> Bool {
+    return b::k;
+}

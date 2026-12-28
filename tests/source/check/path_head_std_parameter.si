@@ -1,0 +1,7 @@
+// The rule "Head of a path" (F83): a parameter `std` does not hide the built-in package, so the path names the prelude.
+// TOP M(1)
+module M(comptime std: Nat) domains() {
+    input x: UInt[2];
+    output y: UInt[4];
+    y := std::prelude::resize(UInt[4], x);
+}

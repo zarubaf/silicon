@@ -1,0 +1,4 @@
+// The first member in member order: an S003 in pass 3.
+fn f() -> Bool {
+    return b::E::W;
+}
