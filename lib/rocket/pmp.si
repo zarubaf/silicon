@@ -4,9 +4,6 @@
 
 // `PMPChecker`: a port of src/main/scala/rocket/PMP.scala (Apache-2.0).
 
-// The number of PMP entries of the configuration.
-const PMP_ENTRIES: Nat = 8;
-
 // One PMP entry as the CSR file gives it to the checker: the lock bit `l`, the address mode `a`,
 // the permissions `x`, `w`, and `r`, the bits 31 to 2 of the address register, and the mask of a
 // NA4 or NAPOT region. The CSR file computes the mask from the address register: a 1 for each low
@@ -67,14 +64,14 @@ pub module PMPChecker() domains() {
     // The Chisel source compares the privilege with `PRV.S`: the reserved privilege 2 acts as
     // machine mode.
     let machine = io_prv[1];
-    let mut entries = [PmpEntry; PMP_ENTRIES]();
-    comptime for i in 0..PMP_ENTRIES {
+    let mut entries = [PmpEntry; config::PMP_ENTRIES]();
+    comptime for i in 0..config::PMP_ENTRIES {
         entries[i] = pmp_entry(i);
     }
     // A loop from the last entry to the first, so an entry with a lower number wins.
     let mut result = Permissions(machine, machine, machine);
-    comptime for k in 0..PMP_ENTRIES {
-        let i = PMP_ENTRIES - 1 - k;
+    comptime for k in 0..config::PMP_ENTRIES {
+        let i = config::PMP_ENTRIES - 1 - k;
         let entry = entries[i];
         // TOR of the entry 0 matches from the address 0.
         let mut lower: UInt[32] = 0;

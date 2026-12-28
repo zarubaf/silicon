@@ -29,9 +29,6 @@ const SUPPORTED_INTERRUPTS: UInt[16] = 0x888;
 const CHICKEN_MASK: UInt[32] = 8;
 const MARCHID: UInt[32] = 1;
 const MIMPID: UInt[32] = 0x20181004;
-// The vectors of the debug ROM: the entry, and the target of an exception in debug mode.
-const DEBUG_ENTRY: UInt[32] = 0x800;
-const DEBUG_EXCEPTION: UInt[32] = 0x808;
 
 // `x` where `c` holds, else 0: one term of a multiplexer with one-hot selects.
 fn gate(c: Bool, x: UInt[32]) -> UInt[32] {
@@ -556,7 +553,7 @@ pub module CSRFile() {
     } else {
         tvec & ~3.u(32)
     };
-    let debug_vector = if (reg_debug && !insn_break) { DEBUG_EXCEPTION } else { DEBUG_ENTRY };
+    let debug_vector = if (reg_debug && !insn_break) { config::DEBUG_EXCEPTION } else { config::DEBUG_ENTRY };
     let trap_vector = if (trap_to_debug) { debug_vector } else { machine_vector };
     let return_vector = read_epc(reg_misa, if (dret) { reg_dpc } else { reg_mepc });
     io_evec := if (insn_ret) { return_vector } else { trap_vector };

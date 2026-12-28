@@ -9,8 +9,8 @@ import util as util;
 
 // The cache sees the tag of a requestor with the index of the requestor in its `W` low bits, so
 // that the response finds its way back. The top bits of the tag of the requestor fall off.
-fn tag_of(comptime W: Nat, tag: hellacache::Tag, id: UInt[W]) -> hellacache::Tag {
-    return tag[hellacache::TAG_BITS - W - 1:0] ## id;
+fn tag_of(comptime W: Nat, tag: hellacache::DCacheTag, id: UInt[W]) -> hellacache::DCacheTag {
+    return tag[hellacache::DCACHE_TAG_BITS - W - 1:0] ## id;
 }
 
 // The arbiter of the data cache in front of its `N` requestors. In the tile of this configuration,
@@ -22,9 +22,8 @@ fn tag_of(comptime W: Nat, tag: hellacache::Tag, id: UInt[W]) -> hellacache::Tag
 // `s1_id`, and the kill and the nack of stage 2 belong to the requestor of `s2_id`. A response
 // finds its requestor by its tag. Each requestor sees the other signals of the cache unchanged.
 //
-// A requestor keeps the low `TAG_BITS - index_width(N)` bits of its tag: the 6 bits of the tag of
-// the core at N = 2, and 5 bits at N = 3 or 4. One requestor needs no arbiter, so it connects
-// straight to the cache, as in the Chisel source.
+// A requestor keeps the low `DCACHE_TAG_BITS - index_width(N)` bits of its tag. One requestor
+// needs no arbiter, so it connects straight to the cache, as in the Chisel source.
 pub module HellaCacheArbiter(comptime N: Nat) {
     input requestor: [hellacache::ToHellaCache; N];
     output requestor_back: [hellacache::FromHellaCache; N];
@@ -33,7 +32,7 @@ pub module HellaCacheArbiter(comptime N: Nat) {
     input cache_back: hellacache::FromHellaCache;
     let ID_BITS = b::index_width(N);
     static_assert(N >= 1, "HellaCacheArbiter needs N of at least 1");
-    static_assert(ID_BITS < hellacache::TAG_BITS, "HellaCacheArbiter: N = " + str(N) + " fills the tag");
+    static_assert(ID_BITS < hellacache::DCACHE_TAG_BITS, "HellaCacheArbiter: N = " + str(N) + " fills the tag");
 
     comptime if (N == 1) {
         cache := requestor[0];

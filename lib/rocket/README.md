@@ -12,7 +12,7 @@
 - `CSRFile`, its control and status registers
 - `Rocket`, the core itself, with its pipeline and its decode
 
-The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-package-is-a-directory-and-each-file-is-a-namespace.md)). Its members are [`muldiv.si`](muldiv.si) (`MulDiv`), [`alu.si`](alu.si) (`RocketALU`), [`breakpoint.si`](breakpoint.si) (`BreakpointUnit`), [`rvc.si`](rvc.si) (`RVCExpander`), [`pmp.si`](pmp.si) (`PMPChecker`), [`ibuf.si`](ibuf.si) (`IBuf`), [`hellacache.si`](hellacache.si) (the bundles of the data cache), [`arbiter.si`](arbiter.si) (`HellaCacheArbiter`), [`decode.si`](decode.si) (the decode of `Rocket`), [`csr.si`](csr.si) (`CSRFile`), and [`core.si`](core.si) (`Rocket`). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
+The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-package-is-a-directory-and-each-file-is-a-namespace.md)). Its members are [`muldiv.si`](muldiv.si) (`MulDiv`), [`alu.si`](alu.si) (`RocketALU`), [`breakpoint.si`](breakpoint.si) (`BreakpointUnit`), [`rvc.si`](rvc.si) (`RVCExpander`), [`pmp.si`](pmp.si) (`PMPChecker`), [`ibuf.si`](ibuf.si) (`IBuf`), [`hellacache.si`](hellacache.si) (the bundles of the data cache), [`arbiter.si`](arbiter.si) (`HellaCacheArbiter`), [`decode.si`](decode.si) (the decode of `Rocket`), [`csr.si`](csr.si) (`CSRFile`), [`core.si`](core.si) (`Rocket`), and [`config.si`](config.si) (the configuration). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
 | Module | Upstream file | License files of its header | SPDX expression |
 | -- | -- | -- | -- |
@@ -31,7 +31,7 @@ The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-pa
 | The store data of `Rocket` (`StoreGen`) | `src/main/scala/rocket/AMOALU.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 | The encodings of the decode | `src/main/scala/rocket/Instructions.scala`, `Instructions32.scala`, and `CustomInstructions.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 
-Each member has the union of the expressions in its SPDX line: `Apache-2.0 AND BSD-3-Clause`. Each section of a member names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
+Each member that holds a port has the union of the expressions in its SPDX line: `Apache-2.0 AND BSD-3-Clause`. `config.si` is not a port. It is the own text of the project, and its SPDX line is `Apache-2.0`. Each section of a member names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
 
 No text of the Verilog that Chipyard generates is in this repository ([issue #673](https://github.com/zarubaf/silicon/issues/673)).
 
@@ -279,7 +279,7 @@ A replayed parcel in the buffer goes to the core as an instruction. This is also
 
 `HellaCacheArbiter(N)` is the arbiter of `N` requestors of the data cache, as the Chisel class with its parameter `n`. `TinyRocketConfig` has two: the core is the requestor 0, and the scratchpad port of the tile is the requestor 1. The module has the full interface of the Chisel class, with the bundles of `HellaCacheIO` as records.
 
-The records are in the member `hellacache.si`, because the `dmem` port of `Rocket` has the same bundles. Words and physical addresses have 32 bits. A cache tag has 7 bits: the 6 bits of the tag of the core, and one bit for the index of the requestor. The configuration has no virtual memory and no separate uncached response. The member names each of these widths. [Issue #929](https://github.com/zarubaf/silicon/issues/929) asks how the package holds its configuration in one place.
+The records are in the member `hellacache.si`, because the `dmem` port of `Rocket` has the same bundles. `hellacache.si` derives the widths of their fields from the values of [`config.si`](config.si): the data, the physical address, and the cache tag `DCacheTag`. A cache tag holds the tag of the core and the index of the requestor. The configuration has no virtual memory and no separate uncached response.
 
 `HellaCacheIO` has fields in both directions, and the language has no type for such a bundle yet ([issue #785](https://github.com/zarubaf/silicon/issues/785)). Thus each bundle is two records:
 
@@ -298,7 +298,7 @@ The rules:
 - A response goes to the requestor of the low bits of its tag. Each requestor gets the tag without these bits.
 - `keep_clock_enabled` of the cache is true when it is true for a requestor.
 - Each requestor gets the other signals of the cache.
-- A requestor keeps the low `TAG_BITS - index_width(N)` bits of its tag. At N = 2, these are the 6 bits of the tag of the core. At N = 3 or 4, they are 5 bits. The index must leave a bit of the tag, else a `static_assert` fails.
+- A requestor keeps the low `DCACHE_TAG_BITS - index_width(N)` bits of its tag. At N = 2, these are the 6 bits of the tag of the core. At N = 3 or 4, they are 5 bits. The index must leave a bit of the tag, else a `static_assert` fails.
 - With one requestor, the requestor connects to the cache with no arbiter and no register, as in the Chisel source.
 
 The two registers have no reset, as in the reference. The module reads no reset, and the reference has no reset input.
