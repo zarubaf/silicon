@@ -225,6 +225,18 @@ fn silicon_side(file: &Path) -> Result<bool> {
     Ok(file.extension().is_some_and(|e| e == "si"))
 }
 
+/// The names of the two sides of a pair, in their order.
+const SIDES: [&str; 2] = ["reference", "subject"];
+
+/// The directory in `dir` where `silicon build` writes the side `index`.
+/// Each side has its own, so a build that writes no file cannot leave the
+/// files of the other side in the place of its own.
+fn build_dir(dir: &Path, index: usize) -> Result<PathBuf> {
+    let side = dir.join(SIDES[index]);
+    std::fs::create_dir_all(&side).with_context(|| format!("cannot make {}", side.display()))?;
+    Ok(side)
+}
+
 /// The Verilog file and the top module of `source`. `silicon build` writes
 /// the file of a Silicon source into `dir`.
 pub(crate) fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, String)> {
@@ -291,8 +303,8 @@ fn name_pairs(
     hand: Vec<map::Pair>,
 ) -> Result<Vec<map::Pair>> {
     let mut maps = Vec::new();
-    for source in &pair.sides {
-        let (file, _) = emitted(source, silicon, dir)?;
+    for (index, source) in pair.sides.iter().enumerate() {
+        let (file, _) = emitted(source, silicon, &build_dir(dir, index)?)?;
         let map = std::fs::read_to_string(file.with_extension("svnames"));
         let map = map.context("the key `names` needs two Silicon sides")?;
         let side = names::side(&map, source.reset.as_deref())?;
@@ -530,7 +542,7 @@ fn read_sides(
         ));
     }
     for (index, source) in pair.sides.iter().enumerate() {
-        let (file, top) = emitted(source, silicon, dir)?;
+        let (file, top) = emitted(source, silicon, &build_dir(dir, index)?)?;
         let side = ["reference", "subject"][index];
         let paths: Vec<&str> = children.iter().map(|c| c[index]).collect();
         let (plain, kept) = match engine::read_side(dir, &file, &top, index, &paths) {
@@ -1325,6 +1337,18 @@ mod tests {
         let built = emitted(&verilog.sides[0], Path::new("silicon"), root.path());
         let built = built.ok().unwrap();
         assert_eq!(built, (root.path().join("a.sv"), "R()".to_owned()));
+    }
+
+    #[test]
+    fn each_side_builds_into_its_own_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = [0, 1].map(|i| build_dir(root.path(), i).unwrap());
+        assert_ne!(dirs[0], dirs[1]);
+        assert!(
+            dirs.iter()
+                .all(|d| d.is_dir() && d.parent() == Some(root.path()))
+        );
+        assert_eq!(build_dir(root.path(), 1).unwrap(), dirs[1]);
     }
 
     #[test]
