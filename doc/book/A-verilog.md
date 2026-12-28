@@ -29,6 +29,10 @@ A name can be a SystemVerilog keyword, for example `edge` or `byte`. The SystemV
 | `a - b`, `a * b` | `difference := a -% b;` | Both operands have one type, and the result has that type and wraps | [2](02-hardware-basics.md#operators) |
 | A size cast such as `12'(sample)` | `resize(UInt[12], sample)` | An operator and a `:=` do not change a width. `resize` does | [2](02-hardware-basics.md#one-type-for-both-operands) |
 | `$unsigned(s)` | `pattern := reinterpret(UInt[8], s);` | `resize` keeps the sign, and `reinterpret` changes it | [2](02-hardware-basics.md#one-type-for-both-operands) |
+| A sized literal such as `32'd3` | `~3.u(32)` | A literal has no width. `v.u(W)` and `v.s(W)` give one where no use gives the type | [2](02-hardware-basics.md#a-literal-with-a-width) |
+| `32'hFFFF_F000` | `page := address & 0xFFFF_F000;` | The operand gives the literal its type. `_` groups the digits | [2](02-hardware-basics.md#a-literal-with-a-width) |
+| A part select `word[15:12]` and a bit select `word[15]` | `opcode := word[15:12];` | A bit index gives a `Bool`. Only a `UInt` takes the forms | [2](02-hardware-basics.md#bit-ranges-and-concatenation) |
+| A concatenation `{a, b}` | `swapped := word[7:0] ## word[15:8];` | The first operand gives the high bits. A literal operand needs a width | [2](02-hardware-basics.md#bit-ranges-and-concatenation) |
 
 ## Parameters and generation
 
@@ -57,7 +61,9 @@ A name can be a SystemVerilog keyword, for example `edge` or `byte`. The SystemV
 | SystemVerilog | Silicon | What changes | Chapter |
 | -- | -- | -- | -- |
 | `typedef struct packed { ... } pixel_t;` | `struct Pixel {` | The declaration lists each field with its type. The name of the struct is its constructor | [5](05-aggregates.md#structs) |
-| An assignment pattern `'{a.red, b.green, b.blue}` | `mix := Pixel(a.red, b.green, b.blue);` | The name of the struct is the constructor | [5](05-aggregates.md#structs) |
+| An assignment pattern `'{red: a.red, green: b.green, blue: b.blue}` | `mix := Pixel { red: a.red, green: b.green, blue: b.blue };` | A record literal names the struct and each field. A missing field is an error | [5](05-aggregates.md#structs) |
+| A copy with one changed field | `Slope { value: r.value +% r.step, ..r }` | `..r` takes the other fields from `r` | [5](05-aggregates.md#record-literals) |
+| `always_ff` that assigns some fields of a struct register | `r.count := if (hit) { r.count +% 1 } else { r.count };` | Each field has exactly one binding. A field without a binding does not hold | [5](05-aggregates.md#a-part-of-a-record-register) |
 | `input logic [7:0] taps [4]` | `input taps: [UInt[8]; 4];` | An index of an array is static. A selection by a signal is a helper that you write. [An array port or a port family](09-keys.md#an-array-port-or-a-port-family) compares it with a port family | [5](05-aggregates.md#arrays) |
 | `logic [7:0] store [16];` with a write in `always_ff` | `mem store: [UInt[8]; 16];` | A memory is its own kind of part, not an array of registers | [6](06-memories.md#a-memory) |
 | A registered read of that array | `let response = read_port(store, read_address, read_enable);` | The read takes one cycle. The response has the fields `data` and `valid` | [6](06-memories.md#a-memory) |

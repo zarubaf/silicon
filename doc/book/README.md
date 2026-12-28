@@ -10,10 +10,10 @@ The book is a tutorial. It explains why a rule exists, and it shows the errors t
 | -- | -- | -- |
 | 0 | [Introduction](00-introduction.md) | What Silicon is, the reader, how to read the book |
 | 1 | [Getting started](01-getting-started.md) | The setup, a first counter, the commands `elab`, `run`, and `build` |
-| 2 | [Hardware basics](02-hardware-basics.md) | Ports, `reg`, `wire`, `:=`, `Bool`, `UInt`, `SInt`, operators, widths, `resize`, hardware `if`, implicit reads |
+| 2 | [Hardware basics](02-hardware-basics.md) | Ports, `reg`, `wire`, `:=`, `Bool`, `UInt`, `SInt`, literals, `v.u(W)`, operators, widths, `resize`, bit ranges, `##`, hardware `if`, implicit reads |
 | 3 | [Comptime](03-comptime.md) | `const`, `let`, `comptime` parameters, `comptime if`, `comptime for`, `fn`, `comptime fn`, `static_assert`, `error`, the stages static and hardware |
 | 4 | [Modules and hierarchy](04-hierarchy.md) | `instance`, static arguments, emitted names, the budgets and `cost` |
-| 5 | [Aggregates and types](05-aggregates.md) | Tuples, arrays, `struct`, `Type` values, generic modules, `String`, `List`, receiver calls, `mut` formals, function values |
+| 5 | [Aggregates and types](05-aggregates.md) | Tuples, arrays, `struct`, record literals, part bindings, `Type` values, generic modules, `String`, `List`, receiver calls, `mut` formals, function values |
 | 6 | [Memories](06-memories.md) | `mem`, `read_port`, `write_port` |
 | 7 | [Enums and `match`](07-enums.md) | Tags, payloads, patterns, the coverage rule |
 | 8 | [Generators](08-generators.md) | Handles, `read(h)`, handles in containers, helpers that declare hardware, ports in helpers |
