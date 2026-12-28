@@ -1,0 +1,11 @@
+// The package directory `count_split` of the pair `counter_members_package`: the counter of the
+// package `count` in two members, as the root and as a package of its map.
+pub module Counter(comptime W: Nat) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { step::next(W, count) } else { count };
+    value := count;
+    full := step::last(W, count);
+}

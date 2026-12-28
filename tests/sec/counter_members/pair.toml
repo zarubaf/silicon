@@ -1,0 +1,15 @@
+# A root directory of two members against the one-file twin `counter.si`. The register map
+# comes from the Verilog name maps of the two builds.
+names = true
+
+[reference]
+file = "../designs/counter.si"
+top = "Counter(8)"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/count_members/"
+top = "Counter(8)"
+clock = "clock$0clk"
+reset = "clock$0rst"

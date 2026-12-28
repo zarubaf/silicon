@@ -1,0 +1,7 @@
+// The member `step` of the root directory `count_members_mutant`: the mutant counts by 2.
+fn next(comptime W: Nat, count: UInt[W]) -> UInt[W] {
+    return count +% 2;
+}
+fn last(comptime W: Nat, count: UInt[W]) -> Bool {
+    return count == UInt[W]((1 << W) - 1);
+}

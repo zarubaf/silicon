@@ -1,0 +1,14 @@
+# `counter_members` with a mutant in the member `step` of the subject: it counts by 2.
+names = true
+
+[reference]
+file = "../designs/counter.si"
+top = "Counter(8)"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/count_members_mutant/"
+top = "Counter(8)"
+clock = "clock$0clk"
+reset = "clock$0rst"
