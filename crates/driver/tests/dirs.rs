@@ -809,30 +809,35 @@ fn a_bare_receiver_call_does_not_reach_another_member() -> Test {
 /// members of a directory (section 5.6, F83).
 #[test]
 fn a_cycle_across_members_is_s019() -> Test {
-    let cases: [(&str, &[u8], &[u8]); 3] = [
+    let module = "the instantiation of `M` depends on itself, with the same arguments; change an \
+                  argument at each level, and end the recursion with a `comptime if`";
+    let cases: [(&str, &[u8], &[u8], String); 3] = [
         (
             "const",
             b"const A: Nat = b::B;\n",
             b"const B: Nat = a::A;\nmodule M() domains() {\n    let z = B;\n}\n",
+            "a.si:1:16: `b::B` depends on itself".to_owned(),
         ),
         (
             "type",
             b"type T = b::U;\n",
             b"type U = a::T;\nmodule M() domains() {\n    let z = U;\n}\n",
+            "a.si:1:10: `b::U` depends on itself".to_owned(),
         ),
         (
             "module",
             b"module N() domains() {\n    instance m = b::M();\n}\n",
             b"module M() domains() {\n    instance n = a::N();\n}\n",
+            format!("a.si:2:5: {module}"),
         ),
     ];
-    for (case, a, b) in cases {
+    for (case, a, b, line) in cases {
         let dir = tree(
             &format!("cycle-{case}"),
             &[(b"top/a.si", a), (b"top/b.si", b)],
         )?;
         let out = same(&dir, &["elab", "top/", "--top", "M()"], 1)?;
-        assert!(out.starts_with("error[S019]: "), "{case}: {out}");
+        assert_eq!(out, format!("error[S019]: {line}\n"), "{case}");
     }
     Ok(())
 }
