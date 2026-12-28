@@ -1,6 +1,6 @@
 # Hardware style
 
-This guide gives the rules for the Silicon source of a library module or a design. The principles of [`AGENTS.md`](../../AGENTS.md) are the source: separation of concerns, DRY, and KISS. The examples come from `IBuf` in [`lib/rocket/lib.si`](../../lib/rocket/lib.si), a port of the `IBuf` of Rocket Chip. The flat form of that port is in [`tests/sec/designs/ibuf_flat.si`](../../tests/sec/designs/ibuf_flat.si).
+This guide gives the rules for the Silicon source of a library module or a design. The principles of [`AGENTS.md`](../../AGENTS.md) are the source: separation of concerns, DRY, and KISS. The examples come from `IBuf` in [`lib/rocket/core.si`](../../lib/rocket/core.si), a port of the `IBuf` of Rocket Chip. The flat form of that port is in [`tests/sec/designs/ibuf_flat.si`](../../tests/sec/designs/ibuf_flat.si).
 
 Write the module that a good engineer writes. Do not copy the netlist that a generator gives.
 

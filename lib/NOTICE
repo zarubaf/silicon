@@ -12,22 +12,22 @@ Commit ece7b9ad544b07df39cd13b6fd7236562a26355d (the rocket-chip submodule of
 Chipyard commit a7946ede9bd625204435715dc40c750e2f8a251f).
 
 Ported files:
-  lib/rocket/lib.si  <-  src/main/scala/rocket/Multiplier.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/ALU.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/Breakpoint.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/RVC.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/PMP.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/IBuf.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/HellaCacheArbiter.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/CSR.scala
-  lib/rocket/lib.si  <-  src/main/scala/util/Counters.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/RocketCore.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/IDecode.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/Consts.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/Instructions.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/Instructions32.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/CustomInstructions.scala
-  lib/rocket/lib.si  <-  src/main/scala/rocket/AMOALU.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/Multiplier.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/ALU.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/Breakpoint.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/RVC.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/PMP.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/IBuf.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/HellaCacheArbiter.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/CSR.scala
+  lib/rocket/core.si <-  src/main/scala/util/Counters.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/RocketCore.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/IDecode.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/Consts.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/Instructions.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/Instructions32.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/CustomInstructions.scala
+  lib/rocket/core.si <-  src/main/scala/rocket/AMOALU.scala
 
 The upstream files Multiplier.scala, ALU.scala, HellaCacheArbiter.scala,
 CSR.scala, Counters.scala, RocketCore.scala, IDecode.scala,
@@ -43,8 +43,9 @@ LICENSE.Berkeley is a BSD license with three clauses. BSD-3-Clause is the
 nearest SPDX identifier; its disclaimer has other words.
 Breakpoint.scala, RVC.scala, PMP.scala, and IBuf.scala have only the line
   // See LICENSE.SiFive for license details.
-Thus the port of each is "Apache-2.0". The file lib/rocket/lib.si holds all
-the ports, so its SPDX line has the expression "Apache-2.0 AND BSD-3-Clause".
+Thus the port of each is "Apache-2.0". The files of lib/rocket/ hold all the
+ports, so each has the SPDX line with the expression
+"Apache-2.0 AND BSD-3-Clause".
 
 --------------------------------------------------------------------------------
 LICENSE.Berkeley
