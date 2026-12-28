@@ -1,8 +1,8 @@
-// Chapter 10: the map holds the digest of each package file. This map has a wrong digest for `counters/lib.si`.
+// Chapter 10: the map holds the digest of each package. This map has a wrong digest for the directory `counters/`.
 // TOP Blink()
 // DEPS stale.deps
 // expected-error S023 @-1
-// expected-message: the bytes of `counters/lib.si` have the digest 7dae6572817d538bc3fa35513090f55e1452e39b80616816add91963bb89d0ce, but the map gives 0000000000000000000000000000000000000000000000000000000000000000; lock the packages again, or restore the file
+// expected-message: the files of `counters/` have the digest 05ac3ba607dc833864c0dc0939f67a8c7811f69d4d93732f91f08b3c46b9dcc5, but the map gives 0000000000000000000000000000000000000000000000000000000000000000; lock the packages again, or restore the files
 import counters as c;
 module Blink() {
     input enable: Bool;

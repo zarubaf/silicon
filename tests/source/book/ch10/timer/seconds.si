@@ -1,0 +1,13 @@
+// Chapter 10: a file of the package `timer`. It counts the seconds with two dividers of the package `counters`.
+import counters as c;
+pub module Seconds() {
+    input enable: Bool;
+    output now: time::Time;
+    output minute: Bool;
+    instance ones = c::Divider(time::ONES);
+    instance tens = c::Divider(time::TENS);
+    ones.enable := enable;
+    tens.enable := ones.tick;
+    now := time::Time { ones: ones.value, tens: tens.value };
+    minute := tens.tick;
+}

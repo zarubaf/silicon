@@ -1,0 +1,13 @@
+// Chapter 10: a message names an item of a package with the name of the package in the map, not with the import alias.
+// TOP Watch()
+// DEPS watch.deps
+import timer as t;
+module Watch() {
+    input enable: Bool;
+    output minutes: UInt[4];
+    instance low = t::Seconds();
+    low.enable := enable;
+    // expected-error S010 @+2
+    // expected-message: expected UInt[4], but the value is hardware timer::Time
+    minutes := low.now;
+}
