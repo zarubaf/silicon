@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/members_alias.deps
+// S003 "File of a package": an importer never names a member, so `t::time::ONES` names the file `time.si` of `timer`. The error is at the second part.
+import timer as t;
+module M() domains() {
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `time` is a file of the package `timer`; an importer names a `pub` item without its file, as in `t::Name`
+    y := t::time::ONES;
+}

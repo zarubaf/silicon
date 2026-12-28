@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/members_alias.deps
+// S003 "No item in the package": an import alias of a member is no item of a path, so `t::c::K` does not reach `leaf` through `timer`. The error is at the second part.
+import timer as t;
+module M() domains() {
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: the package `timer` has no item `c`; use an item that `timer` declares
+    y := t::c::K;
+}

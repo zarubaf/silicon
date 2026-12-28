@@ -2547,14 +2547,15 @@ fn a_path_through_the_alias_table_of_a_package_resolves() {
         ))
         .is_ok()
     );
-    // The alias `b` of the package `p1` is not `pub`, so the root cannot use it as a re-export.
+    // The alias `b` of the package `p1` is no item of a path, so the root cannot use it as a
+    // re-export.
     match resolve_files(workspace(
         "import p1 as a;\nconst C: UInt[4] = a::b::K;\n",
         &sources,
     )) {
         Err(Failed::Names(errors)) => assert_eq!(
             errors[0].message,
-            "`b` is private to the package `p1`; mark it `pub` in `p1`, or use a `pub` item"
+            "the package `p1` has no item `b`; use an item that `p1` declares"
         ),
         _ => panic!("a re-export through an import alias must fail"),
     }
@@ -3114,6 +3115,46 @@ fn members_name_each_other_through_their_stems() {
             &[("a.si", a), ("b.si", b), ("c.si", "type T = Bool;")]
         ),
         None
+    );
+}
+
+/// An import alias of a member is no item of a path `a::x`, so it is "No item in the package" and
+/// never "Private item", in a value, a type, and the module of an `instance` (#913). A stem of the
+/// package is "File of a package", and an item of the name comes first.
+#[test]
+fn an_import_alias_of_a_member_is_no_item_and_a_stem_is_a_file() {
+    let package = [
+        ("count.si", "import axi as c;"),
+        ("time.si", "pub const K: Bool = true;"),
+    ];
+    let no_c = "the package `axi` has no item `c`; use an item that `axi` declares";
+    let time = "`time` is a file of the package `axi`; an importer names a `pub` item without \
+                its file, as in `t::Name`";
+    for (root, line, col, text) in [
+        ("fn f() -> Bool { return t::c::K; }", 2, 28, no_c),
+        ("fn f() -> Bool { return t::c; }", 2, 28, no_c),
+        ("fn f(x: t::c::K) -> Bool { return true; }", 2, 12, no_c),
+        ("module M() {\ninstance d = t::c::M();\n}", 3, 17, no_c),
+        ("fn f() -> Bool { return t::time::K; }", 2, 28, time),
+        ("fn f(x: t::time) -> Bool { return true; }", 2, 12, time),
+    ] {
+        let src = format!("import axi as t;\n{root}");
+        assert_eq!(
+            first(&[("", &src)], &package),
+            Some((Code::S003, 0, line, col, text.to_owned())),
+            "{root}"
+        );
+    }
+    let private =
+        "`time` is private to the package `axi`; mark it `pub` in `axi`, or use a `pub` item";
+    let use_time = "import axi as t;\nfn f() -> Bool { return t::time(); }";
+    let members = [
+        ("a.si", "fn time() -> Bool { return true; }"),
+        ("time.si", TRU_G),
+    ];
+    assert_eq!(
+        first(&[("", use_time)], &members).map(|e| e.4),
+        Some(private.to_owned())
     );
 }
 
