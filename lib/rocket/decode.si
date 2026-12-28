@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+// A member of the package `rocket`. Each section names its upstream file of Rocket Chip
+// (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
 import base as b;
+
+// The decode of `Rocket`: the decode tables of src/main/scala/rocket/IDecode.scala (Apache-2.0 AND
+// BSD-3-Clause), the codes of src/main/scala/rocket/Consts.scala (BSD-3-Clause), and the
+// instruction encodings of src/main/scala/rocket/Instructions.scala, Instructions32.scala, and
+// CustomInstructions.scala (Apache-2.0 AND BSD-3-Clause).
 
 // The control signals of one instruction: the Chisel bundle `IntCtrlSigs`, with its fields in the
 // order of the Chisel source. `legal` is 0 for each encoding that no row of the table names.
