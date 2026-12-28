@@ -274,24 +274,30 @@ impl ParsedExpr {
 }
 
 /// Parses an expression of the command line, such as the `EXPR` of `eval`, with a syntax
-/// depth. The positions are in the text of the expression. A token after the expression is
-/// `S001`. The result is the expression with the depth, or the errors in position order.
+/// depth. The positions are in the text of the expression, with the file index `file`, as Lean
+/// `Parse.parseExpr`. A token after the expression is `S001`. The result is the expression with
+/// the depth, or the errors in position order.
 ///
 /// # Errors
 /// Returns an error, before it parses, if the depth is not from 1 to `MAX_SYNTAX_DEPTH`, or
 /// if the machine cannot give the stack for the depth.
-pub fn parse_expr(input: &str, depth: usize) -> Result<Result<ParsedExpr, Vec<Error>>, DepthError> {
+pub fn parse_expr(
+    input: &str,
+    depth: usize,
+    file: usize,
+) -> Result<Result<ParsedExpr, Vec<Error>>, DepthError> {
     if !(1..=MAX_SYNTAX_DEPTH).contains(&depth) {
         return Err(DepthError::Range(depth));
     }
-    let parsed = on_stack(depth, || parse_expr_here(input, depth)).map_err(DepthError::Stack)?;
+    let parsed =
+        on_stack(depth, || parse_expr_here(input, depth, file)).map_err(DepthError::Stack)?;
     Ok(parsed.map(|expr| ParsedExpr { expr, depth }))
 }
 
-fn parse_expr_here(input: &str, depth: usize) -> Result<ast::Expr, Vec<Error>> {
+fn parse_expr_here(input: &str, depth: usize, file: usize) -> Result<ast::Expr, Vec<Error>> {
     let lexed = syntax::lex(input, depth);
     let (green, raw, high) = parser::Parser::new(input, &lexed.tokens, depth).finish_expr();
-    let index = LineIndex::new(input, 0);
+    let index = LineIndex::new(input, file);
     let errors = all_errors(&index, depth, &lexed, raw, high);
     // The tree drops here, on the stack for the depth.
     let green = tree::Green::new(green);
