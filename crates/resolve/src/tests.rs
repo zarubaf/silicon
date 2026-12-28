@@ -2493,7 +2493,7 @@ fn workspace(root: &str, sources: &[String]) -> Workspace<parse::Parse> {
                 },
                 path: format!("p{i}/lib.si"),
                 aliases: aliases(i),
-                file: parse(src, i + 1),
+                members: vec![package::Member::file(parse(src, i + 1))],
             })
             .collect(),
         ..Workspace::from(parse(root, 0))

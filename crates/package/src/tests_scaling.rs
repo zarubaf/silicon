@@ -27,8 +27,10 @@ fn work(text: &str) -> Result<u64, String> {
     reset();
     let map = crate::check(text)
         .map_err(|e| format!("{} {}:{} {}", e.code, e.pos.line, e.pos.col, e.message))?;
-    let files = vec![(); map.paths().count()];
-    let _ = map.workspace((), files);
+    let files = (0..map.paths().count())
+        .map(|_| vec![crate::Member::file(())])
+        .collect();
+    let _ = map.workspace(vec![crate::Member::file(())], files);
     Ok(last().total())
 }
 
