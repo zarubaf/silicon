@@ -138,7 +138,7 @@ impl<'a> Text<'a> {
     /// The name of a struct or enum item. A user item with the name of a prelude type is
     /// `crate::X`, so it never reads as the prelude type (design section 5.6).
     fn item_name(&mut self, name: &str, origin: Origin) {
-        if origin == Origin::User && resolve::TYPE_NAMES.contains(&name) {
+        if origin == Origin::User && syntax::TYPE_NAMES.contains(&name) {
             self.out.push_str("crate::");
         }
         self.out.push_str(name);

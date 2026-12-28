@@ -186,32 +186,6 @@ pub(crate) struct PreludeStruct {
 /// The name of the prelude struct that a port call finds.
 pub const RESPONSE: &str = "ReadResponse";
 
-/// The names of the prelude types: the builtin types, then the prelude structs (design section
-/// 5.6). A message names a user struct or enum with one of these names as `crate::X`.
-pub const TYPE_NAMES: [&str; 21] = [
-    "Bool",
-    "UInt",
-    "SInt",
-    "Nat",
-    "Int",
-    "Unit",
-    "Type",
-    "String",
-    "List",
-    "Reg",
-    "Wire",
-    "Input",
-    "Mem",
-    "Instance",
-    "Domain",
-    "ReadResponse",
-    "FieldInfo",
-    "TypeInfo",
-    "VariantInfo",
-    "PortKey",
-    "PortInfo",
-];
-
 /// The index of `FieldInfo` in [`STRUCTS`]. A table without that struct fails to compile.
 pub(crate) const FIELD_INFO: usize = {
     let mut k = 0;
@@ -420,7 +394,8 @@ pub(crate) const INSTANCE_TEXT: &str = "the first argument of `Instance` is not 
 
 #[cfg(test)]
 mod tests {
-    use super::{Prelude, STRUCTS, TYPE_NAMES};
+    use super::{Prelude, STRUCTS};
+    use syntax::TYPE_NAMES;
 
     /// Each name that `Prelude::of` knows, so that the test sees every prelude type.
     const ALL: [&str; 32] = [

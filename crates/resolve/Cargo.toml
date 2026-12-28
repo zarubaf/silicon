@@ -11,3 +11,6 @@ workspace = true
 [dependencies]
 package = { path = "../package" }
 parse = { path = "../parse" }
+
+[dev-dependencies]
+syntax = { path = "../syntax" }
