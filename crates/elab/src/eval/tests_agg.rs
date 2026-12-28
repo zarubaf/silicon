@@ -306,7 +306,7 @@ fn sel_counted(
 ) -> (String, u64) {
     let depth = parse::DEFAULT_SYNTAX_DEPTH;
     let file = load(SHAPES).unwrap();
-    let e = parse::parse_expr(expr, depth).unwrap().unwrap();
+    let e = parse::parse_expr(expr, depth, 0).unwrap().unwrap();
     let top = resolve::resolve_expr(&file, e).unwrap().unwrap();
     let scan = scan::of(&file, Some(&top));
     let mut ev = Evaluator::new(

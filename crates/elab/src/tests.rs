@@ -32,7 +32,7 @@ fn evaluated(src: &str, expr: &str, fuel: u64, depth: u64) -> Result<(Evaluated,
         Err(typeck::Failed::Errors(e)) => return at(&e[0].code, e[0].pos),
         Err(typeck::Failed::Stack(e)) => panic!("{e}"),
     };
-    let e = match parse::parse_expr(expr, depth_n).unwrap() {
+    let e = match parse::parse_expr(expr, depth_n, 0).unwrap() {
         Ok(e) => e,
         Err(e) => return at(&e[0].code, e[0].pos),
     };
@@ -67,7 +67,7 @@ pub(crate) fn message_with(src: &str, expr: &str, budget: Budget) -> String {
     let Ok(file) = typeck::check(file) else {
         panic!("the source must check")
     };
-    let e = parse::parse_expr(expr, depth_n).unwrap().unwrap();
+    let e = parse::parse_expr(expr, depth_n, 0).unwrap().unwrap();
     let e = resolve::resolve_expr(&file, e).unwrap().unwrap();
     let Ok(e) = typeck::check_expr(&file, e) else {
         panic!("the expression must check")
@@ -754,7 +754,7 @@ fn a_deep_expression_keeps_the_depth_of_its_parse() {
             "(int 1)",
         ),
     ] {
-        let e = parse::parse_expr(&text, depth).unwrap().ok().unwrap();
+        let e = parse::parse_expr(&text, depth, 0).unwrap().ok().unwrap();
         let e = resolve::resolve_expr(&file, e).unwrap().ok().unwrap();
         let e = typeck::check_expr(&file, e).ok().unwrap();
         let (v, _) = eval(&file, &e, Budget::default()).unwrap().unwrap();

@@ -1318,7 +1318,7 @@ fn a_record_of_a_dependency_serializes_with_its_token() {
         &[("path+one", "pub struct P { x: Bool }\n")],
     );
     let depth = parse::DEFAULT_SYNTAX_DEPTH;
-    let e = parse::parse_expr("a::P(true)", depth)
+    let e = parse::parse_expr("a::P(true)", depth, 0)
         .unwrap()
         .ok()
         .unwrap();
@@ -1438,7 +1438,10 @@ fn rec_observe(file: &str, fuel: u64) -> (Vec<String>, Result<u64, String>) {
 fn rec_eval(file: &str) -> u64 {
     let file = rec_root(file);
     let depth = parse::DEFAULT_SYNTAX_DEPTH;
-    let e = parse::parse_expr("a::g(3)", depth).unwrap().ok().unwrap();
+    let e = parse::parse_expr("a::g(3)", depth, 0)
+        .unwrap()
+        .ok()
+        .unwrap();
     let e = resolve::resolve_expr(&file, e).unwrap().ok().unwrap();
     let Ok(e) = typeck::check_expr(&file, e) else {
         panic!("the expression must check")

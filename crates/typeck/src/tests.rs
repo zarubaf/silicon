@@ -523,7 +523,7 @@ fn run_expr(src: &str, expr: &str) -> Found {
     let resolved = check(resolve::resolve_files(Workspace::from(root)).ok().unwrap())
         .ok()
         .unwrap();
-    let expr = parse::parse_expr(expr, parse::DEFAULT_SYNTAX_DEPTH)
+    let expr = parse::parse_expr(expr, parse::DEFAULT_SYNTAX_DEPTH, 0)
         .unwrap()
         .ok()
         .unwrap();
@@ -1339,6 +1339,7 @@ fn a_binder_in_an_expression_is_a_plain_local() {
     let expr = parse::parse_expr(
         "match (Op::Load(3)) { Op::Load(v) => v, _ => 0 }",
         parse::DEFAULT_SYNTAX_DEPTH,
+        0,
     )
     .unwrap()
     .ok()
