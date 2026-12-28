@@ -256,13 +256,15 @@ import timer as t;
 module Clock() {
     input enable: Bool;
     // expected-error S003 @+2
-    // expected-message: the package `timer` has no item `time`; use an item that `timer` declares
+    // expected-message: `time` is a file of the package `timer`; an importer names a `pub` item without its file, as in `t::Name`
     output now: t::time::Time;
     instance seconds = t::Seconds();
     seconds.enable := enable;
     now := seconds.now;
 }
 ```
+
+The message says that `time` is a file of `timer`, and it shows the path that a user writes.
 
 For a user, the package has items and no members. Thus the author can move an item to another member, and no user of the package breaks. The flat names give two rules:
 
@@ -275,7 +277,7 @@ Give a `pub` item a name that is clear alone, because its user does not see the 
 
 An `import` binds its alias only in its own member. `seconds.si` imports `counters` as `c`, and `time.si` imports nothing. If `time.si` needs `counters`, it has its own `import` line. The `import` names a dependency of the alias table of the package, as for a root file. Two members can use one alias name for two different dependencies, because each member shows its imports at its top.
 
-An `import` does not export the package that it names. A user of `timer` cannot name `counters` through `t`. If the user needs `counters`, the user imports it, and the map gives the user an alias for it.
+An `import` does not export the package that it names. An import alias is not an item, so no path names it. A user of `timer` cannot name `counters` through `t`: the path `t::c::Divider` gets the message that `timer` has no item `c`. If the user needs `counters`, the user imports it, and the map gives the user an alias for it.
 
 ## A design from two packages
 
@@ -421,7 +423,7 @@ silicon elab tests/source/book/ch10/timer/ --top 'Seconds()' --deps tests/source
 
 `Seconds` is now a module of the root, so it has a bare emitted name. The member `seconds.si` imports `counters`, so the root needs that alias. The `root` entry of `watch.deps` gives it. The root has no entry in the map, so no digest covers the root directory. `watch.deps` still lists `timer/` as the package 1, and the command checks the digest of that entry, as it does for each entry of the map.
 
-`pub` has no effect in a root directory, as in a root file. Thus the rule of unique `pub` names does not apply there, but the rule of unique module names does. The top selection names a module by its name, whichever member declares it.
+`pub` has no effect in a root directory, as in a root file. Thus the rule of unique `pub` names does not apply there, but the rule of unique module names does. The top selection names a module by its name, whichever member declares it. Another name is a usage error. For the top `Nope()`, its text is "`Nope` is not a module of the root directory".
 
 The command `eval` takes a root directory too. A root directory has no flat names, so the expression names an item of a member with its stem:
 
