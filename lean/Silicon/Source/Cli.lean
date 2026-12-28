@@ -90,7 +90,7 @@ def load (depth : Nat) (w : Package.Workspace String) :
 def evalText (o : Opts) (source : Files) (expr : String) :
     Except Error (Value × Nat) := do
   let (items, checked) ← load o.syntaxDepth source
-  let e ← Resolve.resolveExpr items (← Parse.parseExpr o.syntaxDepth expr)
+  let e ← Resolve.resolveExpr items (← Parse.parseExpr o.syntaxDepth expr source.commandFile)
   Check.checkExpr checked e
   Eval.evalExpr o.budget checked e source.ids source.table
 
@@ -114,7 +114,7 @@ def topSelection (depth : Nat) (items : Package.Workspace (List Item))
     (checked : Array Resolve.Item) (t : String) :
     Except String (Pos × Nat × List Resolve.Param × List Resolve.Expr) := do
   let bad := s!"the top selection `{t}` is not a module name with literal arguments"
-  let (p, m, xs) ← match Parse.parseExpr depth t with
+  let (p, m, xs) ← match Parse.parseExpr depth t items.commandFile with
     | .ok (.call p (.name _ m) xs) => pure (p, m, xs)
     | .ok (.name p m) => pure (p, m, [])
     | _ => throw bad
@@ -319,7 +319,8 @@ def runSetup (o : Opts) (source : Files) (t : String) (digest : String → Strin
 
 /-!
 The outcome of `eval`. The result charges the length in bytes of its serialization against the
-fuel that remains. When the fuel cannot pay it, the result is `S015` at `1:1` (section 8). The
+fuel that remains. When the fuel cannot pay it, the result is `S015` at `1:1` of the command line
+(section 8). The
 result is the last charge, so the fuel `used` plus the length suffices. Only the charge is
 normative, so the reference makes the text first.
 -/
@@ -331,7 +332,8 @@ def evalOutcome (o : Opts) (source : Files) (expr : String) :
     let left := o.budget.fuel - used
     if left < text.utf8ByteSize then
       let units := text.utf8ByteSize
-      .error ⟨.S015, Pos.root 1 1, s!"the fuel cannot pay {units} unit(s) of the result; {left} " ++
+      .error ⟨.S015, ⟨source.commandFile, 1, 1⟩, s!"the fuel cannot pay {units} unit(s) of the " ++
+        s!"result; {left} " ++
         s!"remain; raise --fuel to at least {used + units}"⟩
     else .ok (text ++ "\n")
   | .error e => .error e

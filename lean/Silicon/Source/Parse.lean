@@ -1545,10 +1545,11 @@ def parse (depth : Nat) (tokens : List Token) : Except Error (List Item) := do
 
 /-!
 An expression of the command line, such as the `EXPR` of `eval`, with the syntax depth `depth`.
-The positions are in the text of the expression. A token after the expression is `S001`.
+The positions are in the text of the expression, with the file index `file`. A token after the
+expression is `S001`.
 -/
-def parseExpr (depth : Nat) (s : String) : Except Error Expr := do
-  let ts := (lex depth s).toArray
+def parseExpr (depth : Nat) (s : String) (file : Nat := 0) : Except Error Expr := do
+  let ts := (lex depth s file).toArray
   let act : P Expr := do
     let e ← value (32 * (ts.size + 1))
     let t ← peek
