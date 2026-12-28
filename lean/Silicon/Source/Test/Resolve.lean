@@ -222,8 +222,8 @@ def counter : String := "module C(comptime W: Nat) {}\n"
 #guard fails (counter ++ "module M() {\nlet C = 1;\nlet t = Instance[C, 8];\n}") .S003 4 18
 #guard fails (counter ++ "const T: Type = Instance[1 + 2];") .S003 2 26
 #guard message (counter ++ "const T: Type = Instance[q::A];") ==
-  "`q` is not an enum or an import, so `q::A` names nothing; " ++
-    "use the name of an enum or of an import"
+  "`q` is not an enum, an import, or a file of this package, so `q::A` names nothing; " ++
+    "use the name of an enum, an import, or a file"
 #guard fails (counter ++ "const T: Type = (z, Instance[N]);") .S003 2 18
 #guard message (counter ++ "const T: Type = (z, Instance[N]);") == "`z` is not declared"
 #guard fails (counter ++ "const T: Type = Instance[C, C];") .S003 2 29
@@ -646,8 +646,8 @@ text of section 6.2. This holds for a struct, a function, a module, a prelude na
 with no declaration. A `type` alias of an enum is not an enum item (U2).
 -/
 #guard message (ops ++ "fn f() -> Op { return foo::x; }") ==
-  "`foo` is not an enum or an import, so `foo::x` names nothing; " ++
-    "use the name of an enum or of an import"
+  "`foo` is not an enum, an import, or a file of this package, so `foo::x` names nothing; " ++
+    "use the name of an enum, an import, or a file"
 #guard fails (ops ++ "fn f() -> Op { return foo::x; }") .S003 2 23
 #guard fails "struct S { a: Bool }\nfn f() -> S { return S::a; }" .S003 2 22
 #guard fails "fn f() -> Bool { return f::a; }" .S003 1 25
@@ -655,18 +655,14 @@ with no declaration. A `type` alias of an enum is not an enum item (U2).
 #guard fails "fn f() -> Bool { return Bool::A; }" .S003 1 25
 #guard fails (ops ++ "type A = Op;\nfn f() -> Op { return A::Add; }") .S003 3 23
 #guard message (ops ++ "type A = Op;\nfn f() -> Op { return A::Add; }") ==
-  "`A` is not an enum or an import, so `A::Add` names nothing; " ++
-    "use the name of an enum or of an import"
+  "`A` is not an enum, an import, or a file of this package, so `A::Add` names nothing; " ++
+    "use the name of an enum, an import, or a file"
 
 /-!
-`S003`: a local or a parameter shadows an enum item by the ordinary scoping (U1). After the
-scope of the local ends, the path names the enum again.
+The rule "Head of a path" (F83): a local or a parameter does not hide an enum item in a path.
 -/
-#guard fails (ops ++ "fn f(Op: Nat) -> Nat { return Op::Add; }") .S003 2 31
-#guard message (ops ++ "fn f(Op: Nat) -> Nat { return Op::Add; }") ==
-  "`Op` is not an enum or an import, so `Op::Add` names nothing; " ++
-    "use the name of an enum or of an import"
-#guard fails (ops ++ "fn f() -> Op { let Op = 1; return Op::Add; }") .S003 2 35
+#guard ok (ops ++ "fn f(Op: Nat) -> Nat { return Op::Add; }")
+#guard ok (ops ++ "fn f() -> Op { let Op = 1; return Op::Add; }")
 #guard ok (ops ++ "fn f() -> Op { { let Op = 1; } return Op::Add; }")
 
 /-! The tag type, the payload types, and the tag values resolve in the item scope. -/
@@ -748,11 +744,10 @@ def matchArms (s : String) : Option (List Resolve.Arm) :=
   "`Op` has no variant `Mul`; use a variant that `Op` declares"
 #guard fails (arms "p::Add => 0, _ => 0") .S003 3 20
 #guard message (arms "p::Add => 0, _ => 0") ==
-  "`p` is not an enum or an import, so `p::Add` names nothing; " ++
-    "use the name of an enum or of an import"
-#guard fails (pair ++ "fn f(x: Op) -> UInt[8] {\nlet Op = 1;\n" ++
+  "`p` is not an enum, an import, or a file of this package, so `p::Add` names nothing; " ++
+    "use the name of an enum, an import, or a file"
+#guard ok (pair ++ "fn f(x: Op) -> UInt[8] {\nlet Op = 1;\n" ++
   "return match (x) { Op::Add => 0 };\n}")
-  .S003 4 20
 #guard fails (arms "_ => q") .S003 3 25
 #guard fails (pair ++ "fn f(x: Op) -> UInt[8] {\nreturn match (q) { _ => 0 };\n}") .S003 3 15
 
@@ -1034,8 +1029,8 @@ def axi : Package.Pkg String :=
   "`a::E` has no variant `W`; use a variant that `a::E` declares"
 #guard failsW (ws "import axi as a;\nfn f() -> Bool { return a::S::V; }" [axi]) .S003 0 2 25
 #guard messageW (ws "import axi as a;\nfn f() -> Bool { return a::S::V; }" [axi]) ==
-  "`a::S` is not an enum or an import, so `a::S::V` names nothing; use the name of an enum or " ++
-    "of an import"
+  "`a::S` is not an enum, an import, or a file of this package, so `a::S::V` names nothing; " ++
+    "use the name of an enum, an import, or a file"
 
 /-! `S002` "Second import alias" at the later name, with the position of the earlier one. -/
 #guard failsW (ws "import axi as a;\nimport axi as a;" [axi]) .S002 0 2 15
@@ -1079,17 +1074,14 @@ prints as the whole path.
   | .error _ => false
 
 /-!
-A declaration of `std` shadows the package: a local, a parameter, an item, and an import alias.
-The path then gets the rules of that declaration. The prelude names without a path stay visible.
+The rule "Head of a path" (F83): an import alias or an enum `std` shadows the package in a
+path. A local, a parameter, or another item `std` does not. The path then gets the rules of the
+alias or the enum. The prelude names without a path stay visible.
 -/
 
-#guard fails "fn f(std: Bool) -> Bool { return std::prelude::read; }" .S003 1 34
+#guard ok "fn f(std: Bool) -> Bool { return std::prelude::read; }"
 
-#guard message "fn f(std: Bool) -> Bool { return std::prelude::read; }" ==
-  "`std` is not an enum or an import, so `std::prelude` names nothing; use the name of an " ++
-    "enum or of an import"
-
-#guard fails "struct std { a: Bool }\nfn f() -> Bool { return std::prelude::read; }" .S003 2 25
+#guard ok "struct std { a: Bool }\nfn f() -> Bool { return std::prelude::read; }"
 
 #guard ok "enum std: UInt[1] { prelude = 0 }\nfn f() -> std { return std::prelude; }"
 
@@ -1298,20 +1290,16 @@ error of the call, with its text and its position.
   "`h` is private to the package `axi`; mark it `pub` in `axi`, or use a `pub` item"
 #guard rcvFails "return p.q::f();" 34
 #guard rcvMessage "return p.q::f();" ==
-  "`q` is not an enum or an import, so `q::f` names nothing; use the name of an enum or of " ++
-    "an import"
+  "`q` is not an enum, an import, or a file of this package, so `q::f` names nothing; " ++
+    "use the name of an enum, an import, or a file"
 #guard rcvFails "return p.std::foo();" 39
 #guard rcvFails "return p.std::prelude::foo();" 48
 #guard rcvMessage "return p.std::x::f();" ==
   "the package `std` has no item `x`; use an item that `std` declares"
 
-/-! A local hides an import alias in a path, as in each path. -/
-#guard failsW (ws (rcvRoot "let a = p;\nreturn p.a::f();") [rcv]) .S003 0 3 10
-#guard failsW (ws "import axi as a;\nfn g(a: Bool) -> Bool { return a.a::f(); }" [rcv])
-  .S003 0 2 34
-#guard messageW (ws "import axi as a;\nfn g(a: Bool) -> Bool { return a.a::f(); }" [rcv]) ==
-  "`a` is not an enum or an import, so `a::f` names nothing; use the name of an enum or of " ++
-    "an import"
+/-! A local does not hide an import alias in a path after the dot, as in each path (F83). -/
+#guard okW (ws (rcvRoot "let a = p;\nreturn p.a::f();") [rcv])
+#guard okW (ws "import axi as a;\nfn g(a: Bool) -> Bool { return a.a::f(); }" [rcv])
 
 /-!
 A bare import alias gets "Receiver call of an import alias" when the ordinary scoping finds it.
@@ -1377,5 +1365,138 @@ prelude, so a local `u` does not hide them, and a function `u` of the file does.
 #guard messageW (ws "import axi as u;\nfn g(p: Bool) -> Bool { return p.u(8); }" [rcv]) ==
   "`u` names a package, not a function; a receiver call `a.f()` names only a function, so " ++
     "name a function of its package by a path, as in `a.u::f()`"
+
+/-!
+Slice 4b of #840: the members of a directory (section 5.6, F83). `dirPkg` is a package directory
+`n/` with the members `ms`, each a name and a text. `rootDir` is a root directory with the members
+`ms`. In `ws` with a one-file root, the members of the package 0 have the files 1, 2, and so on.
+-/
+def dirPkg (n : String) (ms : List (String × String)) : Package.Pkg String :=
+  ⟨⟨n, "1.0.0", "src", "0"⟩, n ++ "/", {}, (ms.map fun (m, t) => ⟨some m, t⟩).toArray⟩
+
+def rootDir (ms : List (String × String)) (pkgs : List (Package.Pkg String) := []) :
+    Package.Workspace String :=
+  { root := (ms.map fun (m, t) => ⟨some m, t⟩).toArray,
+    aliases := ({} : Package.Aliases).insert "axi" 0, packages := pkgs.toArray }
+
+def tru (f : String) : String := s!"fn {f}() -> Bool \{ return true; }"
+
+/-!
+A path `a::x` finds a `pub` item in each member of the package, also in the second member. The
+item of `b.si` has the index 3: the root has the items 0 and 1, and `a.si` the item 2.
+-/
+def secondPub : Package.Pkg String := dirPkg "axi" [("a.si", tru "h"), ("b.si", "pub " ++ tru "g")]
+#guard match runW (ws "import axi as a;\nfn f() -> Bool { return a::g(); }" [secondPub]) with
+  | .ok items => match items[1]? with
+    | some (Resolve.Item.fn _ _ _ _ _ [.ret _ (some (.call _ (.name _ "a::g" (.item 3)) [] _))]) =>
+      true
+    | _ => false
+  | .error _ => false
+#guard failsW (ws "import axi as a;\nfn f() -> Bool { return a::h(); }" [secondPub]) .S003 0 2 28
+#guard messageW (ws "import axi as a;\nfn f() -> Bool { return a::h(); }" [secondPub]) ==
+  "`h` is private to the package `axi`; mark it `pub` in `axi`, or use a `pub` item"
+
+/-! A `pub` item wins over a private item of one name in another member. -/
+#guard okW (ws "import axi as a;\nfn f() -> Bool { return a::g(); }"
+  [dirPkg "axi" [("a.si", tru "g"), ("b.si", "pub " ++ tru "g")]])
+#guard okW (ws "import axi as a;\nfn f() -> Bool { return a::g(); }"
+  [dirPkg "axi" [("a.si", "pub " ++ tru "g"), ("b.si", tru "g")]])
+
+/-!
+A member names an item of another member as `stem::x`, with or without `pub`, in both
+directions and in a cycle of calls. The own stem is valid too.
+-/
+#guard okW (ws "" [dirPkg "axi" [("a.si", "fn h() -> Bool { return b::g(); }"),
+  ("b.si", "fn g() -> Bool { return a::h(); }")]])
+#guard okW (ws "" [dirPkg "axi" [("a.si", "fn h() -> Bool { return a::h(); }")]])
+#guard okW (ws "" [dirPkg "axi" [("a.si", "fn h() -> b::E { return b::E::V; }"),
+  ("b.si", "enum E: UInt[1] { V = 0 }\nstruct S { x: c::T }"), ("c.si", "type T = Bool;")]])
+
+/-! `S003` "No item in the file" at the second part, also for an import alias of the member. -/
+def noK : Package.Pkg String :=
+  dirPkg "axi" [("a.si", "fn h() -> Bool { return b::k(); }"), ("b.si", tru "g")]
+#guard failsW (ws "" [noK]) .S003 1 1 28
+#guard messageW (ws "" [noK]) ==
+  "the file `axi/b.si` has no item `k`; use an item that `axi/b.si` declares"
+#guard failsW (ws "" [dirPkg "axi" [("a.si", "fn h() -> Bool { return b::c(); }"),
+  ("b.si", "import axi as c;")]]) .S003 1 1 28
+
+/-! A path of three parts through a member names a variant of an enum of that member. -/
+def enumB : String := "enum E: UInt[1] { V = 0 }\nstruct S { x: Bool }"
+#guard failsW (ws "" [dirPkg "axi" [("a.si", "fn h() -> b::E { return b::E::W; }"),
+  ("b.si", enumB)]]) .S003 1 1 31
+#guard messageW (ws "" [dirPkg "axi" [("a.si", "fn h() -> b::E { return b::E::W; }"),
+  ("b.si", enumB)]]) == "`b::E` has no variant `W`; use a variant that `b::E` declares"
+#guard messageW (ws "" [dirPkg "axi" [("a.si", "fn h() -> Bool { return b::k::V; }"),
+  ("b.si", enumB)]]) == "the file `axi/b.si` has no item `k`; use an item that `axi/b.si` declares"
+#guard messageW (ws "" [dirPkg "axi" [("a.si", "fn h() -> Bool { return b::S::V; }"),
+  ("b.si", enumB)]]) ==
+  "`b::S` is not an enum, an import, or a file of this package, so `b::S::V` names nothing; " ++
+    "use the name of an enum, an import, or a file"
+
+/-!
+`S002` "Exported name twice" and "Module name twice" are at the name of the later item in member
+order. The text names the path and the position of the first item.
+-/
+#guard failsW (ws "" [dirPkg "axi" [("a.si", "pub " ++ tru "g"), ("b.si", "pub " ++ tru "g")]])
+  .S002 2 1 8
+#guard messageW (ws "" [dirPkg "axi" [("a.si", "pub " ++ tru "g"), ("b.si", "pub " ++ tru "g")]]) ==
+  "`g` is `pub` here and in `axi/a.si` at 1:8; a package exports each name once, so rename one " ++
+    "of the two items"
+#guard messageW (ws "" [dirPkg "axi" [("a.si", "module M() {}"), ("b.si", "pub module M() {}")]]) ==
+  "the module `M` is declared here and in `axi/a.si` at 1:8; a package has one module of each " ++
+    "name, so rename one module"
+#guard failsW (ws "" [dirPkg "axi" [("a.si", "pub module M() {}"), ("b.si", "pub module M() {}")]])
+  .S002 2 1 12
+#guard (messageW (ws "" [dirPkg "axi" [("a.si", "pub module M() {}"),
+  ("b.si", "pub module M() {}")]])).startsWith "the module `M`"
+#guard (messageW (ws "" [dirPkg "axi" [("a.si", "pub module M() {}"),
+  ("b.si", "pub " ++ tru "M")]])).startsWith "`M` is `pub` here"
+#guard okW (ws "" [dirPkg "axi" [("a.si", "pub module M() {}"), ("b.si", tru "M")]])
+#guard okW (ws "" [dirPkg "axi" [("a.si", tru "g"), ("b.si", tru "g")]])
+
+/-! In a root directory, `pub` names need not be unique, and module names must be. -/
+#guard okW (rootDir [("a.si", "pub " ++ tru "g"), ("b.si", "pub " ++ tru "g")])
+#guard failsW (rootDir [("a.si", "module M() {}"), ("b.si", "module M() {}")]) .S002 1 1 8
+#guard messageW (rootDir [("a.si", "module M() {}"), ("b.si", "module M() {}")]) ==
+  "the module `M` is declared here and in `a.si` at 1:8; a package has one module of each " ++
+    "name, so rename one module"
+
+/-! `S002` "Namespace name taken" at an enum or an import alias with the name of a stem. -/
+#guard failsW (ws "" [dirPkg "axi" [("a.si", "enum b: UInt[1] { V = 0 }"), ("b.si", "")]])
+  .S002 1 1 6
+#guard messageW (ws "" [dirPkg "axi" [("a.si", "enum b: UInt[1] { V = 0 }"), ("b.si", "")]]) ==
+  "`b` is the name of the file `axi/b.si` of this package; rename the import alias or the enum"
+#guard failsW (rootDir [("a.si", "import axi as a;")] [axi]) .S002 0 1 15
+#guard okW (ws "" [dirPkg "axi" [("a.si", "struct b { x: Bool }"), ("b.si", "")]])
+
+/-!
+The rule "Head of a path" (F83). A local, a parameter, or an item that is no enum never names the
+first part of a path. Thus the alias, the enum, or `std` resolves.
+-/
+#guard okW (ws "import axi as a;\nfn f(a: Bool) -> Bool { return a::g(); }" [axi])
+#guard okW (ws "import axi as a;\nfn f() -> Bool { let a = 1; return a::g(); }" [axi])
+#guard ok "enum E: UInt[1] { V = 0 }\nfn f() -> E { let E = 1; return E::V; }"
+#guard ok "fn f() -> UInt[8] { let std = 0; return std::prelude::resize(UInt[8], 3); }"
+#guard ok "struct std { a: Bool }\nfn f() -> UInt[8] { return std::prelude::resize(UInt[8], 3); }"
+#guard okW (rootDir [("a.si", "fn f(b: Bool) -> Bool { return b::g(); }"), ("b.si", tru "g")])
+
+/-!
+The expression of `eval` on a root directory names an item of a member only as `stem::x`. A root
+directory has no flat surface, and the expression sees no import alias of a member.
+-/
+def evalW (w : Package.Workspace String) (e : String) : Except Error Resolve.Expr := do
+  let items ← w.mapM fun file s => Parse.parseSource defaultSyntaxDepth s file
+  resolveExpr items (← Parse.parseExpr defaultSyntaxDepth e)
+def bDir : Package.Workspace String :=
+  rootDir [("a.si", "import axi as x;\npub " ++ tru "g"), ("b.si", tru "h")] [axi]
+#guard (evalW bDir "a::g()").toBool && (evalW bDir "b::h()").toBool
+#guard match evalW bDir "g()" with
+  | .error e => e.code == .S003 && e.msg == "`g` is not declared"
+  | .ok _ => false
+#guard match evalW bDir "x::g()" with
+  | .error e => e.code == .S003 && e.msg.startsWith "`x` is not an enum, an import, or a file"
+  | .ok _ => false
+#guard (evalW (ws "pub fn g() -> Bool { return true; }" []) "g()").toBool
 
 end Silicon.Source.Test.Resolve
