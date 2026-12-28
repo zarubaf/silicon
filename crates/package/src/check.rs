@@ -642,6 +642,12 @@ mod tests {
     use super::*;
     use std::fmt::Write;
 
+    /// The workspace of `map` with a package file for each package and a one-file root.
+    fn files<T>(map: Map, root: T, files: Vec<T>) -> Workspace<T> {
+        let files = files.into_iter().map(|f| vec![Member::file(f)]).collect();
+        map.workspace(vec![Member::file(root)], files)
+    }
+
     /// The first `S023` of steps 2 to 5 with its file, line, and column, or `ok`, as the Lean
     /// tests of `Package.check` print it.
     fn run(text: &str) -> String {
@@ -1048,7 +1054,7 @@ mod tests {
         let Ok(map) = check(&text) else {
             panic!("the map must check")
         };
-        let w = map.workspace((), Vec::new());
+        let w = files(map, (), Vec::new());
         let Some(x) = w.externs.get("k") else {
             panic!("the entry of `k` is missing")
         };
@@ -1087,7 +1093,7 @@ mod tests {
         let Ok(map) = check(&text) else {
             panic!("the map must check")
         };
-        let w = map.workspace((), Vec::new());
+        let w = files(map, (), Vec::new());
         let Some(x) = w.externs.get("k") else {
             panic!("the entry of `k` is missing")
         };
@@ -1385,9 +1391,14 @@ mod tests {
     #[test]
     fn the_file_table_gives_the_path_and_the_stem_of_a_member() {
         let map = check(&dir_map(ABC, ABC)).unwrap();
-        let mut w = map.workspace("r", vec!["f0", "f1"]);
-        w.members.insert(0, "top.si".to_owned());
-        w.members.insert(1, "csr.si".to_owned());
+        let member = |n: &str, f| Member {
+            name: Some(n.to_owned()),
+            file: f,
+        };
+        let w = map.workspace(
+            vec![member("top.si", "r")],
+            vec![vec![member("csr.si", "f0")], vec![Member::file("f1")]],
+        );
         let info = |package: usize, path: &str, stem: Option<&str>| crate::FileInfo {
             package,
             path: Some(path.to_owned()),
@@ -1558,7 +1569,7 @@ mod tests {
     fn a_checked_map_makes_the_workspace_in_index_order() {
         let map = check(&digest_map(ABC, ABC)).unwrap();
         assert_eq!(map.paths().collect::<Vec<_>>(), ["a.si", "b.si"]);
-        let w = map.workspace("r", vec!["f0", "f1"]);
+        let w = files(map, "r", vec!["f0", "f1"]);
         assert_eq!(w.files().copied().collect::<Vec<_>>(), ["r", "f0", "f1"]);
         assert_eq!(
             (
@@ -1587,7 +1598,7 @@ mod tests {
     #[test]
     fn try_map_gives_each_file_its_index_and_stops_at_the_first_error() {
         let map = check(&digest_map(ABC, ABC)).unwrap();
-        let w = map.workspace(10, vec![20, 30]);
+        let w = files(map, 10, vec![20, 30]);
         let shifted = w
             .borrowed()
             .try_map(|file, x| Ok::<_, ()>(x + file))
