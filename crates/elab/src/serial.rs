@@ -11,6 +11,7 @@ use crate::int::{Int, Pow10};
 use crate::types::{Generated, Origin, Ty, TyId, TyParam, Types};
 use crate::value::{PackageToken, Value};
 use core_ir::Bits;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -172,7 +173,8 @@ pub(crate) enum Item<'a> {
     /// A parameter type of a function type: `(mut <type>)` with the mark, else the type.
     Param(TyParam),
     Text(&'static str),
-    Name(&'a str),
+    /// The name of an item without its marks (`PackageToken::of_item`).
+    Name(Cow<'a, str>),
     /// A name as a string with the escapes of the grammar.
     Quoted(&'a str),
     Int(&'a Int),
@@ -196,7 +198,8 @@ pub(crate) fn write<S: Sink>(tys: &Types, first: Item<'_>, out: &mut S) {
     let mut work = vec![first];
     while let Some(item) = work.pop() {
         match item {
-            Item::Text(s) | Item::Name(s) => out.write_str(s).unwrap_or_default(),
+            Item::Text(s) => out.write_str(s).unwrap_or_default(),
+            Item::Name(s) => out.write_str(&s).unwrap_or_default(),
             Item::Quoted(s) => out.quoted(s),
             Item::Int(n) => out.int(n),
             Item::EnumRest(tag, payload) => {
@@ -288,8 +291,7 @@ fn type_node<'a, S: Sink>(tys: &'a Types, ty: &'a Ty, out: &mut S, work: &mut Ve
         Ty::Enum(e) => {
             let (package, name) = PackageToken::of_item(tys.enum_name(*e));
             write!(out, "(enum {} ", tys.token(package)).unwrap_or_default();
-            out.write_str(name).unwrap_or_default();
-            out.write_str(" ())").unwrap_or_default();
+            write!(out, "{name} ())").unwrap_or_default();
         }
         Ty::Struct(s) if tys.spec(*s).generated().is_some() => {
             let spec = tys.spec(*s);
@@ -315,7 +317,7 @@ fn type_node<'a, S: Sink>(tys: &'a Types, ty: &'a Ty, out: &mut S, work: &mut Ve
         Ty::Struct(s) => {
             let spec = tys.spec(*s);
             let (package, name) = match spec.origin() {
-                Origin::Prelude => (PackageToken::Std, tys.spec_name(*s)),
+                Origin::Prelude => (PackageToken::Std, Cow::Borrowed(tys.spec_name(*s))),
                 _ => PackageToken::of_item(tys.spec_name(*s)),
             };
             write!(out, "(struct {} ", tys.token(package)).unwrap_or_default();
