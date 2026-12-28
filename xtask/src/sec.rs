@@ -14,15 +14,15 @@
 //! reset, and then the other side has none too. The key `reset_low = true`
 //! marks a reset that acts on 0. A side is a Verilog file, or a Silicon
 //! source that `silicon build` turns into one: a `.si` file, or a root
-//! directory, whose path ends with `/` (ADR 0051, section 3.11). The key
-//! `deps` of a Silicon side names its dependency map, so the side can import
-//! a package. Each other
-//! port needs a partner of the same width and direction on the other side:
-//! the port of a `port` line of the map, or else the port of its name. The
-//! key `map` names the register map ([`map`]). With the key `names = true`,
-//! the register map comes from the Verilog name maps of two Silicon sides
-//! ([`names`]), and the lines of `map` replace generated pairs. A `child`
-//! line of the map can name another pair as the proof of the child
+//! directory, whose path ends with `/` (ADR 0051, section 3.11). A path of
+//! a directory without the last `/` is an error. The key `deps` of a Silicon
+//! side names its dependency map, so the side can import a package. Each
+//! other port needs a partner of the same width and direction on the other
+//! side: the port of a `port` line of the map, or else the port of its name.
+//! The key `map` names the register map ([`map`]). With the key `names =
+//! true`, the register map comes from the Verilog name maps of two Silicon
+//! sides ([`names`]), and the lines of `map` replace generated pairs. A
+//! `child` line of the map can name another pair as the proof of the child
 //! ([`proof`]), and one run of the tool runs each pair once. A port with no
 //! partner is a port of one side: a `tie` or a `same-clock` line binds such
 //! an input, and a `constant` line claims a value of such an output
@@ -91,6 +91,8 @@ pub(crate) struct Source {
     pub(crate) low: bool,
     /// The dependency map of a Silicon side that imports a package.
     deps: Option<PathBuf>,
+    /// Whether `silicon build` turns the side into Verilog ([`silicon_side`]).
+    silicon: bool,
 }
 
 impl Source {
@@ -154,7 +156,8 @@ pub(crate) fn pair(dir: &Path, text: &str) -> Result<Pair> {
             None => None,
             Some(_) => Some(dir.join(string(table, "deps")?)),
         };
-        if deps.is_some() && !silicon_side(&file) {
+        let silicon = silicon_side(&file)?;
+        if deps.is_some() && !silicon {
             bail!(
                 "`deps` names the dependency map of a Silicon side, and `{key}` is no `.si` file \
                  and no directory"
@@ -167,6 +170,7 @@ pub(crate) fn pair(dir: &Path, text: &str) -> Result<Pair> {
             reset,
             low: low.unwrap_or(false),
             deps,
+            silicon,
         })
     };
     let engines = match table.get("engines").and_then(toml::Value::as_array) {
@@ -206,21 +210,25 @@ pub(crate) fn pair(dir: &Path, text: &str) -> Result<Pair> {
 /// build` turns into Verilog: a `.si` file, or a root directory. The path
 /// of a directory ends with `/`, as the path of a package directory of a
 /// dependency map does (ADR 0051, section 3.1), so the text of the pair file
-/// alone gives the kind of the side.
-fn silicon_side(file: &Path) -> bool {
-    let directory = file.as_os_str().as_encoded_bytes().ends_with(b"/");
-    directory || file.extension().is_some_and(|e| e == "si")
+/// alone gives the kind of the side. A directory without the last `/` is an
+/// error, also with the name `x.si`, so it never builds as a Silicon file or
+/// reaches Yosys as a Verilog file.
+fn silicon_side(file: &Path) -> Result<bool> {
+    if file.as_os_str().as_encoded_bytes().ends_with(b"/") {
+        return Ok(true);
+    }
+    ensure!(
+        !file.is_dir(),
+        "{} is a directory: the path of a root directory ends with `/`",
+        file.display()
+    );
+    Ok(file.extension().is_some_and(|e| e == "si"))
 }
 
 /// The Verilog file and the top module of `source`. `silicon build` writes
 /// the file of a Silicon source into `dir`.
 pub(crate) fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, String)> {
-    if !silicon_side(&source.file) {
-        ensure!(
-            !source.file.is_dir(),
-            "{} is a directory: the path of a root directory ends with `/`",
-            source.file.display()
-        );
+    if !source.silicon {
         return Ok((source.file.clone(), source.top.clone()));
     }
     let prefix = dir.join("emitted");
@@ -1283,23 +1291,40 @@ mod tests {
         let pair = pair(Path::new("tests/sec/name"), &text).unwrap();
         let subject = &pair.sides[1];
         assert_eq!(subject.file.to_str(), Some("tests/sec/name/../r/"));
-        assert!(silicon_side(&subject.file) && silicon_side(&pair.sides[0].file));
+        assert!(subject.silicon && pair.sides[0].silicon);
         assert_eq!(
             subject.deps.as_deref(),
             Some(Path::new("tests/sec/name/r.deps"))
         );
-        assert!(!silicon_side(Path::new("tests/sec/name/../r")));
-        assert!(!silicon_side(Path::new("a.sv")));
+        assert!(!silicon_side(Path::new("tests/sec/name/../r")).unwrap());
+        assert!(!silicon_side(Path::new("a.sv")).unwrap());
         assert!(super::pair(Path::new("p"), &text.replace("../r/", "../r")).is_err());
         let root = tempfile::tempdir().unwrap();
         let bare = text
             .replace("../r/", "r")
             .replace("deps = \"r.deps\"\n", "");
         std::fs::create_dir(root.path().join("r")).unwrap();
-        let bare = super::pair(root.path(), &bare).unwrap();
-        let error = emitted(&bare.sides[1], Path::new("silicon"), root.path());
-        let error = error.err().unwrap().to_string();
-        assert!(error.ends_with("is a directory: the path of a root directory ends with `/`"));
+        std::fs::create_dir(root.path().join("x.si")).unwrap();
+        // A directory without the last `/` fails also with `deps`, and also
+        // with the name of a Silicon file.
+        let named = [
+            bare,
+            text.replace("../r/", "r"),
+            text.replace("../r/", "x.si"),
+        ];
+        for text in named {
+            let error = super::pair(root.path(), &text).err().unwrap().to_string();
+            assert!(error.ends_with("is a directory: the path of a root directory ends with `/`"));
+        }
+        // A Verilog side needs no build.
+        let verilog = text
+            .replace("a.si", "a.sv")
+            .replace("deps = \"r.deps\"\n", "");
+        let verilog = super::pair(root.path(), &verilog).unwrap();
+        assert!(!verilog.sides[0].silicon && verilog.sides[1].silicon);
+        let built = emitted(&verilog.sides[0], Path::new("silicon"), root.path());
+        let built = built.ok().unwrap();
+        assert_eq!(built, (root.path().join("a.sv"), "R()".to_owned()));
     }
 
     #[test]
