@@ -112,67 +112,6 @@ module Fit() domains() {
 
 SystemVerilog truncates such a constant, and at most a lint tool tells you. In Silicon, a constant that loses bits is an error. `S012` is the code of the fit rule. The same rule checks a reset value, and it rejects `-1` for a `UInt`.
 
-### A literal with a width
-
-Some operators give a literal operand no type. `~`, unary `-`, and the left operand of `<<` and `>>` take their type from their operand. A literal operand thus stays an integer of elaboration, without a width. [`align.si`](../../tests/source/book/ch02/align.si) clears the two low bits of an address:
-
-```si ch02/align.si
-// Chapter 2: `~` takes its type from its operand, and a static operand gives a negative number.
-// TOP Align()
-module Align() domains() {
-    input address: UInt[32];
-    output aligned: UInt[32];
-    // expected-error S012 @+2
-    // expected-message: -4 does not fit UInt[32]; use a value in the range of UInt[32]
-    aligned := address & ~3;
-}
-```
-
-An integer of elaboration has no width, so `~3` gives -4. Then the operand rule gives -4 the type `UInt[32]`, and -4 does not fit.
-
-To give a literal a width, call `u` or `s` on it. `3.u(32)` is the value 3 as a `UInt[32]`, and `(-5).s(8)` is the value -5 as an `SInt[8]`. [`align_fixed.si`](../../tests/source/book/ch02/align_fixed.si) has the fix:
-
-```si ch02/align_fixed.si#align
-module Align() domains() {
-    input address: UInt[32];
-    output aligned: UInt[32];
-    output page: UInt[32];
-    output offset: SInt[8];
-    aligned := address & ~3.u(32);
-    page := address & 0xFFFF_F000;
-    offset := (-5).s(8);
-}
-```
-
-```si ch02/align_fixed.si#steps
-// STEP in=(address 4660) out=(aligned 4660 offset -5 page 4096)
-// STEP in=(address 4294967295) out=(aligned 4294967292 offset -5 page 4294963200)
-```
-
-The width call follows these rules:
-
-- `3.u(32)` comes before `~`, because a call after a value binds more strongly than an operator before it. `~3.u(32)` thus inverts the 32 bits of the value 3.
-- The width is a static value. It can be a parameter, for example `0.u(W)`.
-- The value must fit the width. `0x1F.u(4)` is the error `S012`, because 31 does not fit `UInt[4]`.
-- The value before the dot is a static integer. To change the width of a hardware value, use `resize`, as [the section on operators](#one-type-for-both-operands) shows.
-
-`page` needs no width call. The operand `address` gives the literal `0xFFFF_F000` its type, as `level` gave a type to `128` above. Write a width only where no use gives one. The form `v.u(W)` is a receiver call, which chapter 5 explains.
-
-A `-` directly before a number with `.u` or `.s` is an error. [`width_minus.si`](../../tests/source/book/ch02/width_minus.si) shows it:
-
-```si ch02/width_minus.si
-// Chapter 2: a `-` directly before a number with `.u` or `.s` is a syntax error.
-// TOP Ones()
-module Ones() domains() {
-    output all: UInt[8];
-    // expected-error S001 @+2
-    // expected-message: a `-` before `1.u(8)` or `1.s(8)` applies after the call, not to the number; write the value, for example `255.u(8)`, or a signed value, for example `(-1).s(8)`
-    all := -1.u(8);
-}
-```
-
-The call binds more strongly than the `-`. Thus `-1.u(8)` is the negation of `1.u(8)`, and that negation wraps to 255. A reader expects -1, so the language rejects the form. Write the value that you mean: `255.u(8)`, or `(-1).s(8)` for a signed value. [The hardware style guide](../guide/hardware-style.md#constants-and-enums) gives the house rules for widths.
-
 ### A `Bool` is not an integer
 
 `Bool` and `UInt[1]` are different types. [`condition.si`](../../tests/source/book/ch02/condition.si) uses an integer of 1 bit as a condition:
@@ -322,6 +261,67 @@ module Conversions() domains() {
 
 In the first step, `s` is -3. `wide_s` is still -3 in 16 bits. `pattern` shows the same 8 bits as an unsigned number, 253.
 
+### A literal with a width
+
+Some operators give a literal operand no type. `~`, unary `-`, and the left operand of `<<` and `>>` take their type from their operand. A literal operand thus stays an integer of elaboration, without a width. [`align.si`](../../tests/source/book/ch02/align.si) clears the two low bits of an address:
+
+```si ch02/align.si
+// Chapter 2: `~` takes its type from its operand, and a static operand gives a negative number.
+// TOP Align()
+module Align() domains() {
+    input address: UInt[32];
+    output aligned: UInt[32];
+    // expected-error S012 @+2
+    // expected-message: -4 does not fit UInt[32]; use a value in the range of UInt[32]
+    aligned := address & ~3;
+}
+```
+
+An integer of elaboration has no width, so `~3` gives -4. Then the other operand, `address`, gives -4 the type `UInt[32]`, as for each literal operand. -4 does not fit that type.
+
+To give a literal a width, call `u` or `s` on it. `3.u(32)` is the value 3 as a `UInt[32]`, and `(-5).s(8)` is the value -5 as an `SInt[8]`. [`align_fixed.si`](../../tests/source/book/ch02/align_fixed.si) has the fix:
+
+```si ch02/align_fixed.si#align
+module Align() domains() {
+    input address: UInt[32];
+    output aligned: UInt[32];
+    output page: UInt[32];
+    output offset: SInt[8];
+    aligned := address & ~3.u(32);
+    page := address & 0xFFFF_F000;
+    offset := (-5).s(8);
+}
+```
+
+```si ch02/align_fixed.si#steps
+// STEP in=(address 4660) out=(aligned 4660 offset -5 page 4096)
+// STEP in=(address 4294967295) out=(aligned 4294967292 offset -5 page 4294963200)
+```
+
+The width call follows these rules:
+
+- `3.u(32)` comes before `~`, because a call after a value binds more strongly than an operator before it. `~3.u(32)` thus inverts the 32 bits of the value 3.
+- The width is a static value. It can be a parameter, for example `0.u(W)`.
+- The value must fit the width. `0x1F.u(4)` is the error `S012`, because 31 does not fit `UInt[4]`.
+- The value before the dot is a static integer. To change the width of a hardware value, use `resize` of [the section before](#one-type-for-both-operands).
+
+`page` needs no width call. The operand `address` gives the literal `0xFFFF_F000` its type, as `level` gave a type to `128` above. Write a width only where no use gives one. The form `v.u(W)` is a receiver call, which chapter 5 explains.
+
+A `-` directly before a number with `.u` or `.s` is an error. [`width_minus.si`](../../tests/source/book/ch02/width_minus.si) shows it:
+
+```si ch02/width_minus.si
+// Chapter 2: a `-` directly before a number with `.u` or `.s` is a syntax error.
+// TOP Ones()
+module Ones() domains() {
+    output all: UInt[8];
+    // expected-error S001 @+2
+    // expected-message: a `-` before `1.u(8)` or `1.s(8)` applies after the call, not to the number; write the value, for example `255.u(8)`, or a signed value, for example `(-1).s(8)`
+    all := -1.u(8);
+}
+```
+
+The call binds more strongly than the `-`. Thus `-1.u(8)` is the negation of `1.u(8)`, and that negation wraps to 255. A reader expects -1, so the language rejects the form. Write the value that you mean: `255.u(8)`, or `(-1).s(8)` for a signed value. [The hardware style guide](../guide/hardware-style.md#constants-and-enums) gives the house rules for widths.
+
 ### Bit ranges and concatenation
 
 A data sheet gives each field of a word its bits, for example the bits 15 to 12. Three forms take a word apart and put it together with the bounds of the data sheet. [`bits.si`](../../tests/source/book/ch02/bits.si) uses each form:
@@ -373,7 +373,7 @@ module Fields() domains() {
 
 `S013` is the code of a static fault. A bound outside the width of the value has the same code.
 
-`##` gives its operands no type, so the operand rule does not apply. [`concat_literal.si`](../../tests/source/book/ch02/concat_literal.si) pads a byte with four zero bits:
+`##` gives its operands no type, so a literal operand does not get the type of the other operand. [`concat_literal.si`](../../tests/source/book/ch02/concat_literal.si) pads a byte with four zero bits:
 
 ```si ch02/concat_literal.si
 // Chapter 2: `##` gives its operands no type, so a literal operand needs a width.
@@ -387,7 +387,7 @@ module Pad() domains() {
 }
 ```
 
-The width of the result depends on the width of each operand, so a literal without a width cannot be an operand. Write `0.u(4) ## x`, with the width call of [the section on literals](#a-literal-with-a-width). [The hardware style guide](../guide/hardware-style.md#bit-ranges) gives the house rules for bit ranges.
+The width of the result depends on the width of each operand, so a literal without a width cannot be an operand. Write `0.u(4) ## x`, with the width call of [the section on widths](#a-literal-with-a-width). [The hardware style guide](../guide/hardware-style.md#bit-ranges) gives the house rules for bit ranges.
 
 ## The hardware `if`
 

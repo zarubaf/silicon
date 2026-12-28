@@ -293,9 +293,14 @@ The register adds its step in each cycle, and `load` sets a new step:
 // STEP in=(clock$0rst false load false step 0) out=(value 5)
 ```
 
-The update form with the register as its base is the usual way to keep some fields of a register: `r := C { count: r.count +% 1, ..r };`. A record literal of static values is a static value, so it can be a reset value, as `Slope { value: 0, step: 1 }` is.
+The update form with the register as its base is the usual way to keep the other fields of a register, as `..r` does in `ramp.si`. A record literal of static values is a static value, so it can be a reset value, as `Slope { value: 0, step: 1 }` is.
 
-A struct also has a positional form: `Slope(0, 1)` gives the fields in the order of the declaration. The two fields of `Slope` have one type, so `Slope(1, 0)` is a swapped value with no error. The names of a record literal make such a swap visible. Thus write a record literal for a struct of three or more fields, and for two fields of one type. Keep the positional form for one field, or for two fields of different types, as in `Byte(false, held.data)` below. [The hardware style guide](../guide/hardware-style.md#one-constructor-for-each-record) gives this rule.
+A struct also has a positional form: `Slope(0, 1)` gives the fields in the order of the declaration. The two fields of `Slope` have one type, so `Slope(1, 0)` is a swapped value with no error. The names of a record literal make such a swap visible. [The hardware style guide](../guide/hardware-style.md#one-constructor-for-each-record) gives the rule:
+
+- Write a record literal for a struct of three or more fields.
+- Write a record literal for a struct of two fields of one type.
+- Keep the positional form for a struct of one field, or of two fields of different types, as in `Byte(false, held.data)` below.
+- Keep the positional form for the rows of a table.
 
 ### A part of a record register
 
@@ -311,7 +316,7 @@ module Track() {
     input hit: Bool;
     input x: UInt[8];
     output stats: Stats;
-    reg r: Stats = Stats();
+    reg r: Stats = Stats { count: 0, last: 0, seen: false };
     r.count := if (hit) { r.count +% 1 } else { r.count };
     r.last := if (hit) { x } else { r.last };
     r.seen := r.seen || hit;
@@ -345,7 +350,7 @@ module Track() {
     output stats: Stats;
     // expected-error S018 @+2
     // expected-message: the register part `r.last` has no binding and does not hold; bind it, keep it with `r.last := r.last;`, or write `..r` in a whole binding
-    reg r: Stats = Stats();
+    reg r: Stats = Stats { count: 0, last: 0, seen: false };
     r.count := if (hit) { r.count +% 1 } else { r.count };
     r.seen := r.seen || hit;
     stats := r;
