@@ -98,16 +98,17 @@ names of an enum are not in a scope either. Two variants with one name are `S002
 
 Section 5.6 gives the rules of a variant path `X::Y`:
 
-- The first part `X` resolves by the ordinary scoping of a name. Thus a local or a parameter `X`
-  shadows an enum item `X`.
+- The first part `X` resolves by the rule "Head of a path" (F83). Its order is an import alias of
+  the file, a stem of the package, an enum of the file, and then `std`. A local or a parameter
+  `X` never names it.
 - When `X` is an enum item, `Y` names one of its variants, else `S003` at `Y`.
-- Else the path is `S003` at its start. This holds also for a `type` alias of an enum and for a
-  name with no declaration other than `std`.
+- Else the path is `S003` at its start. This holds also for a `type` alias of an enum.
 
 The built-in package `std` has the namespace `prelude` (section 5.6, F46). A first part `std`
-without a declaration names it, so each declaration of `std` shadows it. `std::prelude::x` gives
-the prelude declaration of `x` (`stdPath`). Each other path of `std` is `S003` "No item in the
-package". Outside a path, the name `std` gets the texts of an import alias.
+names it when no import alias, stem, or enum has the name `std`. `std::prelude::x` gives the
+prelude declaration of `x` (`stdPath`). Each other path of `std` is `S003` "No item in the
+package". Outside a path, the name `std` gets the texts of an import alias, and a declaration
+of `std` shadows it there.
 
 A path and a call of a path are one `variant` node. It holds the enum item, the index of the
 variant, the payload values, and whether a call holds it. A call of a path still takes a call
@@ -838,10 +839,12 @@ The context of the walk holds the parsed items of all files in index order, for 
 item, without their `pub` marks. `pubs` holds the mark of each item. The context also holds the
 item scope of the current file, which maps each item name to its index. A receiver call looks up
 its name there, past each local. The prelude structs have the indices after the items of all
-files. A path through an import needs three tables. These are the alias table of the current
-file (`aliases`), the exports of each package by its number (`exports`, `Space.exports`), and the
-package name of each package (`packages`). `externs` holds the extern entries of the map,
-and `namespaces` the Lean namespace of each package with a `lean` entry (slice 6a).
+files. A path through an import needs three tables. The first is the alias table of the current
+file (`aliases`). The others are the exports of each package by its number (`Space.exports`) and
+the package name of each package (`packages`). `externs` holds the extern entries of the map,
+and `namespaces` the Lean namespace of each package with a `lean` entry (slice 6a). A path
+`stem::x` needs the file of each stem of the package (`stems`) and the item scope of each file
+(`tables`). Its texts take the path of a file from the file table (`files`, F83).
 -/
 structure File where
   items : Array Source.Item
@@ -852,6 +855,9 @@ structure File where
   packages : Array String := #[]
   externs : Package.Externs := {}
   namespaces : Std.TreeMap Nat String compare := {}
+  stems : Names := {}
+  tables : Array Names := #[]
+  files : Array Package.FileInfo := #[]
 
 abbrev M := ReaderT File (StateM St)
 
@@ -1035,8 +1041,12 @@ def receiver : Ref → M (Option Nat)
 
 /-! The `S003` text "Path without an enum" of section 6.2 for the path `x::y`. -/
 def notEnumText (x y : String) : String :=
-  s!"`{x}` is not an enum or an import, so `{x}::{y}` names nothing; use the name of an enum " ++
-    "or of an import"
+  s!"`{x}` is not an enum, an import, or a file of this package, so `{x}::{y}` names nothing; " ++
+    "use the name of an enum, an import, or a file"
+
+/-! The `S003` text "No item in the file" of section 6.2 for the file `f` and the name `x`. -/
+def noFileItemText (f x : String) : String :=
+  s!"the file `{f}` has no item `{x}`; use an item that `{f}` declares"
 
 /-! The `S003` text "Unknown dependency" of section 6.2 for the dependency `a`. -/
 def unknownDependencyText (a : String) : String :=
@@ -1074,7 +1084,7 @@ inductive Target where
   | prelude (decl : PreludeDecl)
   | none
 
-/-! True when the name `n` is the built-in package: `std` with no declaration in scope. -/
+/-! True when the name `n` outside a path is the built-in package: `std` with no declaration. -/
 def isStd (n : String) : M Bool := return n == stdName && !(← get).env.contains n
 
 /-! The `S003` text "Import alias as a value" of section 6.2 for the name `z`. -/
@@ -1117,6 +1127,21 @@ def pkgItem (i : Nat) (x : Ident) : M (Option Nat) := do
     return none
 
 /-!
+The item `x` of the member with the file index `f` of the own package (section 5.6, F83). Each
+item of the member counts, with or without `pub`. An import alias is no item of a path. Thus a
+name that the member does not declare is `S003` "No item in the file" at `x`, and so is a name
+of an import alias.
+-/
+def memberItem (f : Nat) (x : Ident) : M (Option Nat) := do
+  let c ← read
+  match (c.tables[f]?).bind (·.get? x.name) with
+  | some j => if !(c.items[j]? matches some (.«import» ..)) then return some j
+  | none => pure ()
+  let p := (Package.pathOf c.files f).getD ""
+  recordUnknown ⟨.S003, x.pos, noFileItemText p x.name⟩
+  return none
+
+/-!
 The variant `y` of the enum item `i` with the variants `vs`. The enum prints as `shown`. A name
 that is no variant is `S003` at `y`, and the result is then the variant 0.
 -/
@@ -1130,39 +1155,41 @@ def variantOf (i : Nat) (shown : String) (vs : List Source.Variant) (y : Ident) 
 
 /-!
 The target of the path `x::y`, or `h::x::y` with the first part `h`, at `pos` (section 5.6). The
-first part resolves by the ordinary scoping, so a local shadows an item. An enum `E` gives the
-variant of `E::V`. An import alias `a` gives the item of `a::x` (`pkgItem`), and in a path of
-three parts that item must be an enum, with the variant of `a::E::V`. A first part `std` without
-a declaration is the built-in package (`stdPath`). Each other prefix is `S003` "Path without an
-enum" at `pos`. Its `{x}` is the first part, or the first two parts when the first part is an enum
-or an import.
+first part resolves by the rule "Head of a path" (F83). Its order is an import alias of the file,
+a stem of the package, an enum of the file, and then `std`. A local never names it, because a
+local has no items. An import alias `a` gives the item of `a::x` (`pkgItem`), and a stem gives
+the item of `stem::x` (`memberItem`). In a path of three parts that item must be an enum, with the
+variant of `a::E::V`. An enum `E` gives the variant of `E::V`. The name `std` is the built-in
+package (`stdPath`). Each other prefix is `S003` "Path without an enum" at `pos`. Its `{x}` is the
+first part, or the first two parts when the first part resolves.
 -/
 def pathRef (pos : Pos) (h : Option Ident) (x y : Ident) : M Target := do
   let c ← read
   let notEnum (a b : String) : M Target := do
     recordUnknown ⟨.S003, pos, notEnumText a b⟩
     return .none
-  let first := h.getD x
-  if ← isStd first.name then return ← stdPath h x y
-  let decl := match (← get).env.get? first.name with
-    | some ⟨.item i, _, _⟩ => (c.items[i]?).map (i, ·)
-    | _ => none
-  match decl, h with
-  | some (i, .enum _ _ _ vs), none => variantOf i x.name vs y
-  | some (i, .«import» ..), none =>
-    match ← pkgItem i y with
-    | some j => return .item j
-    | none => return .none
-  | some (i, .«import» ..), some _ =>
-    match ← pkgItem i x with
-    | some j =>
+  -- The item of a path of two parts, or the enum of the variant of a path of three parts.
+  let through (found : Option Nat) : M Target := do
+    match found, h with
+    | some j, none => return .item j
+    | some j, some _ =>
       match c.items[j]? with
       | some (.enum _ _ _ vs) => variantOf j (pathPrefix h x) vs y
       | _ => notEnum (pathPrefix h x) y.name
-    | none => return .none
+    | none, _ => return .none
+  let first := h.getD x
+  let inner := if h.isSome then x else y
+  let decl := (c.names.get? first.name).bind fun i => (c.items[i]?).map (i, ·)
+  if let some (i, .«import» ..) := decl then return ← through (← pkgItem i inner)
+  if let some f := c.stems.get? first.name then return ← through (← memberItem f inner)
+  match decl, h with
+  | some (i, .enum _ _ _ vs), none => variantOf i x.name vs y
   | some (_, .enum ..), some _ => notEnum (pathPrefix h x) y.name
-  | _, none => notEnum x.name y.name
-  | _, some a => notEnum a.name x.name
+  | _, _ =>
+    if first.name == stdName then return ← stdPath h x y
+    match h with
+    | none => notEnum x.name y.name
+    | some a => notEnum a.name x.name
 
 /-!
 The kind of the target of a receiver call that is no function (section 6.2, ADR 0046). An import
@@ -1234,8 +1261,8 @@ def asFn (r : Ref) : Option NotFn → Except NotFn Ref
 /-!
 The function of the receiver call with the callee `m` (section 5.6, ADR 0046), with its reference.
 A name resolves in the item scope, then in the prelude, and never to a local. A path resolves as
-the callee path of a plain call (`pathRef`), so a local hides an import alias in it. Its target
-must be a function only when the path resolves without an error. Thus the error of the path
+the callee path of a plain call (`pathRef`), so a local never hides an import alias in it. Its
+target must be a function only when the path resolves without an error. Thus the error of the path
 stays the error of the call. Each target that is no function is `S003` at the name or the start
 of the path, with the text of its kind (`notFnText`). Take a bare name that the item scope and
 the prelude do not declare. It is "Receiver call of a local" when the ordinary scoping at the
@@ -1786,9 +1813,8 @@ def names (base : Nat) (items : List Source.Item) : Names :=
 The workspace `w` as the walk needs it. It holds the items of all files in index order without
 their `pub` marks, and the mark of each item. It also holds the index of the first item of each
 file, and the item scope of each file. `exports` holds the items of each package by its number,
-for a path `a::x` (section 9.7): the union of the item scopes of its files. A later item of one
-name wins, as in `names`. Two items of one name in one package are `S002`, which comes before each
-`S003` of a path.
+for a path `a::x` (section 9.7). A `pub` item wins over an item without the mark. Thus the look-up
+finds the `pub` item of a name in each member of the package (F83).
 -/
 structure Space where
   items : Array Source.Item
@@ -1805,29 +1831,102 @@ def space (w : Package.Workspace (List Source.Item)) : Space :=
     -- The table covers each file, and `exports` has an entry for each package of the table, so
     -- neither look-up falls back.
     let k := Package.packageOf table file
-    let ex := (us.zipIdx.foldl (init := (sp.exports[k]?).getD {}) fun t ((it, _), i) =>
-      t.insert (itemName it).name (sp.items.size + i))
+    let ex := (us.zipIdx.foldl (init := (sp.exports[k]?).getD {}) fun t ((it, pub), i) =>
+      let x := (itemName it).name
+      if pub || !t.contains x then t.insert x (sp.items.size + i) else t)
     ⟨sp.items ++ (us.map (·.1)).toArray, sp.pubs ++ (us.map (·.2)).toArray,
       sp.bases ++ [sp.items.size], sp.tables.push (names sp.items.size f), sp.exports.set! k ex⟩
 
+/-! The stems of the members of the package `pkg` in the file table `files`, by their files. -/
+def stemsOf (files : Array Package.FileInfo) (pkg : Nat) : Names :=
+  files.zipIdx.foldl (init := {}) fun t (f, i) =>
+    match f.stem with
+    | some s => if f.pkg == pkg then t.insert s i else t
+    | none => t
+
+/-! The `S002` text "Namespace name taken" of section 6.2 for the name `x` and the file `f`. -/
+def namespaceTakenText (x f : String) : String :=
+  s!"`{x}` is the name of the file `{f}` of this package; rename the import alias or the enum"
+
 /-!
-Runs `act` in the item scope of the file `file` of `w`, of the package with the number `pkg`
-(`Package.Workspace.table`), with the items `items`, which start at the index `base`. The file
-takes the alias table of its package. The result is the first `S002` (pass 2), the first `S003`
-(pass 3), and the result of `act`.
+`S002` "Namespace name taken" for each import alias and enum of the items `items` with the name
+of a stem of the package (section 5.6, F83). It is at the name of the alias or the enum.
 -/
-def scope (w : Package.Workspace (List Source.Item)) (sp : Space) (file pkg base : Nat)
-    (items : List Source.Item) (act : M α) : Option Error × Option Error × α :=
+def namespaces (items : List Source.Item) : M Unit := do
+  let c ← read
+  for it in items do
+    let n := itemName it
+    if let some f := c.stems.get? n.name then
+      if (unpub it).1 matches .«import» .. | .enum .. then
+        let p := (Package.pathOf c.files f).getD ""
+        recordDup ⟨.S002, n.pos, namespaceTakenText n.name p⟩
+
+/-!
+Runs `act` in the item scope `names` of a file of `w`, of the package with the number `pkg`
+(`Package.Workspace.table`), with the items `items`, which start at the index `base`. The
+file takes the alias table and the stems of its package. The result is the first `S002` (pass 2),
+the first `S003` (pass 3), and the result of `act`.
+-/
+def scope (w : Package.Workspace (List Source.Item)) (sp : Space) (pkg base : Nat)
+    (names : Names) (items : List Source.Item) (act : M α) : Option Error × Option Error × α :=
   let walk : M α := do
     for (it, i) in items.zipIdx do
       bindItem (itemName it) (base + i)
+    namespaces items
     modify fun s => { s with scopes := 1 }
     act
   let aliases := if pkg == 0 then w.aliases else ((w.packages[pkg - 1]?).map (·.aliases)).getD {}
-  let ctx : File := ⟨sp.items, (sp.tables[file]?).getD {}, sp.pubs, aliases, sp.exports,
-    w.packages.map (·.id.name), w.externs, w.namespaces⟩
+  let files := w.table
+  let ctx : File := ⟨sp.items, names, sp.pubs, aliases, sp.exports, w.packages.map (·.id.name),
+    w.externs, w.namespaces, stemsOf files pkg, sp.tables, files⟩
   let (out, s) := (walk.run ctx).run ⟨{}, 0, 0, 0, 0, {}, none, none, 0⟩
   (s.dup, s.unknown, out)
+
+/-! The `S002` text "Exported name twice" of section 6.2: `x` is `pub` also in `f` at `b`. -/
+def exportedTwiceText (x f : String) (b : Pos) : String :=
+  s!"`{x}` is `pub` here and in `{f}` at {b.line}:{b.col}; a package exports each name once, " ++
+    "so rename one of the two items"
+
+/-! The `S002` text "Module name twice" of section 6.2: the module `x` is also in `f` at `b`. -/
+def moduleTwiceText (x f : String) (b : Pos) : String :=
+  s!"the module `{x}` is declared here and in `{f}` at {b.line}:{b.col}; a package has one " ++
+    "module of each name, so rename one module"
+
+/-!
+The first `S002` of the names of a package across its members (section 5.6, F83). A module name
+is unique in the package, with or without `pub`. Thus a later module of a name in another file is
+"Module name twice". A `pub` name is unique in a package of the map. Thus a later `pub` item of a
+name in another file is "Exported name twice", unless both are modules. Two items of one file
+have the `S002` of their item scope. Each error is at the name of the later item in member
+order, and it names the first item of the name. The walk takes the files in index order, so each
+table holds the first item of each name.
+-/
+def packageNames (w : Package.Workspace (List Source.Item)) : Option Error := Id.run do
+  let files := w.table
+  let path (f : Nat) : String := (Package.pathOf files f).getD ""
+  -- The key of a name `x` of the package `k` is `k:x`, which no other pair gives.
+  let mut modules : Std.TreeMap String (Nat × Pos) compare := {}
+  let mut pubs : Std.TreeMap String (Nat × Pos × Bool) compare := {}
+  let mut err : Option Error := none
+  for (items, f) in w.files.zipIdx do
+    let k := Package.packageOf files f
+    for it in items do
+      let (i, pub) := unpub it
+      let n := itemName i
+      let isModule := i matches .module .. | .extern ..
+      let key := s!"{k}:{n.name}"
+      if isModule then
+        match modules.get? key with
+        | some (g, b) =>
+          if g != f then err := earlier err ⟨.S002, n.pos, moduleTwiceText n.name (path g) b⟩
+        | none => modules := modules.insert key (f, n.pos)
+      if pub && k != 0 then
+        match pubs.get? key with
+        | some (g, b, m) =>
+          if g != f && !(isModule && m) then
+            err := earlier err ⟨.S002, n.pos, exportedTwiceText n.name (path g) b⟩
+        | none => pubs := pubs.insert key (f, n.pos, isModule)
+  return err
 
 /-!
 The resolved items of all files of the workspace `w`, or the first error. Pass 2 runs over all
@@ -1840,19 +1939,28 @@ def resolve (w : Package.Workspace (List Source.Item)) : Except Error (Array Ite
   let sp := space w
   let table := w.table
   let r := (w.files.zip sp.bases).zipIdx.map fun ((f, base), file) =>
-    scope w sp file (Package.packageOf table file) base f (f.toArray.mapM item)
-  match r.findSome? (·.1), r.findSome? (·.2.1) with
+    scope w sp (Package.packageOf table file) base ((sp.tables[file]?).getD {}) f
+      (f.toArray.mapM item)
+  let dup := r.foldl (fun e x => match x.1 with | some d => earlier e d | none => e)
+    (packageNames w)
+  match dup, r.findSome? (·.2.1) with
   | some e, _ => .error e
   | none, some e => .error e
   | none, none => .ok (r.foldl (· ++ ·.2.2) #[] ++ (preludeStructs sp.items.size).toArray)
 
 /-!
-An expression in the scope of the root file of the workspace `w`, such as the `EXPR` of `eval`,
-or its first `S003`.
+An expression in the scope of the root of the workspace `w`, such as the `EXPR` of `eval`, or its
+first `S003`. A one-file root gives the scope of its file. A root directory has no flat surface,
+because `pub` has no effect in the root. Thus the expression names an item of a member only as
+`stem::x`, and it sees no import alias of a member (section 8, F83).
 -/
 def resolveExpr (w : Package.Workspace (List Source.Item)) (e : Source.Expr) :
     Except Error Expr :=
-  match scope w (space w) 0 0 0 w.rootFiles.flatten (expr e) with
+  let sp := space w
+  let dir := w.root.any (·.name.isSome)
+  let names : Names := if dir then {} else (sp.tables[0]?).getD {}
+  let items : List Source.Item := if dir then [] else w.rootFiles.flatten
+  match scope w sp 0 0 names items (expr e) with
   | (some e, _, _) => .error e
   | (none, some e, _) => .error e
   | (none, none, out) => .ok out

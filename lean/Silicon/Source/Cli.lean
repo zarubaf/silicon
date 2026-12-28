@@ -336,10 +336,19 @@ def evalOutcome (o : Opts) (source : Files) (expr : String) :
     else .ok (text ++ "\n")
   | .error e => .error e
 
-/-! The parse result of `parse`: pass 1 over all files, then the AST dump of the root. -/
+/-!
+The parse result of `parse`: pass 1 over all files, then the AST dump of the root. A root
+directory with more than one member dumps each member in member order. A line `(file "<name>")`
+with the name of the member comes before each dump. It has the form of the file field of a
+record (section 8.2, F83).
+-/
 def parseOutcome (o : Opts) (source : Files) : Outcome :=
   match source.mapM fun file s => Parse.parseSource o.syntaxDepth s file with
-  | .ok items => .ok (Print.dump items.rootFiles.flatten)
+  | .ok items =>
+    match items.root.toList with
+    | [m] => .ok (Print.dump m.file)
+    | ms => .ok (String.join (ms.map fun m =>
+      Print.node "file" [Print.quote (m.name.getD "")] ++ "\n" ++ Print.dump m.file))
   | .error e => .error e
 
 /-!
@@ -392,9 +401,6 @@ def nestedText : String :=
 def noMemberText : String := "the directory has no member (rule 8); add a `.si` file to it"
 def nameUtf8Text : String := "the name is not valid UTF-8 (rule 10); rename the entry"
 def textUtf8Text : String := "a member is not valid UTF-8 (rule 10); save the file as UTF-8"
-def oneMemberText : String :=
-  "a package directory has one member in this version (#840); keep one `.si` file, or start " ++
-    "the names of the others with `_`"
 
 /-!
 The entries of the directory `dir`, sorted by their names in code. The path of an entry has one
@@ -432,8 +438,7 @@ partial def checkSubdirectory (dir : System.FilePath) : IO Unit := do
 /-!
 The members of the directory `dir` in member order, each with its name, bytes, and text (section
 11.6, F83). The entries sort by their names in code, so the order of the listing of the file
-system has no effect. Each broken rule is a usage error. In this version a directory has one
-member (#840).
+system has no effect. Each broken rule is a usage error.
 -/
 def discover (dir : System.FilePath) : IO (Array (String × ByteArray × String)) := do
   let mut members : Array (String × System.FilePath) := #[]
@@ -449,7 +454,6 @@ def discover (dir : System.FilePath) : IO (Array (String × ByteArray × String)
       checkSubdirectory e.path
     | _ => if Package.isMember n then discoveryError e.path notFileText
   if members.isEmpty then discoveryError dir noMemberText
-  if 1 < members.size then discoveryError dir oneMemberText
   members.mapM fun (n, p) => do
     let b ← IO.FS.readBinFile p
     let some t := String.fromUTF8? b | discoveryError p textUtf8Text
