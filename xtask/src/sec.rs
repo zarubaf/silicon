@@ -1265,7 +1265,8 @@ mod tests {
         assert_eq!(error("[reference]\n"), "no text `file`");
         assert_eq!(
             error(&text.replace("[subject]\n", "[subject]\ndeps = \"u.deps\"\n")),
-            "`deps` names the dependency map of a `.si` side, and `subject` is no `.si` file"
+            "`deps` names the dependency map of a Silicon side, and `subject` is no `.si` file \
+             and no directory"
         );
         assert_eq!(
             error(&format!("engines = [\"smtbmc\"]\n{text}")),
