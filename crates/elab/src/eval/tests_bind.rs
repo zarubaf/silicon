@@ -133,7 +133,7 @@ fn typed_use(
     make: impl FnOnce(&mut Evaluator<'_>, TyId) -> Val,
 ) -> String {
     let file = load(src).unwrap();
-    let e = parse::parse_expr(ty, parse::DEFAULT_SYNTAX_DEPTH)
+    let e = parse::parse_expr(ty, parse::DEFAULT_SYNTAX_DEPTH, 0)
         .unwrap()
         .unwrap();
     let top = resolve::resolve_expr(&file, e).unwrap().unwrap();
@@ -672,6 +672,7 @@ fn binder_of_top(file: &resolve::Resolved) -> (resolve::ResolvedExpr, resolve::D
     let e = parse::parse_expr(
         "match (E::A(2)) { E::A(x) => x }",
         parse::DEFAULT_SYNTAX_DEPTH,
+        0,
     )
     .unwrap()
     .unwrap();

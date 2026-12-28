@@ -746,10 +746,15 @@ fn eval_on_a_root_directory_names_items_through_their_stems() -> Test {
         "(int 3)\n"
     );
     let bare = same(&dir, &["eval", "top/", "K", deps[0], deps[1]], 1)?;
-    assert!(bare.contains(": `K` is not declared"), "{bare}");
+    assert!(
+        bare.starts_with("error[S003]: 1:1: `K` is not declared"),
+        "{bare}"
+    );
     let alias = same(&dir, &["eval", "top/", "a::Cfg(8)", deps[0], deps[1]], 1)?;
     assert!(
-        alias.contains(": `a` is not an enum, an import, or a file of this package"),
+        alias.starts_with(
+            "error[S003]: 1:1: `a` is not an enum, an import, or a file of this package"
+        ),
         "{alias}"
     );
     Ok(())
@@ -874,5 +879,32 @@ fn build_of_a_root_directory_with_more_members_validates() -> Test {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(dir.join("top.sil").is_file() && dir.join("top.names").is_file());
+    Ok(())
+}
+
+/// A position of the command line, the expression of `eval` and the top selection, has no file,
+/// so its error line has no path: for a file root and for a root directory, never a member
+/// (section 8, F83).
+#[test]
+fn an_error_of_the_command_line_names_no_file() -> Test {
+    let dir = tree(
+        "command-line",
+        &[
+            (b"top/cfg.si", CFG),
+            (b"top/use.si", b"pub const K: Nat = 3;\n"),
+            (b"one.si", CFG),
+        ],
+    )?;
+    for root in ["top/", "one.si"] {
+        let bare = same(&dir, &["eval", root, "missing"], 1)?;
+        assert_eq!(
+            bare, "error[S003]: 1:1: `missing` is not declared\n",
+            "{root}"
+        );
+        let fuel = same(&dir, &["eval", root, "1", "--fuel", "0"], 1)?;
+        assert!(fuel.starts_with("error[S015]: 1:1: "), "{root}: {fuel}");
+        let top = same(&dir, &["elab", root, "--top", "Leaf()"], 1)?;
+        assert!(top.starts_with("error[S007]: 1:1: "), "{root}: {top}");
+    }
     Ok(())
 }

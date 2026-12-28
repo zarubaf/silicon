@@ -2122,7 +2122,7 @@ fn into_ast_gives_the_items_and_the_depth_or_the_parse() {
 
 /// The result of `parse_expr`: the shape, or the first error as code, line, and column.
 fn expr_result(input: &str, depth: usize) -> Result<String, (Code, usize, usize)> {
-    crate::parse_expr(input, depth)
+    crate::parse_expr(input, depth, 0)
         .unwrap()
         .map(|e| sx(e.expr()))
         .map_err(|errors| {
@@ -2147,7 +2147,7 @@ fn an_expression_of_the_command_line() {
     assert_eq!(expr_result("-(-1)", 2), Err((Code::S001, 1, 1)));
     assert_eq!(expr_result("-(-1)", 3).unwrap(), "(neg (neg 1))");
     assert!(matches!(
-        crate::parse_expr("1", 0),
+        crate::parse_expr("1", 0, 0),
         Err(crate::DepthError::Range(0))
     ));
 }
