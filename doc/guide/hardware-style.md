@@ -146,7 +146,7 @@ Before: `(word.pc & UPPER_PARCEL) != 0`, with `const UPPER_PARCEL: UInt[32] = 2;
 
 Give a number its width with the receiver form of ADR 0050, `0x13.u(7)`. Do not write the plain call `u(0x13, 7)`. Where the use gives the type, write the plain number: `let size: Parcels = if (rvc) { 1 } else { 2 };`.
 
-Do not name an import alias `u` or `s` in a file that uses the width call. An import alias is an item of the file, and an item hides the prelude function after the dot. Thus `import util as u;` makes each `0.u(2)` of the file `S003`: "`u` names a package, not a function". Write `import util as util;`.
+Do not name an import alias `u` or `s` in a file that uses the width call. An import alias is a name in the item scope of the file. It hides the prelude function after the dot, as an item does. Thus `import util as u;` makes each `0.u(2)` of the file `S003`: "`u` names a package, not a function". Write `import util as util;`.
 
 ## File and section structure of a package
 
