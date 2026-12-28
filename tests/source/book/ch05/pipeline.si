@@ -21,10 +21,10 @@ struct Pixel {
     blue: UInt[8],
 }
 fn darken(p: Pixel) -> Pixel {
-    return Pixel(p.red >> 1, p.green >> 1, p.blue >> 1);
+    return Pixel { red: p.red >> 1, green: p.green >> 1, blue: p.blue >> 1 };
 }
 fn swap(p: Pixel) -> Pixel {
-    return Pixel(p.blue, p.green, p.red);
+    return Pixel { red: p.blue, green: p.green, blue: p.red };
 }
 // END functions
 // BEGIN top

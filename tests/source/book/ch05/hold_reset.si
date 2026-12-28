@@ -27,7 +27,7 @@ module Top() {
     output last_color: Pixel;
     output changed: Bool;
     instance a = Hold(UInt[8], 100);
-    instance b = Hold(Pixel, Pixel(255, 255, 255));
+    instance b = Hold(Pixel, Pixel { red: 255, green: 255, blue: 255 });
     a.load := load;
     b.load := load;
     a.x := level;

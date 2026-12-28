@@ -13,7 +13,7 @@ module Blend() domains() {
     input b: Pixel;
     output mix: Pixel;
     output same: Bool;
-    mix := Pixel(a.red, b.green, b.blue);
+    mix := Pixel { red: a.red, green: b.green, blue: b.blue };
     same := a == b;
 }
 // END blend

@@ -1,0 +1,15 @@
+// Chapter 5: a record literal gives each field a value.
+// TOP Blend()
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+    blue: UInt[8],
+}
+module Blend() domains() {
+    input a: Pixel;
+    input b: Pixel;
+    output mix: Pixel;
+    // expected-error S007 @+2
+    // expected-message: the record literal of `Pixel` has no value for `blue`; give it a value, or take the rest from a value with `..v`
+    mix := Pixel { red: a.red, green: b.green };
+}

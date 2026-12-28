@@ -1,0 +1,26 @@
+// Chapter 5: a `:=` can bind each field of a record register.
+// TOP Track()
+// BEGIN track
+struct Stats {
+    count: UInt[8],
+    last: UInt[8],
+    seen: Bool,
+}
+module Track() {
+    input hit: Bool;
+    input x: UInt[8];
+    output stats: Stats;
+    reg r: Stats = Stats();
+    r.count := if (hit) { r.count +% 1 } else { r.count };
+    r.last := if (hit) { x } else { r.last };
+    r.seen := r.seen || hit;
+    stats := r;
+}
+// END track
+// BEGIN steps
+// STEP in=(clock$0rst true hit false x 0) out=(stats.count 0 stats.last 0 stats.seen false)
+// STEP in=(clock$0rst false hit true x 7) out=(stats.count 0 stats.last 0 stats.seen false)
+// STEP in=(clock$0rst false hit false x 9) out=(stats.count 1 stats.last 7 stats.seen true)
+// STEP in=(clock$0rst false hit true x 3) out=(stats.count 1 stats.last 7 stats.seen true)
+// STEP in=(clock$0rst false hit false x 0) out=(stats.count 2 stats.last 3 stats.seen true)
+// END steps

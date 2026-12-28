@@ -1,0 +1,24 @@
+// Chapter 5: the short form `step` and the update form `..r` of a record literal.
+// TOP Ramp()
+// BEGIN ramp
+struct Slope {
+    value: UInt[8],
+    step: UInt[8],
+}
+module Ramp() {
+    input load: Bool;
+    input step: UInt[8];
+    output value: UInt[8];
+    reg r: Slope = Slope { value: 0, step: 1 };
+    r := if (load) { Slope { value: 0, step } } else { Slope { value: r.value +% r.step, ..r } };
+    value := r.value;
+}
+// END ramp
+// BEGIN steps
+// STEP in=(clock$0rst true load false step 0) out=(value 0)
+// STEP in=(clock$0rst false load false step 0) out=(value 0)
+// STEP in=(clock$0rst false load false step 0) out=(value 1)
+// STEP in=(clock$0rst false load true step 5) out=(value 2)
+// STEP in=(clock$0rst false load false step 0) out=(value 0)
+// STEP in=(clock$0rst false load false step 0) out=(value 5)
+// END steps
