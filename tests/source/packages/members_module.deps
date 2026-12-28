@@ -1,0 +1,4 @@
+; A package directory with one module name in two members.
+(deps
+  (root (aliases (p 0)))
+  (package 0 "p" "1.0.0" "path+p" 32ca1c5dfd706fc49f6e3c4cec0b33701ce528115ebf3de377412af4c444dab4 "members_module/" (aliases)))

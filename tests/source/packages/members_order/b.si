@@ -1,0 +1,2 @@
+// The second member: an enum `E` without the variant `W`.
+enum E: UInt[1] { V = 0 }

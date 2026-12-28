@@ -1,0 +1,9 @@
+// The rule "Head of a path" (F83): a local named `Op` does not hide the enum item `Op` in a path.
+// TOP M()
+enum Op: UInt[1] { Add = 0, Sub = 1 }
+module M() {
+    input x: Bool;
+    output y: UInt[2];
+    let Op = x;
+    y := match (Op::Add) { Op::Add => 1, Op::Sub => 0 };
+}

@@ -1,0 +1,4 @@
+// A private helper of the second member.
+fn gate(x: UInt[4]) -> UInt[4] {
+    return x;
+}

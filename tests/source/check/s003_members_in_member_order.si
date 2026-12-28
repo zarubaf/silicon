@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/members_order.deps
+// expected-error S003 @members_order/a.si:3
+// expected-message: `b::E` has no variant `W`; use a variant that `b::E` declares
+// The first error of a package directory is in the first member in member order: `a.si` has a path of three parts through the member `b`, and `c.si` has a second S003.
+module M() domains() {
+}

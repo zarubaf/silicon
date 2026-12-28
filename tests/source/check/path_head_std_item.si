@@ -1,0 +1,10 @@
+// The rule "Head of a path" (F83): a struct `std` is no enum and no import, so it does not hide the built-in package.
+// TOP M()
+struct std {
+    a: Bool,
+}
+module M() domains() {
+    input x: UInt[2];
+    output y: UInt[4];
+    y := std::prelude::resize(UInt[4], x);
+}

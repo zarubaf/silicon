@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/members_taken.deps
+// expected-error S002 @members_taken/blink.si:2
+// expected-message: `phase` is the name of the file `members_taken/phase.si` of this package; rename the import alias or the enum
+// S002 "Namespace name taken" (F83): an enum has the name of a member of its package.
+module M() domains() {
+}

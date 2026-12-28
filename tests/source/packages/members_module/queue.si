@@ -1,0 +1,3 @@
+// A `pub` module `Queue` after the private one of `fifo.si` in member order.
+pub module Queue() domains() {
+}

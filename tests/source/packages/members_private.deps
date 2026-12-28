@@ -1,0 +1,4 @@
+; A package directory with a private helper in its second member.
+(deps
+  (root (aliases (p 0)))
+  (package 0 "p" "1.0.0" "path+p" c9af44dee851d517783f2a2913683852c81ccb061e3f6e9404e64e7e9a21e3f7 "members_private/" (aliases)))

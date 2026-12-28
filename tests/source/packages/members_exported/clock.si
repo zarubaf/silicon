@@ -1,0 +1,4 @@
+// A time type (ADR 0051, example 3).
+pub struct Time {
+    hours: UInt[5],
+}

@@ -1,0 +1,8 @@
+// The rule "Head of a path" (F83): a local `std` does not hide the built-in package, so `std::prelude::resize` names the prelude.
+// TOP M()
+module M() domains() {
+    input x: UInt[2];
+    output y: UInt[4];
+    let std = 1;
+    y := std::prelude::resize(UInt[4], x);
+}
