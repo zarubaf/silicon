@@ -288,6 +288,14 @@ impl Resolved {
         self.table.get(file).map_or(0, |f| f.package)
     }
 
+    /// The file index of the command line, as Lean `Workspace.commandFile`: the index after the
+    /// last file. The file table has no entry for it, so a position of the command line has no
+    /// path in an error line (section 8).
+    #[must_use]
+    pub fn command_file(&self) -> usize {
+        self.table.len()
+    }
+
     /// The stem of the file with the index `file` when it is a member of a directory (section
     /// 11.6, F83). A struct, an enum, and a function of a member serialize with it (section 7.1).
     #[must_use]
