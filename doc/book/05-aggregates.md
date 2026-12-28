@@ -68,7 +68,7 @@ module Weighted() domains() {
     input taps: [UInt[8]; 4];
     output total: UInt[8];
     output reversed: [UInt[8]; 4];
-    let mut sum = UInt[8](0);
+    let mut sum: UInt[8] = 0;
     comptime for i in 0..len(WEIGHTS) {
         sum = sum +% taps[i] *% WEIGHTS[i];
     }
@@ -191,7 +191,7 @@ module Blend() domains() {
     input b: Pixel;
     output mix: Pixel;
     output same: Bool;
-    mix := Pixel(a.red, b.green, b.blue);
+    mix := Pixel { red: a.red, green: b.green, blue: b.blue };
     same := a == b;
 }
 ```
@@ -199,7 +199,7 @@ module Blend() domains() {
 A `struct` item has a name and a list of fields with their types. Its uses follow from that:
 
 - The name is a type. `input a: Pixel;` is a port of this type.
-- `Pixel(r, g, b)` makes a value. The arguments are the fields in the order of the declaration.
+- `Pixel { red: r, green: g, blue: b }` makes a value. This form is a record literal, and each entry names its field.
 - `a.red` selects a field.
 - `==` and `!=` compare two values of one aggregate type, element by element. The hardware `if` selects between two such values in the same way.
 
@@ -237,6 +237,122 @@ module Convert() domains() {
 ```
 
 A point is not a pixel, although both hold three bytes. The language has no conversion between them, so you build the pixel from the fields of the point. A tuple and an array are different: two tuple types with equal element types are one type.
+
+### Record literals
+
+A record literal gives each field exactly one value. The order of the entries does not matter, because each entry has the name of its field. [`record_missing.si`](../../tests/source/book/ch05/record_missing.si) forgets the field `blue`:
+
+```si ch05/record_missing.si
+// Chapter 5: a record literal gives each field a value.
+// TOP Blend()
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+    blue: UInt[8],
+}
+module Blend() domains() {
+    input a: Pixel;
+    input b: Pixel;
+    output mix: Pixel;
+    // expected-error S007 @+2
+    // expected-message: the record literal of `Pixel` has no value for `blue`; give it a value, or take the rest from a value with `..v`
+    mix := Pixel { red: a.red, green: b.green };
+}
+```
+
+A missing field is not 0. The language has no silent default, so a forgotten field is the error `S007`. A field with two values is `S007` too.
+
+A record literal has two short forms. [`ramp.si`](../../tests/source/book/ch05/ramp.si) uses both:
+
+```si ch05/ramp.si#ramp
+struct Slope {
+    value: UInt[8],
+    step: UInt[8],
+}
+module Ramp() {
+    input load: Bool;
+    input step: UInt[8];
+    output value: UInt[8];
+    reg r: Slope = Slope { value: 0, step: 1 };
+    r := if (load) { Slope { value: 0, step } } else { Slope { value: r.value +% r.step, ..r } };
+    value := r.value;
+}
+```
+
+- **The short entry.** `step` alone means `step: step`. The value is the name in scope with the name of the field, here the input `step`.
+- **The update form.** `..r` after the last entry takes each other field from the value `r`. `Slope { value: r.value +% r.step, ..r }` thus changes `value` and keeps `step`.
+
+The register adds its step in each cycle, and `load` sets a new step:
+
+```si ch05/ramp.si#steps
+// STEP in=(clock$0rst true load false step 0) out=(value 0)
+// STEP in=(clock$0rst false load false step 0) out=(value 0)
+// STEP in=(clock$0rst false load false step 0) out=(value 1)
+// STEP in=(clock$0rst false load true step 5) out=(value 2)
+// STEP in=(clock$0rst false load false step 0) out=(value 0)
+// STEP in=(clock$0rst false load false step 0) out=(value 5)
+```
+
+The update form with the register as its base is the usual way to keep some fields of a register: `r := C { count: r.count +% 1, ..r };`. A record literal of static values is a static value, so it can be a reset value, as `Slope { value: 0, step: 1 }` is.
+
+A struct also has a positional form: `Slope(0, 1)` gives the fields in the order of the declaration. The two fields of `Slope` have one type, so `Slope(1, 0)` is a swapped value with no error. The names of a record literal make such a swap visible. Thus write a record literal for a struct of three or more fields, and for two fields of one type. Keep the positional form for one field, or for two fields of different types, as in `Byte(false, held.data)` below. [The hardware style guide](../guide/hardware-style.md#one-constructor-for-each-record) gives this rule.
+
+### A part of a record register
+
+A `:=` can bind one field of a record, as it binds one element of an array. Use this form when each field has its own logic. [`track.si`](../../tests/source/book/ch05/track.si) keeps three facts about its input:
+
+```si ch05/track.si#track
+struct Stats {
+    count: UInt[8],
+    last: UInt[8],
+    seen: Bool,
+}
+module Track() {
+    input hit: Bool;
+    input x: UInt[8];
+    output stats: Stats;
+    reg r: Stats = Stats();
+    r.count := if (hit) { r.count +% 1 } else { r.count };
+    r.last := if (hit) { x } else { r.last };
+    r.seen := r.seen || hit;
+    stats := r;
+}
+```
+
+```si ch05/track.si#steps
+// STEP in=(clock$0rst true hit false x 0) out=(stats.count 0 stats.last 0 stats.seen false)
+// STEP in=(clock$0rst false hit true x 7) out=(stats.count 0 stats.last 0 stats.seen false)
+// STEP in=(clock$0rst false hit false x 9) out=(stats.count 1 stats.last 7 stats.seen true)
+// STEP in=(clock$0rst false hit true x 3) out=(stats.count 1 stats.last 7 stats.seen true)
+// STEP in=(clock$0rst false hit false x 0) out=(stats.count 2 stats.last 3 stats.seen true)
+```
+
+Each leaf of `r` has exactly one binding, and the three bindings together cover the register. A binding of the whole `r` and a binding of `r.count` both bind the leaf `r.count`, so the two together are the error `S018`.
+
+A register part without a binding does not keep its value. [`track_free.si`](../../tests/source/book/ch05/track_free.si) forgets `r.last`:
+
+```si ch05/track_free.si
+// Chapter 5: a register part without a binding does not hold its value.
+// TOP Track()
+struct Stats {
+    count: UInt[8],
+    last: UInt[8],
+    seen: Bool,
+}
+module Track() {
+    input hit: Bool;
+    input x: UInt[8];
+    output stats: Stats;
+    // expected-error S018 @+2
+    // expected-message: the register part `r.last` has no binding and does not hold; bind it, keep it with `r.last := r.last;`, or write `..r` in a whole binding
+    reg r: Stats = Stats();
+    r.count := if (hit) { r.count +% 1 } else { r.count };
+    r.seen := r.seen || hit;
+    stats := r;
+}
+```
+
+A register with no `:=` at all is `S018` too, so a part follows the same rule. A forgotten binding that held its value would give a register that never changes, with no message. The message names the two forms of a hold: `r.last := r.last;` for the part, or `..r` in one binding of the whole register.
 
 ### A struct with a parameter
 
@@ -500,7 +616,7 @@ module Top() {
     output last_color: Pixel;
     output changed: Bool;
     instance a = Hold(UInt[8], 100);
-    instance b = Hold(Pixel, Pixel(255, 255, 255));
+    instance b = Hold(Pixel, Pixel { red: 255, green: 255, blue: 255 });
     a.load := load;
     b.load := load;
     a.x := level;
@@ -681,7 +797,7 @@ module Weighted() domains() {
     input taps: [UInt[8]; 4];
     output total: UInt[8];
     let weights = powers(4);
-    let mut sum = UInt[8](0);
+    let mut sum: UInt[8] = 0;
     comptime for i in 0..weights.len() {
         sum = sum +% taps[i] *% weights[i];
     }
@@ -952,10 +1068,10 @@ struct Pixel {
     blue: UInt[8],
 }
 fn darken(p: Pixel) -> Pixel {
-    return Pixel(p.red >> 1, p.green >> 1, p.blue >> 1);
+    return Pixel { red: p.red >> 1, green: p.green >> 1, blue: p.blue >> 1 };
 }
 fn swap(p: Pixel) -> Pixel {
-    return Pixel(p.blue, p.green, p.red);
+    return Pixel { red: p.blue, green: p.green, blue: p.red };
 }
 ```
 
@@ -1000,9 +1116,11 @@ silicon names tests/source/book/ch05/pipeline.si --top 'Top()'
 | Code | Rule | Example |
 | -- | -- | -- |
 | `S005` | An index does not name a port, a register, or a wire | `array_index.si` |
+| `S007` | A record literal gives each field exactly one value | `record_missing.si` |
 | `S008` | No second change of a local in the window of a `mut` argument | `mut_window.si` |
 | `S010` | A value has the type of its use | `struct_nominal.si`, `hold_literal.si`, `hold_not_data.si`, `fn_generic.si` |
 | `S011` | A list holds no hardware value | `list_hw.si` |
 | `S014` | A `static_assert` condition is true | `hold_wide.si` |
+| `S018` | Each leaf of a register, wire, or output has exactly one binding | `track_free.si` |
 
 Chapter 6 adds the one part of a circuit that a signal can index: the memory.
