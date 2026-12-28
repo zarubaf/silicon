@@ -19,8 +19,9 @@ Ported files:
   lib/rocket/pmp.si <-  src/main/scala/rocket/PMP.scala
   lib/rocket/ibuf.si <-  src/main/scala/rocket/IBuf.scala
   lib/rocket/arbiter.si <-  src/main/scala/rocket/HellaCacheArbiter.scala
+  lib/rocket/csr.si <-  src/main/scala/rocket/CSR.scala
   lib/rocket/core.si <-  src/main/scala/rocket/CSR.scala
-  lib/rocket/core.si <-  src/main/scala/util/Counters.scala
+  lib/rocket/csr.si <-  src/main/scala/util/Counters.scala
   lib/rocket/core.si <-  src/main/scala/rocket/RocketCore.scala
   lib/rocket/decode.si <-  src/main/scala/rocket/IDecode.scala
   lib/rocket/decode.si <-  src/main/scala/rocket/Consts.scala

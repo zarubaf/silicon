@@ -114,10 +114,10 @@ const M_HFENCEG: UInt[5] = 22;
 const CSR_X: UInt[3] = 0;
 const CSR_N: UInt[3] = 0;
 const CSR_R: UInt[3] = 2;
-const CSR_I: UInt[3] = core::CMD_SYSTEM;
-const CSR_W: UInt[3] = core::CMD_WRITE;
-const CSR_S: UInt[3] = core::CMD_SET;
-const CSR_C: UInt[3] = core::CMD_CLEAR;
+const CSR_I: UInt[3] = csr::CMD_SYSTEM;
+const CSR_W: UInt[3] = csr::CMD_WRITE;
+const CSR_S: UInt[3] = csr::CMD_SET;
+const CSR_C: UInt[3] = csr::CMD_CLEAR;
 
 // One row of the Chisel table, with its columns in the order of the table.
 fn sigs(legal: Bool, fp: Bool, rocc: Bool, branch: Bool, jal: Bool, jalr: Bool, rxs2: Bool, rxs1: Bool, sel_alu2: UInt[3],
