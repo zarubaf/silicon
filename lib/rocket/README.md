@@ -298,7 +298,7 @@ The rules:
 - A response goes to the requestor of the low bits of its tag. Each requestor gets the tag without these bits.
 - `keep_clock_enabled` of the cache is true when it is true for a requestor.
 - Each requestor gets the other signals of the cache.
-- A requestor keeps the low `TAG_BITS - index_width(N)` bits of its tag. At N = 2, these are the 6 bits of the tag of the core. At N = 3 or 4, they are 5 bits. The index must leave a bit of the tag, else a `static_assert` fails.
+- A requestor keeps the low `TAG_BITS - index_width(N)` bits of its tag. The index must leave a bit of the tag, else a `static_assert` fails.
 - With one requestor, the requestor connects to the cache with no arbiter and no register, as in the Chisel source.
 
 The two registers have no reset, as in the reference. The module reads no reset, and the reference has no reset input.
@@ -521,7 +521,7 @@ The core uses `decode_completed`. It ties the inputs of `csr` that the reference
 
 The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket).
 
-Some vectors depend on the zero start of `run` (ADR 0047): those of `muldiv.si`, `arbiter.si`, `arbiter_n3.si`, and the four files `csr*.si`. The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. The vectors of `ibuf.si`, `arbiter.si`, and `arbiter_n3.si` come from models of the behavior of the two modules. A model gives the vectors of the four files `csr*.si`. It has the rules of the privileged specification, the debug specification, and the Chisel source. The model has the choices of this configuration. The vectors of `decode.si` come from a model of the Chisel tables and encodings. That model gives 0 for each free column. The vectors of `core.si` and `core_trap.si` come from an ISA model of RV32IMC in machine mode and debug mode. A change of `lib.si` needs the new digest in `rocket.deps`.
+Some vectors depend on the zero start of `run` (ADR 0047): those of `muldiv.si`, `arbiter.si`, `arbiter_n3.si`, and the four files `csr*.si`. The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. The vectors of `ibuf.si` come from a model of the behavior of `IBuf`. The vectors of `arbiter.si` and `arbiter_n3.si` come from a model of the behavior of `HellaCacheArbiter`. A model gives the vectors of the four files `csr*.si`. It has the rules of the privileged specification, the debug specification, and the Chisel source. The model has the choices of this configuration. The vectors of `decode.si` come from a model of the Chisel tables and encodings. That model gives 0 for each free column. The vectors of `core.si` and `core_trap.si` come from an ISA model of RV32IMC in machine mode and debug mode. A change of `lib.si` needs the new digest in `rocket.deps`.
 
 ## Open
 
@@ -530,6 +530,7 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of `muldiv.si`,
 - `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
 - `Rocket` has the ports of the reference, not the full interface of the Chisel class (#813).
 - Only `IBuf` and `HellaCacheArbiter` follow [the hardware style guide](../../doc/guide/hardware-style.md). The other modules keep the flat ports and registers of the reference. `RVCExpander` keeps them for its own proof.
+- The modules that do not follow the style guide yet write some values of the configuration as numbers. The rewrite of each module reads them from `config.si` ([issue #929](https://github.com/zarubaf/silicon/issues/929)).
 - The vectors of `ibuf.si` and `arbiter.si` keep the flat names, and a wrapper maps them to the records.
 - `csr` cannot be a stand-in of `Rocket` yet. The reference `CSRFile` has two clocks, and the port has one. 17 inputs and 144 outputs of the port have no partner in the reference (#801).
 - CI repeats no proof of `Rocket` against the reference (#673). The vectors of the core check the end state of a program, not the cycle of each instruction.
