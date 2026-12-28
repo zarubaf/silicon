@@ -10,6 +10,33 @@ pub use kind::{SiliconLanguage, SyntaxKind, SyntaxNode, SyntaxToken};
 pub use lexer::{LexError, Lexed, Token, is_identifier, lex};
 pub use pos::Pos;
 
+/// The names of the prelude types: the builtin types, then the prelude structs (design section
+/// 5.6), as Lean `preludeTypeNames`. A message names a user struct or enum with one of these names
+/// as `crate::X`. The tests of the resolver hold this list equal to its two tables.
+pub const TYPE_NAMES: [&str; 21] = [
+    "Bool",
+    "UInt",
+    "SInt",
+    "Nat",
+    "Int",
+    "Unit",
+    "Type",
+    "String",
+    "List",
+    "Reg",
+    "Wire",
+    "Input",
+    "Mem",
+    "Instance",
+    "Domain",
+    "ReadResponse",
+    "FieldInfo",
+    "TypeInfo",
+    "VariantInfo",
+    "PortKey",
+    "PortInfo",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;

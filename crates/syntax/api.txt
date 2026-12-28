@@ -1,3 +1,4 @@
+const syntax::TYPE_NAMES
 enum syntax::SiliconLanguage
 enum syntax::SyntaxKind
 fn syntax::is_identifier

@@ -15,7 +15,7 @@ use std::fmt;
 
 pub use form::Form;
 pub use package::Workspace;
-pub use prelude::{Prelude, RESPONSE, TYPE_NAMES};
+pub use prelude::{Prelude, RESPONSE};
 
 /// The codes of passes 2 and 3 of the front end (design section 6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
