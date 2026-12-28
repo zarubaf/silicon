@@ -1,0 +1,8 @@
+// The member `step` of the package directory `count_split`: the next value and the last value
+// of the counter.
+fn next(comptime W: Nat, count: UInt[W]) -> UInt[W] {
+    return count +% 1;
+}
+fn last(comptime W: Nat, count: UInt[W]) -> Bool {
+    return count == UInt[W]((1 << W) - 1);
+}

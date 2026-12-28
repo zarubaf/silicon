@@ -1,0 +1,17 @@
+# The package `count` against its copy as a package directory of two members. Each side has
+# its package as the root, with its map, as the pairs `proven_pkg*` have `lib/rocket/`.
+names = true
+
+[reference]
+file = "../designs/count/lib.si"
+deps = "../designs/count.deps"
+top = "Counter(8)"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/count_split/"
+deps = "../designs/count_split.deps"
+top = "Counter(8)"
+clock = "clock$0clk"
+reset = "clock$0rst"

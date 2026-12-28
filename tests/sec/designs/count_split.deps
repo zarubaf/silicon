@@ -1,0 +1,5 @@
+; The root and the package `count_split` of the pair `counter_members_package`: the package
+; directory is also the root directory of the side, as `lib/rocket/` with `lib/rocket.deps`.
+(deps
+  (root (aliases (split 0)))
+  (package 0 "count_split" "1.0.0" "path+count_split" 0e8d43822f2f63962a0ae2a8826928b95b482a2bd06ac2f54e96be866c1c992b "count_split/" (aliases)))
