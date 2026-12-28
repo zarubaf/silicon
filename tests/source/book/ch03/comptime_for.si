@@ -4,9 +4,9 @@
 module PopCount(comptime W: Nat) domains() {
     input x: UInt[W];
     output count: UInt[8];
-    let mut sum = UInt[8](0);
+    let mut sum: UInt[8] = 0;
     comptime for i in 0..W {
-        let bit = ((x >> i) & 1) == 1;
+        let bit = x[i];
         sum = if (bit) { sum +% 1 } else { sum };
     }
     count := sum;

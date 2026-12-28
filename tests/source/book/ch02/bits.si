@@ -1,0 +1,19 @@
+// Chapter 2: a bit range, a bit index, and a concatenation.
+// TOP Fields()
+// BEGIN fields
+module Fields() domains() {
+    input word: UInt[16];
+    output opcode: UInt[4];
+    output low: UInt[8];
+    output negative: Bool;
+    output swapped: UInt[16];
+    opcode := word[15:12];
+    low := word[7:0];
+    negative := word[15];
+    swapped := word[7:0] ## word[15:8];
+}
+// END fields
+// BEGIN steps
+// STEP in=(word 41394) out=(low 178 negative true opcode 10 swapped 45729)
+// STEP in=(word 3841) out=(low 1 negative false opcode 0 swapped 271)
+// END steps
