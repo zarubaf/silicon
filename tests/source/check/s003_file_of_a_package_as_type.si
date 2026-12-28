@@ -1,0 +1,9 @@
+// TOP M()
+// DEPS ../packages/members_alias.deps
+// S003 "File of a package" in a type: the path `t::time` names the file `time.si` of `timer`, not an item. The error is at the second part.
+import timer as t;
+module M() domains() {
+    // expected-error S003 @+2
+    // expected-message: `time` is a file of the package `timer`; an importer names a `pub` item without its file, as in `t::Name`
+    input x: t::time;
+}

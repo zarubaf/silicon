@@ -1,0 +1,5 @@
+; A package directory `timer` whose member `count.si` imports the package `leaf` as `c`, and whose member `time.si` holds a public constant.
+(deps
+  (root (aliases (timer 0)))
+  (package 0 "timer" "1.0.0" "path+timer" 5de89db64fed563a16ecbe6481a209e8e21a3e8a8454f1682dad25dfd9bf09a3 "members_alias/" (aliases (leaf 1)))
+  (package 1 "leaf" "1.0.0" "path+leaf" c8b0984dcb319bb2de863c08c6f75ef462b900aaa63d8f2df31e9e5dc716c4d8 "leaf/lib.si" (aliases)))

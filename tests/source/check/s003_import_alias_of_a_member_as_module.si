@@ -1,0 +1,9 @@
+// TOP M()
+// DEPS ../packages/members_alias.deps
+// S003 "No item in the package": the module path `t::c::Divider` of an `instance` does not go through the import alias `c` of a member of `timer`. The error is at the second part.
+import timer as t;
+module M() domains() {
+    // expected-error S003 @+2
+    // expected-message: the package `timer` has no item `c`; use an item that `timer` declares
+    instance d = t::c::Divider();
+}
