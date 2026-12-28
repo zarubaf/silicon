@@ -1,0 +1,18 @@
+// Chapter 5: a register part without a binding does not hold its value.
+// TOP Track()
+struct Stats {
+    count: UInt[8],
+    last: UInt[8],
+    seen: Bool,
+}
+module Track() {
+    input hit: Bool;
+    input x: UInt[8];
+    output stats: Stats;
+    // expected-error S018 @+2
+    // expected-message: the register part `r.last` has no binding and does not hold; bind it, keep it with `r.last := r.last;`, or write `..r` in a whole binding
+    reg r: Stats = Stats();
+    r.count := if (hit) { r.count +% 1 } else { r.count };
+    r.seen := r.seen || hit;
+    stats := r;
+}
