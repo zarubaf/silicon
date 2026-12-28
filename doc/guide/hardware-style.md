@@ -30,6 +30,27 @@ output imem_ready: Bool;
 
 The emitted port names are the paths of the leaves, with `$` between the steps: `imem$data$pc`.
 
+## Bundles in two directions
+
+A bundle can have fields in both directions, as `HellaCacheIO` of Rocket Chip has. The language has no type for such a bundle yet (#785). Give the bundle two records, one for each direction. Name each record for the direction of its data. Give the port of the backward record the name of the bundle and `_back`. The ready of a channel is a field of the backward record.
+
+```text
+input requestor: [ToHellaCache; N];
+output requestor_back: [FromHellaCache; N];
+```
+
+`ToHellaCache` holds the request channel `req: b::Valid[HellaCacheReq]`, and `FromHellaCache` holds `req_ready`.
+
+## Equal clients
+
+Give `N` equal clients one array port. Write the logic of one client in one `comptime for`, not a copy for each client. Make the number of clients a parameter of the module when the upstream module has it as a parameter.
+
+A record can go from one side to the other side with some changed fields. Write the update form, with the record of the other side as its base:
+
+```text
+requestor_back[i] := FromHellaCache { req_ready: arbitration.ready[i], s2_nack, resp, ..cache_back };
+```
+
 ## State as records
 
 Keep the state of one concept in one register of a record type. Give the register the shape of the concept, not of a bus. The buffer keeps one parcel of 16 bits, so its record has a field of 16 bits.
@@ -171,6 +192,8 @@ Each rewrite of a port has a proof pair of the old form against the new form, an
 
 The pairs `ibuf_records` and `ibuf_records_mutant` in `tests/sec/` show the `port` and `shared` lines.
 
+A rewrite that adds a parameter also adds a test at a value of the parameter that the reference does not have. The vectors of `arbiter_n3.si` test `HellaCacheArbiter(3)`.
+
 ## Known gaps of the language
 
 These gaps make the source longer than necessary. Each issue removes one gap:
@@ -180,6 +203,10 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 | #845 | A generic constructor does not infer its type argument | `b::Valid[Instruction](data, valid)` |
 | #846 | No `else if` | An `if` in the `else` arm, or a local for each step |
 | #847 | No direct conversion of a `Bool` to a count | `let n_buf: Parcels = if (buf_valid) { 1 } else { 0 };` |
+| #785 | No type for a bundle with fields in both directions | Two records, one for each direction |
+| #923 | No OR and no AND of the elements of a `[Bool; N]` | A `let mut` local and a `comptime for` |
+| #924 | No projection of one field over an array of records | A `let mut` array and a `comptime for` |
+| #925 | A record cannot include the fields of another record | The fields again in each record |
 
 ## What a reviewer rejects
 
