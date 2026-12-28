@@ -277,7 +277,7 @@ A replayed parcel in the buffer goes to the core as an instruction. This is also
 
 ## `HellaCacheArbiter`
 
-`HellaCacheArbiter` is the arbiter of the requestors of the data cache. `TinyRocketConfig` has two: the core is the requestor 0, and the scratchpad port of the tile is the requestor 1. The module has the full interface of the Chisel class, with the bundles of `HellaCacheIO` as records.
+`HellaCacheArbiter(N)` is the arbiter of `N` requestors of the data cache, as the Chisel class with its parameter `n`. `TinyRocketConfig` has two: the core is the requestor 0, and the scratchpad port of the tile is the requestor 1. The module has the full interface of the Chisel class, with the bundles of `HellaCacheIO` as records.
 
 The records are in the member `hellacache.si`, because the `dmem` port of `Rocket` has the same bundles. Words and physical addresses have 32 bits. A cache tag has 7 bits: the 6 bits of the tag of the core, and one bit for the index of the requestor. The configuration has no virtual memory and no separate uncached response. The member names each of these widths. [Issue #929](https://github.com/zarubaf/silicon/issues/929) asks how the package holds its configuration in one place.
 
@@ -298,10 +298,12 @@ The rules:
 - A response goes to the requestor of the low bits of its tag. Each requestor gets the tag without these bits.
 - `keep_clock_enabled` of the cache is true when it is true for a requestor.
 - Each requestor gets the other signals of the cache.
+- A requestor keeps the low `TAG_BITS - index_width(N)` bits of its tag. At N = 2, these are the 6 bits of the tag of the core. At N = 3 or 4, they are 5 bits. The index must leave a bit of the tag, else a `static_assert` fails.
+- With one requestor, the requestor connects to the cache with no arbiter and no register, as in the Chisel source.
 
 The two registers have no reset, as in the reference. The module reads no reset, and the reference has no reset input.
 
-The reference has fewer ports. The proof wrapper `Arbiter()` ties these inputs as the parent of the reference does:
+The reference has fewer ports. The proof wrapper `Arbiter()` of `HellaCacheArbiter(2)` ties these inputs as the parent of the reference does:
 
 | Input | Core (requestor 0) | Scratchpad port (requestor 1) |
 | -- | -- | -- |
