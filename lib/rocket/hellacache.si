@@ -4,37 +4,32 @@
 import base as b;
 
 // The bundles of the data cache: a port of the bundles of `HellaCacheIO` of
-// src/main/scala/rocket/HellaCache.scala (Apache-2.0 AND BSD-3-Clause) as records. The arbiter and
-// the core use them.
+// src/main/scala/rocket/HellaCache.scala (Apache-2.0 AND BSD-3-Clause) as records. The arbiter
+// uses them, and the data cache port of the core will use them. The widths of the fields follow
+// from the values of `config.si`.
 
-// TODO(#929): the configuration of the package in one place.
-// The widths of this configuration. A physical address has 32 bits, and a data word has 32 bits.
-const PADDR_BITS: Nat = 32;
-const WORD_BITS: Nat = 32;
-type Address = UInt[PADDR_BITS];
-type Word = UInt[WORD_BITS];
-// One bit for each byte of a word.
-type ByteMask = UInt[WORD_BITS / 8];
-// The base-2 logarithm of the bytes of an access, from 0 to that of a word.
-type Size = UInt[b::log2_ceil(b::log2_ceil(WORD_BITS / 8) + 1)];
+// The data of the data cache. Its width is `coreDataBits` upstream: the register width, or the
+// width of a floating-point register when that is wider. The configuration has no FPU.
+const DATA_BITS: Nat = config::XLEN;
+type Data = UInt[DATA_BITS];
+// One bit for each byte of the data.
+type ByteMask = UInt[DATA_BITS / 8];
+// The base-2 logarithm of the bytes of an access, from 0 to that of the data.
+type Size = UInt[b::log2_ceil(b::log2_ceil(DATA_BITS / 8) + 1)];
+// A tag of the data cache holds the tag of a request of the core and the index of its requestor.
+const DCACHE_TAG_BITS: Nat = config::CORE_TAG_BITS + b::index_width(config::DCACHE_PORTS);
+type DCacheTag = UInt[DCACHE_TAG_BITS];
+
 // A privilege level of the privileged specification: U, S, H, or M.
 type Privilege = UInt[2];
 // The code of a memory operation, as the constants `M_*` of the decode give it.
 type MemoryCommand = UInt[5];
 
-// A cache tag holds the tag of a request of the core and the index of its requestor. The tile has
-// two requestors of the data cache, the core and the scratchpad port, so the index has one bit.
-// Each port of the cache has a tag of this width.
-const CORE_TAG_BITS: Nat = 6;
-const DCACHE_PORTS: Nat = 2;
-const TAG_BITS: Nat = CORE_TAG_BITS + b::index_width(DCACHE_PORTS);
-type Tag = UInt[TAG_BITS];
-
 // A request to the data cache. `dprv` is the privilege of the access. The configuration has no
 // virtual memory, so the request has no `idx`.
 pub struct HellaCacheReq {
-    addr: Address,
-    tag: Tag,
+    addr: config::PAddr,
+    tag: DCacheTag,
     cmd: MemoryCommand,
     size: Size,
     signed: Bool,
@@ -44,13 +39,13 @@ pub struct HellaCacheReq {
     no_resp: Bool,
     no_alloc: Bool,
     no_xcpt: Bool,
-    data: Word,
+    data: Data,
     mask: ByteMask,
 }
 
 // The data of a store, one cycle after its request.
 pub struct HellaCacheWriteData {
-    data: Word,
+    data: Data,
     mask: ByteMask,
 }
 
@@ -58,20 +53,20 @@ pub struct HellaCacheWriteData {
 // A response of the data cache: the fields of its request, the loaded data, and the forms of the
 // data before the alignment and of the stored data.
 pub struct HellaCacheResp {
-    addr: Address,
-    tag: Tag,
+    addr: config::PAddr,
+    tag: DCacheTag,
     cmd: MemoryCommand,
     size: Size,
     signed: Bool,
     dprv: Privilege,
     dv: Bool,
-    data: Word,
+    data: Data,
     mask: ByteMask,
     replay: Bool,
     has_data: Bool,
-    data_word_bypass: Word,
-    data_raw: Word,
-    store_data: Word,
+    data_word_bypass: Data,
+    data_raw: Data,
+    store_data: Data,
 }
 
 // The exceptions of an access in stage 2: misaligned, page fault, guest page fault, and access
@@ -120,11 +115,11 @@ pub struct FromHellaCache {
     s2_nack: Bool,
     s2_nack_cause_raw: Bool,
     s2_uncached: Bool,
-    s2_paddr: Address,
+    s2_paddr: config::PAddr,
     resp: b::Valid[HellaCacheResp],
     replay_next: Bool,
     s2_xcpt: HellaCacheExceptions,
-    s2_gpa: Address,
+    s2_gpa: config::PAddr,
     s2_gpa_is_pte: Bool,
     ordered: Bool,
     store_pending: Bool,
