@@ -1,5 +1,6 @@
 enum package::Code
 fn package::check
+fn package::expand_in
 fn package::is_member
 fn package::listed
 fn package::listing
@@ -7,6 +8,7 @@ fn package::mark
 fn package::member_form
 fn package::sha256::hash
 fn package::sha256::hex
+fn package::stemmed
 fn package::unmark
 method package::Extern::fields
 method package::Map::check_digests

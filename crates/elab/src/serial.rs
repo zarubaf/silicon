@@ -191,12 +191,26 @@ fn push_list<'a>(work: &mut Vec<Item<'a>>, items: impl DoubleEndedIterator<Item 
     }
 }
 
+/// Writes the name `x` of an item (`package::unmark`) with `s::` in place of the mark of each
+/// stem (`package::stemmed`), as Lean `Package.plainName`. The mark and `s::` have one length.
+fn write_name<S: Sink>(out: &mut S, x: &str) {
+    for (k, part) in x.split('\u{4}').enumerate() {
+        if k > 0 {
+            out.write_str("::").unwrap_or_default();
+        }
+        for piece in part.split('\u{3}') {
+            out.write_str(piece).unwrap_or_default();
+        }
+    }
+}
+
 /// Writes `first` into `out`.
 pub(crate) fn write<S: Sink>(tys: &Types, first: Item<'_>, out: &mut S) {
     let mut work = vec![first];
     while let Some(item) = work.pop() {
         match item {
-            Item::Text(s) | Item::Name(s) => out.write_str(s).unwrap_or_default(),
+            Item::Text(s) => out.write_str(s).unwrap_or_default(),
+            Item::Name(s) => write_name(out, s),
             Item::Quoted(s) => out.quoted(s),
             Item::Int(n) => out.int(n),
             Item::EnumRest(tag, payload) => {
@@ -288,7 +302,7 @@ fn type_node<'a, S: Sink>(tys: &'a Types, ty: &'a Ty, out: &mut S, work: &mut Ve
         Ty::Enum(e) => {
             let (package, name) = PackageToken::of_item(tys.enum_name(*e));
             write!(out, "(enum {} ", tys.token(package)).unwrap_or_default();
-            out.write_str(name).unwrap_or_default();
+            write_name(out, name);
             out.write_str(" ())").unwrap_or_default();
         }
         Ty::Struct(s) if tys.spec(*s).generated().is_some() => {
@@ -370,7 +384,9 @@ fn value_node<'a, S: Sink>(tys: &Types, v: &'a Value, out: &mut S, work: &mut Ve
         Value::Tuple(_, xs) => container(out, work, "(tuple ", None, xs),
         Value::Function(item, _) => {
             let (package, name) = PackageToken::of_item(tys.fn_name(*item));
-            write!(out, "(function {} {name})", tys.token(package)).unwrap_or_default();
+            write!(out, "(function {} ", tys.token(package)).unwrap_or_default();
+            write_name(out, name);
+            out.write_str(")").unwrap_or_default();
         }
         Value::Enum(t, tag, payload) => {
             out.write_str("(enum ").unwrap_or_default();

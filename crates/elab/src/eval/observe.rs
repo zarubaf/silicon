@@ -190,6 +190,12 @@ impl Evaluator<'_> {
         self.line(pos, &message, self.store.seen(&value), &mut text);
         #[cfg(test)]
         crate::counters::add(crate::counters::Count::Recorded, 1);
+        // Each record is one message, so it takes its own level of the package prefixes, and it
+        // prints as the file of the call reads it, as Lean `Eval.diagnose`.
+        let own = (self.file.package_of(pos.file) == 0)
+            .then(|| self.file.stem(pos.file))
+            .flatten();
+        let text = package::expand_in(self.file.ids(), own, &text).into_owned();
         self.records.push(text);
         Ok(Some(Out::Made(crate::hw::Val::Static(Value::Unit))))
     }
