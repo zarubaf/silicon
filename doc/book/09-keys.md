@@ -149,16 +149,18 @@ The prelude has a struct for this case, and an `as` key takes its value:
 struct PortKey { name: String, indexed: Bool, index: Nat }
 ```
 
-- `PortKey(n, false, 0)` is the port with the public name `n`. It is the same key as the string `n`.
-- `PortKey(n, true, k)` is the entry `k` of the family `n`.
+- `PortKey { name: n, indexed: false, index: 0 }` is the port with the public name `n`. It is the same key as the string `n`.
+- `PortKey { name: n, indexed: true, index: k }` is the entry `k` of the family `n`.
+
+A record literal names each field, as chapter 5 shows, so a reader sees which value is the index.
 
 [`bus.si`](../../tests/source/book/ch09/bus.si) has a helper that declares one lane of one side of a bus:
 
 ```si ch09/bus.si#lane
 fn lane(comptime Side: String, comptime k: Nat, free: Bool) -> (Bool, UInt[8]) {
-    input valid: Bool as PortKey(Side + "_valid", true, k);
-    input word: UInt[8] as PortKey(Side + "_word", true, k);
-    output taken: Bool as PortKey(Side + "_taken", true, k);
+    input valid: Bool as PortKey { name: Side + "_valid", indexed: true, index: k };
+    input word: UInt[8] as PortKey { name: Side + "_word", indexed: true, index: k };
+    output taken: Bool as PortKey { name: Side + "_taken", indexed: true, index: k };
     let wins = valid && free;
     taken := wins;
     return (wins, word);
@@ -222,7 +224,7 @@ The module has six families with two entries each, and the two ports of its body
 
 In the first step, a fast lane and both slow lanes are valid, and the fast lane wins. In the second step, only the slow lane 1 is valid.
 
-An entry from a `PortKey` joins the family of that name. The entry `PortKey("fast_valid", true, 0)` and a declaration `input fast_valid[0]: Bool;` in one module are thus one key two times, which is the error `S019`.
+An entry from a `PortKey` joins the family of that name. The entry `PortKey { name: "fast_valid", indexed: true, index: 0 }` and a declaration `input fast_valid[0]: Bool;` in one module are thus one key two times, which is the error `S019`.
 
 The body of `Bus` cannot write `fast_valid[0]`. The name of a family is in scope only in a body that holds an indexed declaration with that name. Here, no such declaration exists: the helper made the entries from a string. The helper returns what the module needs. A parent has no such limit, as a later section shows.
 

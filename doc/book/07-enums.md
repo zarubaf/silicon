@@ -498,7 +498,7 @@ module Sender() {
     line := match (state) {
         State::Idle => true,
         State::Start(_) => false,
-        State::Data(_, word) => (word & 1) == 1,
+        State::Data(_, word) => word[0],
         State::Stop => true,
     };
     ready := match (state) {
@@ -512,7 +512,7 @@ Read the design in four steps:
 
 1. **The states.** `Start` holds the byte while the start bit is on the line. `Data` holds two values: the number of bits that remain after this one, and the bits that are not sent yet.
 2. **The next state.** `Idle` takes the byte when `send` is true. `Data` shifts its word one place to the right in each cycle, so the next bit is always the lowest bit. After 8 cycles, `left` is 0, and the machine goes to `Stop`.
-3. **The line.** The third arm binds only the second payload value. The lowest bit of `word` is the bit on the line.
+3. **The line.** The third arm binds only the second payload value. The lowest bit of `word` is the bit on the line, and `word[0]` gives it as a `Bool`.
 4. **The coverage.** The enum declares each tag of `UInt[2]`. The first two `match` expressions name each variant, so they have no `_` arm. A `_` arm there is the error of `wild_unused.si`.
 
 The module has no register for the byte and no bit counter. Both are payloads of the states that use them. The command `eval` shows how the two values of `Data` share the payload part:

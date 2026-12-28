@@ -29,7 +29,7 @@ A name can be a SystemVerilog keyword, for example `edge` or `byte`. The SystemV
 | `a - b`, `a * b` | `difference := a -% b;` | Both operands have one type, and the result has that type and wraps | [2](02-hardware-basics.md#operators) |
 | A size cast such as `12'(sample)` | `resize(UInt[12], sample)` | An operator and a `:=` do not change a width. `resize` does | [2](02-hardware-basics.md#one-type-for-both-operands) |
 | `$unsigned(s)` | `pattern := reinterpret(UInt[8], s);` | `resize` keeps the sign, and `reinterpret` changes it | [2](02-hardware-basics.md#one-type-for-both-operands) |
-| A sized literal such as `32'd3` | `~3.u(32)` | A literal has no width. `v.u(W)` and `v.s(W)` give one where no use gives the type | [2](02-hardware-basics.md#a-literal-with-a-width) |
+| A sized literal such as `32'd3` | `3.u(32)` | A literal has no width. `v.u(W)` and `v.s(W)` give one where no use gives the type | [2](02-hardware-basics.md#a-literal-with-a-width) |
 | `32'hFFFF_F000` | `page := address & 0xFFFF_F000;` | The operand gives the literal its type. `_` groups the digits | [2](02-hardware-basics.md#a-literal-with-a-width) |
 | A part select `word[15:12]` and a bit select `word[15]` | `opcode := word[15:12];` | A bit index gives a `Bool`. Only a `UInt` takes the forms | [2](02-hardware-basics.md#bit-ranges-and-concatenation) |
 | A concatenation `{a, b}` | `swapped := word[7:0] ## word[15:8];` | The first operand gives the high bits. A literal operand needs a width | [2](02-hardware-basics.md#bit-ranges-and-concatenation) |
