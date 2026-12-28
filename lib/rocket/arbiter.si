@@ -1,9 +1,74 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
 // A member of the package `rocket`. Each section names its upstream file of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
+import base as b;
+import util as util;
 
 // `HellaCacheArbiter`: a port of src/main/scala/rocket/HellaCacheArbiter.scala (Apache-2.0 AND
-// BSD-3-Clause).
+// BSD-3-Clause). Its bundles are the records of `hellacache.si`.
+
+// The cache sees the tag of a requestor with the index of the requestor in its `W` low bits, so
+// that the response finds its way back. The top bits of the tag of the requestor fall off.
+fn tag_of(comptime W: Nat, tag: hellacache::Tag, id: UInt[W]) -> hellacache::Tag {
+    return tag[hellacache::TAG_BITS - W - 1:0] ## id;
+}
+
+// The arbiter of the data cache in front of the requestors of the tile: the core (0) and the
+// scratchpad port (1).
+//
+// A requestor with a lower index wins, and the cache sees the request of the winner. The cache
+// answers in its stages 1 and 2 to the request of one and two cycles ago, so the arbiter keeps the
+// winner of these two cycles: the kill and the store data of stage 1 come from the requestor of
+// `s1_id`, and the kill and the nack of stage 2 belong to the requestor of `s2_id`. A response
+// finds its requestor by its tag. Each requestor sees the other signals of the cache unchanged.
+pub module HellaCacheArbiter() {
+    let N = hellacache::DCACHE_PORTS;
+    input requestor: [hellacache::ToHellaCache; N];
+    output requestor_back: [hellacache::FromHellaCache; N];
+    // `mem` in Chisel, which is a keyword here.
+    output cache: hellacache::ToHellaCache;
+    input cache_back: hellacache::FromHellaCache;
+    let ID_BITS = b::index_width(N);
+    reg s1_id: UInt[ID_BITS] = _;
+    reg s2_id: UInt[ID_BITS] = _;
+
+    let mut requests = [b::Valid[hellacache::HellaCacheReq]; N]();
+    let mut keep_clock_enabled = false;
+    comptime for i in 0..N {
+        // TODO(#924): the requests are the field `req` of each requestor.
+        requests[i] = requestor[i].req;
+        // TODO(#923): the OR of the field of each requestor.
+        keep_clock_enabled = keep_clock_enabled || requestor[i].keep_clock_enabled;
+    }
+    let arbitration = util::priority_arbiter(requests, cache_back.req_ready);
+    let winner = arbitration.out.data;
+    let req = hellacache::HellaCacheReq { tag: tag_of(winner.tag, arbitration.chosen), ..winner };
+    let s1 = b::select_or(requestor, s1_id, requestor[0]);
+    let s2 = b::select_or(requestor, s2_id, requestor[0]);
+
+    let resp = cache_back.resp;
+    let resp_id = resp.data.tag[ID_BITS - 1:0];
+    let resp_data = hellacache::HellaCacheResp { tag: resp.data.tag >> ID_BITS, ..resp.data };
+
+    s1_id := arbitration.chosen;
+    s2_id := s1_id;
+
+    cache := hellacache::ToHellaCache {
+        req: b::Valid[hellacache::HellaCacheReq](req, arbitration.out.valid),
+        s1_kill: s1.s1_kill,
+        s1_data: s1.s1_data,
+        s2_kill: s2.s2_kill,
+        keep_clock_enabled,
+    };
+    comptime for i in 0..N {
+        requestor_back[i] := hellacache::FromHellaCache {
+            req_ready: arbitration.ready[i],
+            s2_nack: cache_back.s2_nack && s2_id == i,
+            resp: b::Valid[hellacache::HellaCacheResp](resp_data, resp.valid && resp_id == i),
+            ..cache_back
+        };
+    }
+}
 
 // The fields of `HellaCacheIO` of the Chisel source for `TinyRocketConfig`: words of 32 bits, cache
 // tags of 7 bits, no virtual memory (no field `idx`), and no separate uncached response.
@@ -312,49 +377,6 @@ fn back_out(comptime P: String, c: CacheBack) -> () {
     empty_after_store := c.perf.storeBufferEmptyAfterStore;
     clock_enabled := c.clock_enabled;
     return ();
-}
-
-// The arbiter of the data cache of the Rocket tile with two requestors, as `TinyRocketConfig` has
-// it: the core (0) and the scratchpad port (1). The requestor 0 wins. The low bit of a cache tag
-// names the requestor, so a response goes back to the requestor of its tag. `s1_id` and `s2_id`
-// name the requestor of the request one and two cycles ago, so the signals of stage 1 and 2 come
-// from and go to that requestor. The ports are those of the Chisel class: `io_requestor_N_*` and
-// `io_mem_*`, each with the fields of `HellaCacheIO`.
-pub module HellaCacheArbiter() {
-    reg s1_id: UInt[1] = _;
-    reg s2_id: UInt[1] = _;
-
-    let core = front_in("io_requestor_0");
-    let scratchpad = front_in("io_requestor_1");
-    let cache = back_in("io_mem");
-
-    // A cache tag is the tag of the requestor with the number of the requestor in the low bit.
-    let first = core.valid;
-    let c = if (first) { core.bits } else { scratchpad.bits };
-    let id: UInt[1] = if (first) { 0 } else { 1 };
-    let tag = c.tag[5:0] ## id;
-    let request = CacheRequest(c.addr, tag, c.cmd, c.size, c.signed, c.dprv, c.dv, c.phys, c.no_resp, c.no_alloc, c.no_xcpt, c.data, c.mask);
-    s1_id := id;
-    s2_id := s1_id;
-
-    let stage_1 = if (s1_id == 0) { core } else { scratchpad };
-    let stage_2 = if (s2_id == 0) { core } else { scratchpad };
-    front_out("io_mem", CacheFront(first || scratchpad.valid, request, stage_1.s1_kill, stage_1.s1_data, stage_1.s1_mask,
-        stage_2.s2_kill, core.keep_clock_enabled || scratchpad.keep_clock_enabled));
-
-    // Each requestor sees the signals of the cache, with its own nack and response, and the tag
-    // without the bit of the requestor.
-    let r = cache.resp;
-    let resp = CacheResponse(r.addr, r.tag >> 1, r.cmd, r.size, r.signed, r.dprv, r.dv, r.data, r.mask, r.replay, r.has_data,
-        r.data_word_bypass, r.data_raw, r.store_data);
-    let to_scratchpad = r.tag[0];
-    let k = cache;
-    back_out("io_requestor_0", CacheBack(k.req_ready, k.s2_nack && s2_id == 0, k.s2_nack_cause_raw, k.s2_uncached, k.s2_paddr,
-        k.resp_valid && !to_scratchpad, resp, k.replay_next, k.s2_xcpt, k.s2_gpa, k.s2_gpa_is_pte, k.ordered, k.store_pending,
-        k.perf, k.clock_enabled));
-    back_out("io_requestor_1", CacheBack(k.req_ready && !first, k.s2_nack && s2_id == 1, k.s2_nack_cause_raw, k.s2_uncached,
-        k.s2_paddr, k.resp_valid && to_scratchpad, resp, k.replay_next, k.s2_xcpt, k.s2_gpa, k.s2_gpa_is_pte, k.ordered,
-        k.store_pending, k.perf, k.clock_enabled));
 }
 
 // `HellaCacheArbiter` with its flat ports, for its tests while the module moves to records (#922).

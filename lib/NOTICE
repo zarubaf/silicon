@@ -18,6 +18,7 @@ Ported files:
   lib/rocket/rvc.si        <-  src/main/scala/rocket/RVC.scala
   lib/rocket/pmp.si        <-  src/main/scala/rocket/PMP.scala
   lib/rocket/ibuf.si       <-  src/main/scala/rocket/IBuf.scala
+  lib/rocket/hellacache.si <-  src/main/scala/rocket/HellaCache.scala
   lib/rocket/arbiter.si    <-  src/main/scala/rocket/HellaCacheArbiter.scala
   lib/rocket/csr.si        <-  src/main/scala/rocket/CSR.scala
   lib/rocket/csr.si        <-  src/main/scala/util/Counters.scala
@@ -29,14 +30,14 @@ Ported files:
   lib/rocket/decode.si     <-  src/main/scala/rocket/CustomInstructions.scala
   lib/rocket/core.si       <-  src/main/scala/rocket/AMOALU.scala
 
-The upstream files Multiplier.scala, ALU.scala, HellaCacheArbiter.scala,
-CSR.scala, Counters.scala, RocketCore.scala, IDecode.scala,
-Instructions.scala, Instructions32.scala, CustomInstructions.scala, and
-AMOALU.scala have the header lines
+The upstream files Multiplier.scala, ALU.scala, HellaCache.scala,
+HellaCacheArbiter.scala, CSR.scala, Counters.scala, RocketCore.scala,
+IDecode.scala, Instructions.scala, Instructions32.scala,
+CustomInstructions.scala, and AMOALU.scala have the header lines
   // See LICENSE.Berkeley for license details.
   // See LICENSE.SiFive for license details.
-(ALU.scala, CSR.scala, IDecode.scala, AMOALU.scala, and the three files of
-instructions have them in the other order). Thus their ports have the SPDX expression
+(ALU.scala, HellaCache.scala, CSR.scala, IDecode.scala, AMOALU.scala, and the
+three files of instructions have them in the other order). Thus their ports have the SPDX expression
 "Apache-2.0 AND BSD-3-Clause". Consts.scala has only the line that names
 LICENSE.Berkeley. Thus its port is "BSD-3-Clause". The text of
 LICENSE.Berkeley is a BSD license with three clauses. BSD-3-Clause is the
