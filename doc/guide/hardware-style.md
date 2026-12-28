@@ -150,12 +150,14 @@ Do not name an import alias `u` or `s` in a file that uses the width call. An im
 
 ## File and section structure of a package
 
-A package is one file today. That file grows only until packages with more than one file land (issue #840). Give each module a section, in this order:
+A package is a directory, and each `.si` file of it is a member with its own namespace ([ADR 0051](../adr/0051-a-package-is-a-directory-and-each-file-is-a-namespace.md)). Give each ported module its own member. Put the records and the constants that two or more members use into a member of their own. [Chapter 10 of the book](../book/10-packages.md#how-to-lay-out-a-package) gives the rules for the names of the members. Write each member in this order:
 
 1. A comment line that names the upstream file and its license.
 2. The records of the interface, then the private records of the state.
 3. The constants and the functions.
 4. The module, with a comment that tells the algorithm, not the signals.
+
+Mark only the interface with `pub`. A user names a `pub` item without its member, so give it a name that is clear alone, for example `decode_completed`.
 
 A comment tells why. It does not narrate a signal.
 
@@ -178,7 +180,6 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 | #845 | A generic constructor does not infer its type argument | `b::Valid[Instruction](data, valid)` |
 | #846 | No `else if` | An `if` in the `else` arm, or a local for each step |
 | #847 | No direct conversion of a `Bool` to a count | `let n_buf: Parcels = if (buf_valid) { 1 } else { 0 };` |
-| #840 | A package is one file | One section for each module |
 
 ## What a reviewer rejects
 
