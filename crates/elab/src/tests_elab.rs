@@ -1497,3 +1497,39 @@ fn the_file_field_pays_its_bytes() {
         Err("S015".to_owned())
     );
 }
+
+/// A chain of `n` `type` items for the package `one`: `T0` is `UInt[8]`, and each later item
+/// holds the one before it at the depth `d`, inside `d` array types of one element.
+fn alias_chain(n: usize, d: usize, mark: &str) -> String {
+    let mut text = format!("{mark}type T0 = UInt[8];\n");
+    for k in 1..n {
+        let _ = writeln!(
+            text,
+            "{mark}type T{k} = {}T{}{};",
+            "[".repeat(d),
+            k - 1,
+            "; 1]".repeat(d)
+        );
+    }
+    text
+}
+
+/// The scan sizes the stack of the evaluator (`NestedStack`). A use of a `type` item starts a
+/// nested evaluation, also when the item is in a package: a chain of `type` items in a package
+/// gives the stack of the same chain in the root.
+#[test]
+fn a_type_item_of_a_package_sizes_the_stack_as_one_of_the_root() {
+    let (n, d) = (4, 40);
+    let root = format!("{}const K: Type = T{};\n", alias_chain(n, d, ""), n - 1);
+    let Ok(local) = resolve::resolve_files(Workspace::from(parse::parse(&root).ok().unwrap()))
+    else {
+        panic!("the root must resolve")
+    };
+    let package = alias_chain(n, d, "pub ");
+    let user = format!("import one as a;\nconst K: Type = a::T{};\n", n - 1);
+    let dep = workspace(&user, &[("path+one", &package)]);
+    assert_eq!(
+        format!("{:?}", crate::scan::of(&local, None).stack),
+        format!("{:?}", crate::scan::of(&dep, None).stack)
+    );
+}
