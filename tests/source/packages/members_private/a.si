@@ -1,0 +1,7 @@
+// A private helper and a `pub` function that uses the helper of the other member.
+fn gate(x: UInt[4]) -> UInt[4] {
+    return x;
+}
+pub fn pass(x: UInt[4]) -> UInt[4] {
+    return b::step(x);
+}

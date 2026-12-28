@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/members_no_item.deps
+// expected-error S003 @members_no_item/blink.si:3
+// expected-message: the file `members_no_item/phase.si` has no item `LIMIT`; use an item that `members_no_item/phase.si` declares
+// S003 "No item in the file" (F83): a path `stem::x` names an item of the member `stem`.
+module M() domains() {
+}

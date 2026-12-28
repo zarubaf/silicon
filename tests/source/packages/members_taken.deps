@@ -1,0 +1,4 @@
+; A package directory with an enum that has the name of a member.
+(deps
+  (root (aliases (p 0)))
+  (package 0 "p" "1.0.0" "path+p" 60f7c80686637a5326df9927ceaaf2be43c5bbd81f39a2a905cfe4a016f1eac7 "members_taken/" (aliases)))

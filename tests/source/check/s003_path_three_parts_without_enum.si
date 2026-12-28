@@ -5,6 +5,6 @@ import lib as a;
 module M() domains() {
     output y: UInt[4];
     // expected-error S003 @+2
-    // expected-message: `a::K` is not an enum or an import, so `a::K::V` names nothing; use the name of an enum or of an import
+    // expected-message: `a::K` is not an enum, an import, or a file of this package, so `a::K::V` names nothing; use the name of an enum, an import, or a file
     y := a::K::V;
 }

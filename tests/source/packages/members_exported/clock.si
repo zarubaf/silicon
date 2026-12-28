@@ -1,0 +1,5 @@
+// A second time type and a second bound (ADR 0051, example 3).
+pub struct Time {
+    hours: UInt[5],
+}
+const TENS: Nat = 6;

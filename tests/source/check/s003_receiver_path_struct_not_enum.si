@@ -6,6 +6,6 @@ module M() domains() {
     input x: UInt[4];
     output y: UInt[4];
     // expected-error S003 @+2
-    // expected-message: `r::Pair` is not an enum or an import, so `r::Pair::A` names nothing; use the name of an enum or of an import
+    // expected-message: `r::Pair` is not an enum, an import, or a file of this package, so `r::Pair::A` names nothing; use the name of an enum, an import, or a file
     y := x.r::Pair::A();
 }

@@ -1,0 +1,4 @@
+// The second member: a private helper that `a.si` names through `b::`.
+fn step(x: UInt[4]) -> UInt[4] {
+    return a::gate(x);
+}

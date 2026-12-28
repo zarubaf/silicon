@@ -1,0 +1,4 @@
+; A package directory with a path to no item of a member.
+(deps
+  (root (aliases (p 0)))
+  (package 0 "p" "1.0.0" "path+p" e2b7bfab948412fe815ba8128a576899288f388e0aad52e7b841a84486fb9b79 "members_no_item/" (aliases)))

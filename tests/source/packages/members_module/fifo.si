@@ -1,0 +1,3 @@
+// A private module `Queue`: module names are unique in a package, with or without `pub`.
+module Queue() domains() {
+}

@@ -1,0 +1,4 @@
+; A package directory whose members name their private items through their stems.
+(deps
+  (root (aliases (p 0)))
+  (package 0 "p" "1.0.0" "path+p" ab4cdbbb1f1602e0457fe8c3977ab3dc55009b05b7de3a34aa02e42068f6293c "members_private/" (aliases)))

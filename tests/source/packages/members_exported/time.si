@@ -1,0 +1,7 @@
+// The time value and the bounds of its digits (ADR 0051, example 1).
+pub struct Time {
+    ones: UInt[4],
+    tens: UInt[4],
+}
+const ONES: Nat = 10;
+const TENS: Nat = 6;

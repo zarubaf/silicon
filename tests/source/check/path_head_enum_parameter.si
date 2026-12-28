@@ -1,0 +1,7 @@
+// The rule "Head of a path" (F83): a parameter named `Op` does not hide the enum item `Op` in a path.
+// TOP M(3)
+enum Op: UInt[1] { Add = 0, Sub = 1 }
+module M(comptime Op: Nat) {
+    output y: UInt[2];
+    y := match (Op::Add) { Op::Add => 1, Op::Sub => 0 };
+}

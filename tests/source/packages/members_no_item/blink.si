@@ -1,0 +1,4 @@
+// A path to an item that the member `phase.si` does not declare.
+pub fn high(v: UInt[4]) -> Bool {
+    return v >= phase::LIMIT;
+}

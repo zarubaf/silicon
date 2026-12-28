@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/members_private.deps
+// S003 "Private item": the members of `p` name the private helpers of each other through their stems, but the root sees only the `pub` items of the package, flat.
+import p as p;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `gate` is private to the package `p`; mark it `pub` in `p`, or use a `pub` item
+    y := p::gate(x);
+}

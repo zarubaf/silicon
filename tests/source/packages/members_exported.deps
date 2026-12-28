@@ -1,0 +1,4 @@
+; A package directory with one pub name in two members (slice 4b of #840).
+(deps
+  (root (aliases (p 0)))
+  (package 0 "p" "1.0.0" "path+p" 2fee8da3d6072246f2c35ed4f82169463f17ce32989c4343fd8fab9fe60936e4 "members_exported/" (aliases)))
