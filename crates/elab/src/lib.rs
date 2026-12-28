@@ -313,7 +313,7 @@ fn top_selection(
             "the top selection `{top}` is not a module name with literal arguments"
         ))
     };
-    let parsed = match parse::parse_expr(top, depth) {
+    let parsed = match parse::parse_expr(top, depth, file.command_file()) {
         Ok(Ok(parsed)) => parsed,
         Ok(Err(_)) | Err(parse::DepthError::Range(_)) => return Err(bad()),
         Err(parse::DepthError::Stack(e)) => return Err(Abort::Stack(e)),

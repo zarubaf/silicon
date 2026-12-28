@@ -280,12 +280,20 @@ impl Resolved {
     }
 
     /// The package number of the file with the index `file`, as Lean `Package.packageOf`: the
-    /// mark and the token of its items (`package::mark`). The table of the workspace covers each
-    /// of its files, so no file is outside it, and the value 0 of the root for a missing entry
-    /// names no other package.
+    /// mark and the token of its items (`package::mark`). The table covers each file of the
+    /// workspace. The command line (`command_file`) is outside it and gives the root, the
+    /// package 0. The expression of `eval` and the top selection belong to the root.
     #[must_use]
     pub fn package_of(&self, file: usize) -> usize {
         self.table.get(file).map_or(0, |f| f.package)
+    }
+
+    /// The file index of the command line, as Lean `Workspace.commandFile`: the index after the
+    /// last file. The file table has no entry for it, so a position of the command line has no
+    /// path in an error line (section 8).
+    #[must_use]
+    pub fn command_file(&self) -> usize {
+        self.table.len()
     }
 
     /// The stem of the file with the index `file` when it is a member of a directory (section
