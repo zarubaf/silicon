@@ -748,7 +748,8 @@ its stem.
     let w := workspace m #[⟨some "top.si", "r"⟩] #[#[⟨some "csr.si", "f0"⟩], #[{ file := "f1" }]]
     w.table == #[⟨0, some "top.si", some "top"⟩, ⟨1, some "a/csr.si", some "csr"⟩,
       ⟨2, some "b.si", none⟩] &&
-      itemName w.table 0 "S" == "top::S" && itemName w.table 1 "S" == mark 1 "csr::S" &&
+      itemName w.table 0 "S" == stemmed "top" "S" &&
+      itemName w.table 1 "S" == mark 1 (stemmed "csr" "S") &&
       itemName w.table 2 "S" == mark 2 "S" && w.path? 0 == some "top.si"
   | .error _ => false
 
@@ -850,15 +851,42 @@ def two (a b : Pkg String) : Workspace String := { root := #[{ file := "" }], pa
 #guard unmark (mark 2 "S") == (2, "S")
 #guard unmark "S" == (0, "S")
 #guard Token.ofPackage 0 == .root && Token.ofPackage 3 == .package 3
-#guard (two (pkgAt "a" "1" "s") (pkgAt "b" "1" "s")).expand
+#guard (two (pkgAt "a" "1" "s") (pkgAt "b" "1" "s")).expand 0
     ("`" ++ mark 1 "S" ++ "` and `" ++ mark 2 "T" ++ "`") == "`a::S` and `b::T`"
-#guard (two (pkgAt "a" "1" "s") (pkgAt "a" "2" "s")).expand
+#guard (two (pkgAt "a" "1" "s") (pkgAt "a" "2" "s")).expand 0
     ("`" ++ mark 1 "S" ++ "` and `" ++ mark 2 "S" ++ "`") == "`a@1::S` and `a@2::S`"
-#guard (two (pkgAt "a" "1" "s") (pkgAt "a" "1" "t")).expand
+#guard (two (pkgAt "a" "1" "s") (pkgAt "a" "1" "t")).expand 0
     ("`" ++ mark 1 "S" ++ "` and `" ++ mark 2 "S" ++ "`") == "`a@1(s)::S` and `a@1(t)::S`"
-#guard (two (pkgAt "a" "1" "s") (pkgAt "a" "2" "s")).expand ("`" ++ mark 1 "S" ++ "`") ==
+#guard (two (pkgAt "a" "1" "s") (pkgAt "a" "2" "s")).expand 0 ("`" ++ mark 1 "S" ++ "`") ==
   "`a::S`"
-#guard (two (pkgAt "a" "1" "s") (pkgAt "b" "1" "s")).expand "no mark" == "no mark"
-#guard (two (pkgAt "a" "1" "s") (pkgAt "b" "1" "s")).expand ("x \x0112") == "x "
+#guard (two (pkgAt "a" "1" "s") (pkgAt "b" "1" "s")).expand 0 "no mark" == "no mark"
+#guard (two (pkgAt "a" "1" "s") (pkgAt "b" "1" "s")).expand 0 ("x \x0112") == "x "
+
+/-!
+The message form of an item of a member (section 5.6, F83). The stem of a member is a mark of one
+length with `s::`, and a serialization prints it as `s::`. In the member `alu` of the root, an
+item of `alu` prints bare and an item of `csr` prints `csr::x`. Outside a member of the root,
+each item of a member of the root prints its stem. An item of a package prints its member only
+when two items of the package print one text. A stem of the root and a package of one name
+separate at level 2. A cut mark of a stem prints nothing.
+-/
+def ids2 : Array Id := #[⟨"a", "1", "s", "0"⟩, ⟨"b", "1", "s", "0"⟩]
+#guard (stemmed "csr" "S").length == "csr::S".length
+#guard unmark (mark 2 (stemmed "csr" "S")) == (2, "csr::S")
+#guard unmark (stemmed "c" "S") == (0, "c::S")
+#guard expandIn ids2 (some "alu") ("`" ++ stemmed "alu" "Op" ++ "`") == "`Op`"
+#guard expandIn ids2 (some "alu") ("`" ++ stemmed "csr" "Operand" ++ "`") == "`csr::Operand`"
+#guard expandIn ids2 none ("`" ++ stemmed "alu" "Op" ++ "[8]`") == "`alu::Op[8]`"
+#guard expandIn ids2 (some "alu") ("`" ++ mark 1 (stemmed "csr" "Op") ++ "`") == "`a::Op`"
+#guard expandIn ids2 none (mark 1 (stemmed "csr" "Op") ++ " and " ++ mark 1 (stemmed "alu" "Op")) ==
+  "a::csr::Op and a::alu::Op"
+#guard expandIn ids2 none (mark 1 (stemmed "csr" "Op") ++ " and " ++ mark 1 (stemmed "csr" "Op")) ==
+  "a::Op and a::Op"
+#guard expandIn ids2 none (stemmed "a" "T" ++ " and " ++ mark 1 "T") == "a::T and a@1::T"
+#guard expandIn ids2 (some "a") (stemmed "a" "T" ++ " and " ++ mark 1 "T") == "T and a::T"
+#guard expandIn ids2 none ("x \x03cs") == "x "
+#guard expandIn ids2 none ("x " ++ mark 2 (stemmed "q" "R") ++ "[" ++ stemmed "q" "S" ++ "]") ==
+  "x b::R[q::S]"
+#guard (two (pkgAt "a" "1" "s") (pkgAt "b" "1" "s")).expand 0 (stemmed "c" "S") == "c::S"
 
 end Silicon.Source.Test.Package
