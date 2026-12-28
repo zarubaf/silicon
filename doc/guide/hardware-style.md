@@ -182,6 +182,16 @@ Mark only the interface with `pub`. A user names a `pub` item without its member
 
 A comment tells why. It does not narrate a signal.
 
+## The configuration of a package
+
+Put the configuration of a package into one member, `config.si`. A value is configuration when another configuration of the design can change it. Examples are the register width XLEN, the width of a physical address, and the number of PMP entries. Give each value a comment that names its upstream parameter. Put into `config.si` also the types that follow from these values, for example `type PAddr = UInt[PADDR_BITS];`.
+
+A width that the specification or the upstream design fixes is not configuration. Examples are the 32 bits of an instruction, the 5 bits of a register index, and the 2 bits of a privilege level. The 5 bits of the memory command of Rocket Chip are an example of the upstream design. Give such a width a name in the member of its concept. A width of this kind that two members need goes into the member `isa.si`. The first rewrite that needs such a width makes that member.
+
+A member reads `config::X`, and it never writes the number of a value again. Derive a width from a value with a function of `base`, for example `b::index_width(DCACHE_PORTS)`.
+
+Before: `input io_addr: UInt[32];`. After: `input addr: config::PAddr;`.
+
 ## A proof for each rewrite of a port
 
 Each rewrite of a port has a proof pair of the old form against the new form, and a mutant of that pair. The library module has the interface of the design. The flat names of the old form never shape it. The map of the pair holds the translation of the names:
@@ -215,6 +225,7 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 - A record that a `let mut` local builds field by field.
 - A static argument that the type of an argument gives, for example the type in `b::select_or`.
 - A number that occurs two or more times, or that a reader cannot derive, with no name.
+- A value of the configuration that a member writes as a number, not as `config::X`.
 - A name of a port that differs from the upstream name, with no comment that gives the upstream name.
 - A library module that a proof forced into a shape. Put the translation into the pair.
 - A comment that repeats the code.
