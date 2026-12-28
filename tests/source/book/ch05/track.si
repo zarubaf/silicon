@@ -10,7 +10,7 @@ module Track() {
     input hit: Bool;
     input x: UInt[8];
     output stats: Stats;
-    reg r: Stats = Stats();
+    reg r: Stats = Stats { count: 0, last: 0, seen: false };
     r.count := if (hit) { r.count +% 1 } else { r.count };
     r.last := if (hit) { x } else { r.last };
     r.seen := r.seen || hit;
