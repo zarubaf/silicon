@@ -46,6 +46,10 @@ pub(crate) fn run(
             let pubs = &walker.paths.pubs;
             let exports = &mut walker.paths.exports[package];
             for (item, &id) in items.iter().zip(&ids) {
+                // An import alias is no item of a path (section 5.6), so no import exports it.
+                if matches!(item, Item::Import { .. }) {
+                    continue;
+                }
                 let name = &item.name().name;
                 if pubs.get(id.0).copied().unwrap_or(false) || !exports.contains_key(name) {
                     exports.insert(name.clone(), id);
@@ -279,6 +283,15 @@ fn path_name(head: Option<&Ident>, x: &Ident, y: &Ident) -> String {
 /// The `S003` text "No item in the package" of section 6.2 for the package `p` and the name `x`.
 fn no_item_text(p: &str, x: &str) -> String {
     format!("the package `{p}` has no item `{x}`; use an item that `{p}` declares")
+}
+
+/// The `S003` text "File of a package" of section 6.2 for the stem `x` of a member of the
+/// package `p`, through the import alias `z`.
+fn file_of_package_text(x: &str, p: &str, z: &str) -> String {
+    format!(
+        "`{x}` is a file of the package `{p}`; an importer names a `pub` item without its file, \
+         as in `{z}::Name`"
+    )
 }
 
 /// The `S003` text "Contract path" of section 6.2 for the path `x`.
@@ -1573,10 +1586,11 @@ impl Walker {
         Path::Variant(item.0, index.unwrap_or(0))
     }
 
-    /// The item `x` of the package of the import item `i` (section 5.6), as Lean `pkgItem`. A
-    /// name that the package does not declare is `S003` "No item in the package" at `x`. An item
-    /// without `pub` is `S003` "Private item" at `x`; an import alias is never `pub`, so there is
-    /// no re-export. An import of an unknown dependency has its own `S003` at the import, so its
+    /// The item `x` of the package of the import item `i` (section 5.6), as Lean `pkgItem`. An
+    /// import alias is no item of the exports, so there is no re-export. A name that the package
+    /// does not declare is `S003` "No item in the package" at `x`. A stem of a member of the
+    /// package is "File of a package" instead (F83). An item without `pub` is `S003` "Private
+    /// item" at `x`. An import of an unknown dependency has its own `S003` at the import, so its
     /// paths add none.
     fn package_item(&mut self, import: DeclId, name: &Ident) -> Option<DeclId> {
         self.steps += 2;
@@ -1596,13 +1610,17 @@ impl Walker {
         // The package name is copied only for the error.
         let package = self.paths.packages.get(index).cloned().unwrap_or_default();
         let x = &name.name;
-        let message = if found.is_none() {
-            no_item_text(&package, x)
-        } else {
+        let stem = self.paths.stems.get(index + 1);
+        let message = if found.is_some() {
             format!(
                 "`{x}` is private to the package `{package}`; mark it `pub` in `{package}`, or use \
                  a `pub` item"
             )
+        } else if stem.is_some_and(|s| s.contains_key(x)) {
+            let z = self.decls.get(import.0).map_or("", |d| d.name.as_str());
+            file_of_package_text(x, &package, z)
+        } else {
+            no_item_text(&package, x)
         };
         self.reject(name.pos, message);
         None
