@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: Apache-2.0
+// A member of the package `rocket`: the configuration of the package. This member is the own text
+// of the project. It ports no upstream file: it names the values of `TinyRocketConfig`.
+import base as b;
+
+// Each value here is a choice of the configuration: another Rocket configuration can change it.
+// The comment of each value names its parameter in Rocket Chip. A member reads `config::X` and does
+// not write the number again. A width that the RISC-V specification fixes is not configuration,
+// and the member of its concept names it.
+
+// The width of an integer register, `xLen`: RV32. The data cache has words of this width, because
+// the configuration has no FPU.
+const XLEN: Nat = 32;
+// The width of a physical address, `paddrBits`.
+const PADDR_BITS: Nat = 32;
+// The width of the tag of a request of the core to the data cache, `dcacheReqTagBits`.
+const CORE_TAG_BITS: Nat = 6;
+// The requestors of the data cache in the tile, `dcacheArbPorts`: the core and the scratchpad port.
+const DCACHE_PORTS: Nat = 2;
+// The number of PMP entries, `nPMPs`.
+const PMP_ENTRIES: Nat = 8;
+
+// The types that follow from the values above.
+type Word = UInt[XLEN];
+type Address = UInt[PADDR_BITS];
+// One bit for each byte of a word.
+type ByteMask = UInt[XLEN / 8];
+// The base-2 logarithm of the bytes of an access, from 0 to that of a word.
+type Size = UInt[b::log2_ceil(b::log2_ceil(XLEN / 8) + 1)];
+// A tag of the data cache holds the tag of the core and the index of its requestor.
+const TAG_BITS: Nat = CORE_TAG_BITS + b::index_width(DCACHE_PORTS);
+type Tag = UInt[TAG_BITS];
+
+// The addresses of the debug ROM, `debugEntry` and `debugException` of the debug module: the
+// entry into debug mode, and the target of an exception in debug mode.
+const DEBUG_ENTRY: Word = 0x800;
+const DEBUG_EXCEPTION: Word = 0x808;
