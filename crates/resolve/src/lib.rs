@@ -190,11 +190,15 @@ pub(crate) struct Paths {
     aliases: Vec<package::Aliases>,
     /// The name of each package, by its index.
     packages: Vec<String>,
-    /// The package number of each file, by its index.
-    package_of: Vec<usize>,
-    /// The items of each package by its number for a path `a::x`, as Lean `Space.exports`: the
-    /// union of the item scopes of its files. A later item of one name wins, as in Lean `names`.
-    /// Two items of one name in one package are `S002`, which comes before each `S003` of a path.
+    /// The file table of the workspace: the package, the path, and the stem of each file.
+    files: Vec<package::FileInfo>,
+    /// The file of each stem of each package, by the number of the package (F83).
+    stems: Vec<BTreeMap<String, usize>>,
+    /// The items of each file by name. A later item of one name wins, as in Lean `names`.
+    tables: Vec<BTreeMap<String, DeclId>>,
+    /// The items of each package by its number for a path `a::x`, as Lean `Space.exports`. A
+    /// `pub` item wins over an item without the mark, so the look-up finds the `pub` item of a
+    /// name in each member of the package (F83).
     exports: Vec<BTreeMap<String, DeclId>>,
     /// The dependency name of each import item.
     deps: BTreeMap<DeclId, String>,
@@ -332,7 +336,8 @@ impl Resolved {
         &self.decls[id.0]
     }
 
-    /// The item table of the root file: the item with a name.
+    /// The item table of a one-file root: the item with a name. A root directory has no flat
+    /// surface, so its table is empty (F83).
     #[must_use]
     pub fn item(&self, name: &str) -> Option<DeclId> {
         self.items.get(name).copied()
@@ -396,7 +401,8 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
                 None => parsed.aliases.clone(),
             })
             .collect(),
-        package_of: file_table.iter().map(|f| f.package).collect(),
+        stems: stems(&file_table, parsed.packages.len() + 1),
+        files: file_table.clone(),
         exports: vec![BTreeMap::new(); parsed.packages.len() + 1],
         packages: parsed.packages.iter().map(|p| p.id.name.clone()).collect(),
         namespaces: parsed.namespaces,
@@ -449,6 +455,18 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
         ids,
         table: file_table,
     })
+}
+
+/// The file of each stem of each package of the file table `files`, by the number of the
+/// package, as Lean `stemsOf`.
+fn stems(files: &[package::FileInfo], packages: usize) -> Vec<BTreeMap<String, usize>> {
+    let mut stems = vec![BTreeMap::new(); packages];
+    for (i, f) in files.iter().enumerate() {
+        if let (Some(s), Some(t)) = (&f.stem, stems.get_mut(f.package)) {
+            t.insert(s.clone(), i);
+        }
+    }
+    stems
 }
 
 /// An expression in the file scope, such as the `EXPR` of `eval`, with its names resolved.
@@ -520,8 +538,11 @@ impl ResolvedExpr {
     }
 }
 
-/// Resolves the names of an expression in the file scope of `resolved`. A name in the
-/// expression is an item or a prelude name, and never a module. The result is the resolved
+/// Resolves the names of an expression in the scope of the root of `resolved`, as Lean
+/// `resolveExpr`. A one-file root gives the scope of its file. A root directory has no flat
+/// surface, because `pub` has no effect in the root, so the expression names an item of a member
+/// only as `stem::x` (F83). A name in the expression is an item or a prelude name, and never a
+/// module. The result is the resolved
 /// expression, or the errors in position order: the `S002` errors if there are any, else the
 /// `S003` errors.
 ///
