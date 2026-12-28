@@ -13,60 +13,73 @@ fn tag_of(comptime W: Nat, tag: hellacache::Tag, id: UInt[W]) -> hellacache::Tag
     return tag[hellacache::TAG_BITS - W - 1:0] ## id;
 }
 
-// The arbiter of the data cache in front of the requestors of the tile: the core (0) and the
-// scratchpad port (1).
+// The arbiter of the data cache in front of its `N` requestors. In the tile of this configuration,
+// the core is the requestor 0, and the scratchpad port is the requestor 1.
 //
 // A requestor with a lower index wins, and the cache sees the request of the winner. The cache
 // answers in its stages 1 and 2 to the request of one and two cycles ago, so the arbiter keeps the
 // winner of these two cycles: the kill and the store data of stage 1 come from the requestor of
 // `s1_id`, and the kill and the nack of stage 2 belong to the requestor of `s2_id`. A response
 // finds its requestor by its tag. Each requestor sees the other signals of the cache unchanged.
-pub module HellaCacheArbiter() {
-    let N = hellacache::DCACHE_PORTS;
+//
+// A requestor keeps the low `TAG_BITS - index_width(N)` bits of its tag: the 6 bits of the tag of
+// the core at N = 2, and 5 bits at N = 3 or 4. One requestor needs no arbiter, so it connects
+// straight to the cache, as in the Chisel source.
+pub module HellaCacheArbiter(comptime N: Nat) {
     input requestor: [hellacache::ToHellaCache; N];
     output requestor_back: [hellacache::FromHellaCache; N];
     // `mem` in Chisel, which is a keyword here.
     output cache: hellacache::ToHellaCache;
     input cache_back: hellacache::FromHellaCache;
     let ID_BITS = b::index_width(N);
-    reg s1_id: UInt[ID_BITS] = _;
-    reg s2_id: UInt[ID_BITS] = _;
+    static_assert(N >= 1, "HellaCacheArbiter needs N of at least 1");
+    static_assert(ID_BITS < hellacache::TAG_BITS, "HellaCacheArbiter: N = " + str(N) + " fills the tag");
 
-    let mut requests = [b::Valid[hellacache::HellaCacheReq]; N]();
-    let mut keep_clock_enabled = false;
-    comptime for i in 0..N {
-        // TODO(#924): the requests are the field `req` of each requestor.
-        requests[i] = requestor[i].req;
-        // TODO(#923): the OR of the field of each requestor.
-        keep_clock_enabled = keep_clock_enabled || requestor[i].keep_clock_enabled;
-    }
-    let arbitration = util::priority_arbiter(requests, cache_back.req_ready);
-    let winner = arbitration.out.data;
-    let req = hellacache::HellaCacheReq { tag: tag_of(winner.tag, arbitration.chosen), ..winner };
-    let s1 = b::select_or(requestor, s1_id, requestor[0]);
-    let s2 = b::select_or(requestor, s2_id, requestor[0]);
+    comptime if (N == 1) {
+        cache := requestor[0];
+        requestor_back[0] := cache_back;
+    } else {
+        reg s1_id: UInt[ID_BITS] = _;
+        reg s2_id: UInt[ID_BITS] = _;
 
-    let resp = cache_back.resp;
-    let resp_id = resp.data.tag[ID_BITS - 1:0];
-    let resp_data = hellacache::HellaCacheResp { tag: resp.data.tag >> ID_BITS, ..resp.data };
+        let mut requests = [b::Valid[hellacache::HellaCacheReq]; N]();
+        let mut keep_clock_enabled = false;
+        comptime for i in 0..N {
+            // TODO(#924): the requests are the field `req` of each requestor.
+            requests[i] = requestor[i].req;
+            // TODO(#923): the OR of the field of each requestor.
+            keep_clock_enabled = keep_clock_enabled || requestor[i].keep_clock_enabled;
+        }
+        let arbitration = util::priority_arbiter(requests, cache_back.req_ready);
+        let winner = arbitration.out.data;
+        let req = hellacache::HellaCacheReq { tag: tag_of(winner.tag, arbitration.chosen), ..winner };
+        // The default `requestor[0]` shows only for a power-on `s1_id` or `s2_id` of `N` or
+        // more, at an `N` that is not a power of two. Two cycles later both name a requestor.
+        let s1 = b::select_or(requestor, s1_id, requestor[0]);
+        let s2 = b::select_or(requestor, s2_id, requestor[0]);
 
-    s1_id := arbitration.chosen;
-    s2_id := s1_id;
+        let resp = cache_back.resp;
+        let resp_id = resp.data.tag[ID_BITS - 1:0];
+        let resp_data = hellacache::HellaCacheResp { tag: resp.data.tag >> ID_BITS, ..resp.data };
 
-    cache := hellacache::ToHellaCache {
-        req: b::Valid[hellacache::HellaCacheReq](req, arbitration.out.valid),
-        s1_kill: s1.s1_kill,
-        s1_data: s1.s1_data,
-        s2_kill: s2.s2_kill,
-        keep_clock_enabled,
-    };
-    comptime for i in 0..N {
-        requestor_back[i] := hellacache::FromHellaCache {
-            req_ready: arbitration.ready[i],
-            s2_nack: cache_back.s2_nack && s2_id == i,
-            resp: b::Valid[hellacache::HellaCacheResp](resp_data, resp.valid && resp_id == i),
-            ..cache_back
+        s1_id := arbitration.chosen;
+        s2_id := s1_id;
+
+        cache := hellacache::ToHellaCache {
+            req: b::Valid[hellacache::HellaCacheReq](req, arbitration.out.valid),
+            s1_kill: s1.s1_kill,
+            s1_data: s1.s1_data,
+            s2_kill: s2.s2_kill,
+            keep_clock_enabled,
         };
+        comptime for i in 0..N {
+            requestor_back[i] := hellacache::FromHellaCache {
+                req_ready: arbitration.ready[i],
+                s2_nack: cache_back.s2_nack && s2_id == i,
+                resp: b::Valid[hellacache::HellaCacheResp](resp_data, resp.valid && resp_id == i),
+                ..cache_back
+            };
+        }
     }
 }
 
