@@ -14,7 +14,7 @@ module Weighted() domains() {
     input taps: [UInt[8]; 4];
     output total: UInt[8];
     let weights = powers(4);
-    let mut sum = UInt[8](0);
+    let mut sum: UInt[8] = 0;
     comptime for i in 0..weights.len() {
         sum = sum +% taps[i] *% weights[i];
     }

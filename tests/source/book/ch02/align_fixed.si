@@ -1,0 +1,17 @@
+// Chapter 2: `v.u(W)` and `v.s(W)` give a literal its width, and `_` groups the digits.
+// TOP Align()
+// BEGIN align
+module Align() domains() {
+    input address: UInt[32];
+    output aligned: UInt[32];
+    output page: UInt[32];
+    output offset: SInt[8];
+    aligned := address & ~3.u(32);
+    page := address & 0xFFFF_F000;
+    offset := (-5).s(8);
+}
+// END align
+// BEGIN steps
+// STEP in=(address 4660) out=(aligned 4660 offset -5 page 4096)
+// STEP in=(address 4294967295) out=(aligned 4294967292 offset -5 page 4294963200)
+// END steps

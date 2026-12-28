@@ -1,0 +1,9 @@
+// Chapter 2: `~` takes its type from its operand, and a static operand gives a negative number.
+// TOP Align()
+module Align() domains() {
+    input address: UInt[32];
+    output aligned: UInt[32];
+    // expected-error S012 @+2
+    // expected-message: -4 does not fit UInt[32]; use a value in the range of UInt[32]
+    aligned := address & ~3;
+}
