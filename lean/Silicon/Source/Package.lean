@@ -204,6 +204,12 @@ def Workspace.files (w : Workspace α) : List α :=
 /-! The content of each file of the root, in member order. -/
 def Workspace.rootFiles (w : Workspace α) : List α := w.root.toList.map (·.file)
 
+/-!
+The file index of the command line: the index after the last file. The table of `w` has no entry
+for it, so a position of the command line has no path in an error line (section 8).
+-/
+def Workspace.commandFile (w : Workspace α) : Nat := w.files.length
+
 /-! The `PackageId` of each package in index order: the package tokens of a serialization. -/
 def Workspace.ids (w : Workspace α) : Array Id := w.packages.map (·.id)
 
