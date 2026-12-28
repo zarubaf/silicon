@@ -12,7 +12,7 @@
 - `CSRFile`, its control and status registers
 - `Rocket`, the core itself, with its pipeline and its decode
 
-The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-package-is-a-directory-and-each-file-is-a-namespace.md)). Its member is [`core.si`](core.si). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
+The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-package-is-a-directory-and-each-file-is-a-namespace.md)). Its members are [`muldiv.si`](muldiv.si) (`MulDiv`), [`alu.si`](alu.si) (`RocketALU`), [`breakpoint.si`](breakpoint.si) (`BreakpointUnit`), [`rvc.si`](rvc.si) (`RVCExpander`), and [`core.si`](core.si) (the other modules). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
 | Module | Upstream file | License files of its header | SPDX expression |
 | -- | -- | -- | -- |

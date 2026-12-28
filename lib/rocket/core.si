@@ -10,526 +10,6 @@
 import base as b;
 import util as util;
 
-// `MulDiv`: a port of src/main/scala/rocket/Multiplier.scala (Apache-2.0 AND BSD-3-Clause).
-
-// The states of `MulDiv`. The tags are the encoding of the Chisel source, so a register map can
-// pair the state register with the state of the reference. The tag 4 has no use.
-enum Phase: UInt[3] {
-    Ready = 0,
-    NegateInputs = 1,
-    Multiply = 2,
-    Divide = 3,
-    NegateOutput = 5,
-    DoneMultiply = 6,
-    DoneDivide = 7,
-}
-
-// One operation of `MulDiv`: a product or a quotient, which half of the result, and which operand
-// has a sign.
-struct Operation {
-    multiply: Bool,
-    high: Bool,
-    signed_a: Bool,
-    signed_b: Bool,
-}
-
-// The operations by the low three bits of `fn`, in the numbers of the Rocket ALU: MUL, MULH,
-// MULHSU, MULHU, DIV, DIVU, REM, REMU. The Chisel table leaves the signs of MUL open, and its
-// decoder makes them signed. The low half of a product does not depend on them, but the state of
-// the unit does, so the port keeps them.
-fn operation(code: UInt[3]) -> Operation {
-    let table = [
-        Operation(true, false, true, true),
-        Operation(true, true, true, true),
-        Operation(true, true, true, false),
-        Operation(true, true, false, false),
-        Operation(false, false, true, true),
-        Operation(false, false, false, false),
-        Operation(false, true, true, true),
-        Operation(false, true, false, false),
-    ];
-    return b::select(table, code);
-}
-
-// The `MulDiv` of the Rocket core as `TinyRocketConfig` configures it: operands of 32 bits, a
-// multiply that takes 8 bits of the multiplier in each cycle, a divide that takes 1 bit in each
-// cycle, and no early end. A request starts when the unit is ready. The response stays valid until
-// it is taken. `io_kill` drops the operation in progress.
-//
-// `remainder` holds the work of both operations. A multiply keeps the low product bits and the rest
-// of the multiplier in its low half, and the running sum in its high half. A divide shifts the
-// dividend left through it and puts each quotient bit in at the bottom.
-pub module MulDiv() {
-    output io_req_ready: Bool;
-    input io_req_valid: Bool;
-    input io_req_bits_fn: UInt[5];
-    input io_req_bits_in1: UInt[32];
-    input io_req_bits_in2: UInt[32];
-    input io_req_bits_tag: UInt[5];
-    input io_kill: Bool;
-    input io_resp_ready: Bool;
-    output io_resp_valid: Bool;
-    output io_resp_bits_data: UInt[32];
-    output io_resp_bits_tag: UInt[5];
-
-    reg state: Phase = Phase::Ready;
-    reg req_tag: UInt[5] = _;
-    reg count: UInt[6] = _;
-    reg neg_out: Bool = _;
-    reg is_hi: Bool = _;
-    reg res_hi: Bool = _;
-    reg divisor: UInt[33] = _;
-    reg remainder: UInt[66] = _;
-
-    let ready = match (state) {
-        Phase::Ready => true,
-        _ => false,
-    };
-    let done = match (state) {
-        Phase::DoneMultiply => true,
-        Phase::DoneDivide => true,
-        _ => false,
-    };
-    let start = ready && io_req_valid;
-    let op = operation(io_req_bits_fn[2:0]);
-    let sign_a = op.signed_a && io_req_bits_in1[31];
-    let sign_b = op.signed_b && io_req_bits_in2[31];
-
-    // The result is the low word, or the 32 bits above the bit 32.
-    let result = if (res_hi) { remainder[64:33] } else { remainder[31:0] };
-    let negated = resize(UInt[66], 0 -% result);
-    // The upper part minus the divisor. Its top bit is set when the divisor does not fit.
-    let difference = remainder[64:32] -% divisor;
-    let fits = !difference[32];
-
-    // A multiply step: 8 multiplier bits with their sign bit, times the multiplicand, plus the sum.
-    let digit = reinterpret(SInt[9], remainder[32] ## remainder[7:0]);
-    let sum = reinterpret(SInt[33], remainder[65:33]);
-    let step = resize(SInt[41], digit) *% resize(SInt[41], reinterpret(SInt[33], divisor)) +% resize(SInt[41], sum);
-    let product = reinterpret(UInt[41], step);
-    // The last digit of a signed multiplier carries its sign into the next step.
-    let carry = count == 2 && neg_out;
-    let low = product[7:0] ## remainder[31:8];
-    let multiplied = product[40:8] ## carry ## low;
-
-    // A divide step: shift left by one, subtract when the divisor fits, and put in the quotient bit.
-    let upper = if (fits) { difference[31:0] } else { remainder[63:32] };
-    let divided = resize(UInt[66], upper ## remainder[31:0] ## fits);
-
-    let multiply_end = count == 3;
-    let divide_end = count == 32;
-
-    // A new request wins over the end of a response or a kill, and both win over a step.
-    let first = if (op.multiply) {
-        Phase::Multiply
-    } else {
-        if (sign_a || sign_b) { Phase::NegateInputs } else { Phase::Divide }
-    };
-    let stop = (io_resp_ready && done) || io_kill;
-    let after = match (state) {
-        Phase::NegateInputs => Phase::Divide,
-        Phase::Multiply => if (multiply_end) { Phase::DoneMultiply } else { state },
-        Phase::Divide => if (divide_end) { if (neg_out) { Phase::NegateOutput } else { Phase::DoneDivide } } else { state },
-        Phase::NegateOutput => Phase::DoneDivide,
-        _ => state,
-    };
-    state := if (start) { first } else { if (stop) { Phase::Ready } else { after } };
-    req_tag := if (start) { io_req_bits_tag } else { req_tag };
-    is_hi := if (start) { op.high } else { is_hi };
-    count := if (start) {
-        0
-    } else {
-        match (state) {
-            Phase::Multiply => count +% 1,
-            Phase::Divide => count +% 1,
-            _ => count,
-        }
-    };
-    remainder := if (start) {
-        resize(UInt[66], io_req_bits_in1)
-    } else {
-        match (state) {
-            Phase::NegateInputs => if (remainder[31]) { negated } else { remainder },
-            Phase::Multiply => multiplied,
-            Phase::Divide => divided,
-            Phase::NegateOutput => negated,
-            _ => remainder,
-        }
-    };
-    let negate_divisor = match (state) {
-        Phase::NegateInputs => divisor[31],
-        _ => false,
-    };
-    divisor := if (start) {
-        sign_b ## io_req_bits_in2
-    } else {
-        if (negate_divisor) { difference } else { divisor }
-    };
-    // A divide by zero leaves the quotient positive: all ones, as RISC-V asks.
-    let by_zero = match (state) {
-        Phase::Divide => count == 0 && fits && !is_hi,
-        _ => false,
-    };
-    neg_out := if (start) {
-        if (op.high) { sign_a } else { sign_a != sign_b }
-    } else {
-        neg_out && !by_zero
-    };
-    res_hi := if (start) {
-        false
-    } else {
-        match (state) {
-            Phase::Multiply => if (multiply_end) { is_hi } else { res_hi },
-            Phase::Divide => if (divide_end) { is_hi } else { res_hi },
-            Phase::NegateOutput => false,
-            _ => res_hi,
-        }
-    };
-
-    io_req_ready := ready;
-    io_resp_valid := done;
-    io_resp_bits_data := result;
-    io_resp_bits_tag := req_tag;
-}
-
-// `RocketALU`: a port of src/main/scala/rocket/ALU.scala (Apache-2.0 AND BSD-3-Clause).
-
-// 1 for true and 0 for false, in 32 bits.
-fn word_of(x: Bool) -> UInt[32] {
-    return resize(UInt[32], reinterpret(UInt[1], x));
-}
-
-// The ALU of the Rocket core as `TinyRocketConfig` configures it: words of 32 bits, thus no input
-// for the word width, and none of the extensions `Zbb`, `Zbs`, and `Zicond`. `io_fn` takes the
-// function codes of the Chisel object `ALU`: ADD 0, SL 1, SEQ 2, SNE 3, XOR 4, SR 5, OR 6, AND 7,
-// SUB 10, SRA 11, SLT 12, SGE 13, SLTU 14, SGEU 15. The Chisel source also gives a result to the
-// code 19 (a logical right shift) and to the codes 24, 25, and 26 (AND, OR, and XOR with the
-// inverted `io_in2`), and this port keeps them. Each other code gives 0 at `io_out`.
-pub module RocketALU() domains() {
-    input io_fn: UInt[5];
-    input io_in2: UInt[32];
-    input io_in1: UInt[32];
-    output io_out: UInt[32];
-    output io_adder_out: UInt[32];
-    output io_cmp_out: Bool;
-
-    // The bit 3 of a code marks a subtract: SUB, SRA, the compares, and the codes from 24 up.
-    let sub = io_fn[3];
-    let in2_inv = if (sub) { ~io_in2 } else { io_in2 };
-    let in1_xor_in2 = io_in1 ^ in2_inv;
-    let in1_and_in2 = io_in1 & in2_inv;
-    let adder_out = io_in1 +% in2_inv +% word_of(sub);
-
-    // The less-than comes from the sign of the difference. When the signs differ, the operand
-    // with the sign bit is the smaller one if signed, and the larger one if unsigned (the bit 1).
-    let sign1 = io_in1[31];
-    let sign2 = io_in2[31];
-    let slt = if (sign1 == sign2) { adder_out[31] } else { if (io_fn[1]) { sign2 } else { sign1 } };
-    // The bit 3 selects the less-than or the equality, and the bit 0 inverts the result.
-    let compare = if (sub) { slt } else { in1_xor_in2 == 0 };
-    io_cmp_out := io_fn[0] != compare;
-
-    // One right shift serves each shift. A left shift reverses the operand and the result.
-    let shamt = io_in2[4:0];
-    let shin_right = match (io_fn) {
-        5 => true,
-        11 => true,
-        18 => true,
-        19 => true,
-        _ => false,
-    };
-    let shin = if (shin_right) { io_in1 } else { b::reverse(io_in1) };
-    let extended = reinterpret(SInt[33], (sub && shin[31]) ## shin);
-    let shout_r = reinterpret(UInt[33], extended >> shamt)[31:0];
-    let shout_right = match (io_fn) {
-        5 => true,
-        11 => true,
-        19 => true,
-        _ => false,
-    };
-    let shout = (if (shout_right) { shout_r } else { 0 }) | (if (io_fn == 1) { b::reverse(shout_r) } else { 0 });
-
-    // OR is the OR of the XOR and the AND. The codes 24, 25, and 26 read the inverted operand.
-    let use_xor = match (io_fn) {
-        4 => true,
-        6 => true,
-        25 => true,
-        26 => true,
-        _ => false,
-    };
-    let use_and = match (io_fn) {
-        6 => true,
-        7 => true,
-        24 => true,
-        25 => true,
-        _ => false,
-    };
-    let logic = (if (use_xor) { in1_xor_in2 } else { 0 }) | (if (use_and) { in1_and_in2 } else { 0 });
-
-    let is_compare = io_fn >= 12 && io_fn <= 15;
-    let shift_logic = word_of(is_compare && slt) | logic | shout;
-    let is_add = io_fn == 0 || io_fn == 10;
-    io_out := if (is_add) { adder_out } else { shift_logic };
-    io_adder_out := adder_out;
-}
-
-// `BreakpointUnit`: a port of src/main/scala/rocket/Breakpoint.scala (Apache-2.0).
-
-// Whether the address `x` matches a breakpoint at `address`. The values of `tmatch`: 0 is an equal
-// address, 1 is a naturally aligned power of two (NAPOT), 2 is `x >= address`, and 3 is
-// `x < address`. A NAPOT match ignores the low bits of `address` up to its first 0, at most 4 bits.
-fn address_match(tmatch: UInt[2], address: UInt[32], x: UInt[32]) -> Bool {
-    let low = tmatch[0];
-    let range = (x >= address) != low;
-    let ones_1 = low && address[0];
-    let ones_2 = ones_1 && address[1];
-    let ones_3 = ones_2 && address[2];
-    let mask = resize(UInt[32], reinterpret(UInt[4], [low, ones_1, ones_2, ones_3]));
-    let aligned = (~x | mask) == (~address | mask);
-    return if (tmatch[1]) { range } else { aligned };
-}
-
-// The breakpoint unit of the Rocket core as `TinyRocketConfig` configures it: one breakpoint, one
-// action bit, and no context match. In this configuration the reference has no port for the
-// privilege bits, the chain bit, and the watch outputs, and the port keeps that border. A
-// breakpoint fires when the hart is not in debug mode, its bit of the access kind is set, and the
-// address matches: `io_pc` for an instruction fetch, `io_ea` for a load or a store. The action 0
-// raises a breakpoint exception, and the action 1 enters debug mode.
-pub module BreakpointUnit() domains() {
-    input io_status_debug: Bool;
-    input io_bp_0_control_action: Bool;
-    input io_bp_0_control_tmatch: UInt[2];
-    input io_bp_0_control_x: Bool;
-    input io_bp_0_control_w: Bool;
-    input io_bp_0_control_r: Bool;
-    input io_bp_0_address: UInt[32];
-    input io_pc: UInt[32];
-    input io_ea: UInt[32];
-    output io_xcpt_if: Bool;
-    output io_xcpt_ld: Bool;
-    output io_xcpt_st: Bool;
-    output io_debug_if: Bool;
-    output io_debug_ld: Bool;
-    output io_debug_st: Bool;
-
-    let tmatch = io_bp_0_control_tmatch;
-    let address = io_bp_0_address;
-    let enabled = !io_status_debug;
-    let x = enabled && io_bp_0_control_x && address_match(tmatch, address, io_pc);
-    let r = enabled && io_bp_0_control_r && address_match(tmatch, address, io_ea);
-    let w = enabled && io_bp_0_control_w && address_match(tmatch, address, io_ea);
-    let debug = io_bp_0_control_action;
-    io_xcpt_if := x && !debug;
-    io_xcpt_ld := r && !debug;
-    io_xcpt_st := w && !debug;
-    io_debug_if := x && debug;
-    io_debug_ld := r && debug;
-    io_debug_st := w && debug;
-}
-
-// `RVCExpander`: a port of src/main/scala/rocket/RVC.scala (Apache-2.0).
-
-// One instruction of 32 bits and its register fields. The Chisel bundle has the field `rs3` too.
-// In this configuration the reference has no port for it.
-pub struct ExpandedInstruction {
-    bits: UInt[32],
-    rd: UInt[5],
-    rs1: UInt[5],
-    rs2: UInt[5],
-}
-
-const X0: UInt[5] = 0;
-const RA: UInt[5] = 1;
-const SP: UInt[5] = 2;
-
-// The formats of the RISC-V base set. `##` puts its first operand in the high bits, so each field
-// list ends at the opcode, as the tables of the specification do.
-fn r_type(opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], funct7: UInt[7]) -> UInt[32] {
-    return funct7 ## rs2 ## rs1 ## funct3 ## rd ## opcode;
-}
-fn i_type(opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], imm: UInt[12]) -> UInt[32] {
-    return imm ## rs1 ## funct3 ## rd ## opcode;
-}
-fn s_type(opcode: UInt[7], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], imm: UInt[12]) -> UInt[32] {
-    return imm[11:5] ## rs2 ## rs1 ## funct3 ## imm[4:0] ## opcode;
-}
-fn b_type(opcode: UInt[7], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], imm: UInt[13]) -> UInt[32] {
-    return imm[12] ## imm[10:5] ## rs2 ## rs1 ## funct3 ## imm[4:1] ## imm[11] ## opcode;
-}
-fn u_type(opcode: UInt[7], rd: UInt[5], imm: UInt[20]) -> UInt[32] {
-    return imm ## rd ## opcode;
-}
-fn j_type(opcode: UInt[7], rd: UInt[5], imm: UInt[21]) -> UInt[32] {
-    return imm[20] ## imm[10:1] ## imm[11] ## imm[19:12] ## rd ## opcode;
-}
-
-// The sign extension of `x` to `W` bits.
-fn sign_extend(comptime N: Nat, comptime W: Nat, x: UInt[N]) -> UInt[W] {
-    return reinterpret(UInt[W], resize(SInt[W], reinterpret(SInt[N], x)));
-}
-
-// A register `x8` to `x15` from its 3-bit field.
-fn prime(field: UInt[3]) -> UInt[5] {
-    return 1.u(2) ## field;
-}
-
-// The quadrant 0 by funct3: C.ADDI4SPN, C.FLD, C.LW, C.FLW, a reserved code, C.FSD, C.SW, and
-// C.FSW. The registers are `x8` to `x15`. The reserved code and C.ADDI4SPN with a zero immediate
-// expand to a 32-bit code with no instruction (the opcodes 0x3F and 0x1F).
-fn quadrant_0(c: UInt[16]) -> [ExpandedInstruction; 8] {
-    let rs1 = prime(c[9:7]);
-    let rs2 = prime(c[4:2]);
-    let spn_imm = resize(UInt[12], c[10:7] ## c[12:11] ## c[5] ## c[6] ## 0.u(2));
-    let spn_opcode: UInt[7] = if (c[12:5] != 0) { 0x13 } else { 0x1F };
-    let word_imm = resize(UInt[12], c[5] ## c[12:10] ## c[6] ## 0.u(2));
-    let double_imm = resize(UInt[12], c[6:5] ## c[12:10] ## 0.u(3));
-    return [
-        ExpandedInstruction(i_type(spn_opcode, rs2, 0, SP, spn_imm), rs2, SP, rs2),
-        ExpandedInstruction(i_type(0x07, rs2, 3, rs1, double_imm), rs2, rs1, rs2),
-        ExpandedInstruction(i_type(0x03, rs2, 2, rs1, word_imm), rs2, rs1, rs2),
-        ExpandedInstruction(i_type(0x07, rs2, 2, rs1, word_imm), rs2, rs1, rs2),
-        ExpandedInstruction(s_type(0x3F, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
-        ExpandedInstruction(s_type(0x27, 3, rs1, rs2, double_imm), rs2, rs1, rs2),
-        ExpandedInstruction(s_type(0x23, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
-        ExpandedInstruction(s_type(0x27, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
-    ];
-}
-
-// The quadrant 1 by funct3: C.ADDI, C.JAL, C.LI, C.ADDI16SP or C.LUI, the arithmetic group, C.J,
-// C.BEQZ, and C.BNEZ. A zero immediate of C.ADDI16SP or C.LUI is reserved: the expansion has the
-// opcode 0x1F or 0x3F. C.LUI with `rd` 0 expands as C.ADDI16SP, an ADDI to `x0`.
-fn quadrant_1(c: UInt[16]) -> [ExpandedInstruction; 8] {
-    let rd = c[11:7];
-    let rs1 = prime(c[9:7]);
-    let rs2 = prime(c[4:2]);
-    let imm = c[12] ## c[6:2];
-    let imm_12 = sign_extend(12, imm);
-    let jump_imm = c[12] ## c[8] ## c[10:9] ## c[6] ## c[7] ## c[2] ## c[11] ## c[5:3] ## 0.u(1);
-    let branch_imm = c[12] ## c[6:5] ## c[2] ## c[11:10] ## c[4:3] ## 0.u(1);
-    let jump = sign_extend(21, jump_imm);
-    let branch = sign_extend(13, branch_imm);
-
-    let sp_imm = c[12] ## c[4:3] ## c[5] ## c[2] ## c[6] ## 0.u(4);
-    let sp_opcode: UInt[7] = if (imm != 0) { 0x13 } else { 0x1F };
-    let lui_opcode: UInt[7] = if (imm != 0) { 0x37 } else { 0x3F };
-    let upper = if (rd == X0 || rd == SP) {
-        i_type(sp_opcode, rd, 0, rd, sign_extend(12, sp_imm))
-    } else {
-        u_type(lui_opcode, rd, sign_extend(20, imm))
-    };
-
-    // The arithmetic group by `c[11:10]`: C.SRLI, C.SRAI, C.ANDI, and the register operations by
-    // `c[12]` and `c[6:5]`. The codes with `c[12]` set are the RV64 word operations and two
-    // reserved codes, and this port expands them as the Chisel source does.
-    let shift = resize(UInt[12], imm);
-    let op_code = c[12] ## c[6:5];
-    let op_funct3: UInt[3] = match (op_code) {
-        1 => 4,
-        2 => 6,
-        3 => 7,
-        6 => 2,
-        7 => 3,
-        _ => 0,
-    };
-    let op_funct7: UInt[7] = if (c[6:5] == 0) { 0x20 } else { 0 };
-    let op_opcode: UInt[7] = if (c[12]) { 0x3B } else { 0x33 };
-    let arith = match (c[11:10]) {
-        0 => i_type(0x13, rs1, 5, rs1, shift),
-        1 => i_type(0x13, rs1, 5, rs1, shift | 0x400),
-        2 => i_type(0x13, rs1, 7, rs1, imm_12),
-        _ => r_type(op_opcode, rs1, op_funct3, rs1, rs2, op_funct7),
-    };
-    return [
-        ExpandedInstruction(i_type(0x13, rd, 0, rd, imm_12), rd, rd, rs2),
-        ExpandedInstruction(j_type(0x6F, RA, jump), RA, rd, rs2),
-        ExpandedInstruction(i_type(0x13, rd, 0, X0, imm_12), rd, X0, rs2),
-        ExpandedInstruction(upper, rd, rd, rs2),
-        ExpandedInstruction(arith, rs1, rs1, rs2),
-        ExpandedInstruction(j_type(0x6F, X0, jump), X0, rs1, rs2),
-        ExpandedInstruction(b_type(0x63, 0, rs1, X0, branch), rs1, rs1, X0),
-        ExpandedInstruction(b_type(0x63, 1, rs1, X0, branch), X0, rs1, X0),
-    ];
-}
-
-// The quadrant 2 by funct3: C.SLLI, C.FLDSP, C.LWSP, C.FLWSP, the jump and move group, C.FSDSP,
-// C.SWSP, and C.FSWSP. C.LWSP to `x0` is reserved and expands with the opcode 0x1F.
-fn quadrant_2(c: UInt[16]) -> [ExpandedInstruction; 8] {
-    let rd = c[11:7];
-    let rs2 = c[6:2];
-    let shift = resize(UInt[12], c[12] ## rs2);
-    let word_imm = resize(UInt[12], c[3:2] ## c[12] ## c[6:4] ## 0.u(2));
-    let double_imm = resize(UInt[12], c[4:2] ## c[12] ## c[6:5] ## 0.u(3));
-    let store_word_imm = resize(UInt[12], c[8:7] ## c[12:9] ## 0.u(2));
-    let store_double_imm = resize(UInt[12], c[9:7] ## c[12:10] ## 0.u(3));
-    let load_opcode: UInt[7] = if (rd != X0) { 0x03 } else { 0x1F };
-
-    // `c[12]` clear: C.MV with `rs2` set, else C.JR, which is reserved with `rd` 0. `c[12]` set:
-    // C.ADD with `rs2` set, else C.JALR, which is C.EBREAK with `rd` 0.
-    let jump = if (rd != X0) { i_type(0x67, X0, 0, rd, 0) } else { 0x1F };
-    let link = if (rd != X0) { i_type(0x67, RA, 0, rd, 0) } else { 0x00100073 };
-    let moved = if (rs2 != X0) {
-        ExpandedInstruction(r_type(0x33, rd, 0, X0, rs2, 0), rd, X0, rs2)
-    } else {
-        ExpandedInstruction(jump, X0, rd, rs2)
-    };
-    let added = if (rs2 != X0) {
-        ExpandedInstruction(r_type(0x33, rd, 0, rd, rs2, 0), rd, rd, rs2)
-    } else {
-        ExpandedInstruction(link, RA, rd, rs2)
-    };
-    let jump_group = if (c[12]) { added } else { moved };
-    return [
-        ExpandedInstruction(i_type(0x13, rd, 1, rd, shift), rd, rd, rs2),
-        ExpandedInstruction(i_type(0x07, rd, 3, SP, double_imm), rd, SP, rs2),
-        ExpandedInstruction(i_type(load_opcode, rd, 2, SP, word_imm), rd, SP, rs2),
-        ExpandedInstruction(i_type(0x07, rd, 2, SP, word_imm), rd, SP, rs2),
-        jump_group,
-        ExpandedInstruction(s_type(0x27, 3, SP, rs2, store_double_imm), rd, SP, rs2),
-        ExpandedInstruction(s_type(0x23, 2, SP, rs2, store_word_imm), rd, SP, rs2),
-        ExpandedInstruction(s_type(0x27, 2, SP, rs2, store_word_imm), rd, SP, rs2),
-    ];
-}
-
-// The quadrant of an instruction of 32 bits: its bits 1 and 0 are both 1.
-const FULL_QUADRANT: UInt[2] = 3;
-
-// Whether `x` is a compressed instruction.
-fn is_compressed(x: UInt[32]) -> Bool {
-    return x[1:0] != FULL_QUADRANT;
-}
-
-// The 32-bit form of `x` with its register fields. A compressed instruction in the low 16 bits
-// expands, and its high 16 bits have no effect. An instruction of 32 bits passes through.
-fn expand(x: UInt[32]) -> ExpandedInstruction {
-    let c = x[15:0];
-    let funct3 = x[15:13];
-    return match (x[1:0]) {
-        0 => b::select(quadrant_0(c), funct3),
-        1 => b::select(quadrant_1(c), funct3),
-        2 => b::select(quadrant_2(c), funct3),
-        _ => ExpandedInstruction(x, x[11:7], x[19:15], x[24:20]),
-    };
-}
-
-// The expander of compressed instructions of the Rocket core as `TinyRocketConfig` configures it:
-// RV32 with the C extension. The reference of this configuration has no port for the illegal flag.
-// Each reserved code expands to a 32-bit code that is no instruction of RV32IMAC.
-pub module RVCExpander() domains() {
-    input io_in: UInt[32];
-    output io_out_bits: UInt[32];
-    output io_out_rd: UInt[5];
-    output io_out_rs1: UInt[5];
-    output io_out_rs2: UInt[5];
-    output io_rvc: Bool;
-
-    let expanded = expand(io_in);
-    io_out_bits := expanded.bits;
-    io_out_rd := expanded.rd;
-    io_out_rs1 := expanded.rs1;
-    io_out_rs2 := expanded.rs2;
-    io_rvc := is_compressed(io_in);
-}
-
 // `PMPChecker`: a port of src/main/scala/rocket/PMP.scala (Apache-2.0).
 
 // The number of PMP entries of the configuration.
@@ -646,7 +126,7 @@ pub struct Instruction {
     xcpt1: FrontendExceptions,
     replay: Bool,
     rvc: Bool,
-    inst: ExpandedInstruction,
+    inst: rvc::ExpandedInstruction,
     raw: UInt[32],
 }
 
@@ -690,7 +170,7 @@ pub module IBuf() {
     let from_upper = resp.pc[1];
     let first = if (from_upper) { halves[1] } else { halves[0] };
     let raw = if (buf_valid) { first ## buf.data } else { halves[1] ## first };
-    let rvc = is_compressed(raw);
+    let rvc = rvc::is_compressed(raw);
 
     // The parcels of this cycle are the parcel in the buffer, then the parcels of the word.
     let n_ic: Parcels = if (from_upper) { 1 } else { 2 };
@@ -719,7 +199,7 @@ pub module IBuf() {
     let xcpt1 = if (rvc) { FrontendExceptions() } else { resp.xcpt };
     let replay = ic_replay0 || (!rvc && ic_replay1);
     // The port `inst` has the name of the field `inst`, so the call `expand` stands for a local.
-    let data = Instruction(xcpt0, xcpt1, replay, rvc, expand(raw), raw);
+    let data = Instruction(xcpt0, xcpt1, replay, rvc, rvc::expand(raw), raw);
     let valid = n_valid >= 1 && full_insn;
 
     buf_valid := !kill && (load || (buf_valid && !(inst_ready && buf_drained)));
@@ -2052,13 +1532,13 @@ fn by_opcode(opcode: UInt[7]) -> Encoding {
     return Encoding(0x7F, resize(UInt[32], opcode));
 }
 fn by_funct3(opcode: UInt[7], funct3: UInt[3]) -> Encoding {
-    return Encoding(0x707F, r_type(opcode, 0, funct3, 0, 0, 0));
+    return Encoding(0x707F, rvc::r_type(opcode, 0, funct3, 0, 0, 0));
 }
 fn by_funct7(opcode: UInt[7], funct3: UInt[3], funct7: UInt[7]) -> Encoding {
-    return Encoding(0xFE00707F, r_type(opcode, 0, funct3, 0, 0, funct7));
+    return Encoding(0xFE00707F, rvc::r_type(opcode, 0, funct3, 0, 0, funct7));
 }
 fn by_funct5(funct5: UInt[5]) -> Encoding {
-    return Encoding(0xF800707F, r_type(OP_AMO, 0, 2, 0, 0, funct5 ## 0.u(2)));
+    return Encoding(0xF800707F, rvc::r_type(OP_AMO, 0, 2, 0, 0, funct5 ## 0.u(2)));
 }
 fn exact(word: UInt[32]) -> Encoding {
     return Encoding(0xFFFFFFFF, word);
@@ -2096,7 +1576,7 @@ fn decode_table() -> [DecodeRow; DECODE_ROWS] {
         DecodeRow(by_funct5(0x18), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MINU, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
         DecodeRow(by_funct5(0x14), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MAX, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
         DecodeRow(by_funct5(0x1C), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MAXU, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
-        DecodeRow(Encoding(0xF9F0707F, r_type(OP_AMO, 0, 2, 0, 0, 0x08)), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XLR, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(Encoding(0xF9F0707F, rvc::r_type(OP_AMO, 0, 2, 0, 0, 0x08)), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XLR, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
         DecodeRow(by_funct5(0x03), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XSC, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
         // I32Decode: the shifts by an immediate of RV32, with a 5-bit shift count.
         DecodeRow(by_funct7(OP_IMM, 1, 0x00), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_SL, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
@@ -2562,9 +2042,9 @@ pub module Rocket() {
 
     instance ibuf = IBuf();
     instance csr = CSRFile();
-    instance bpu = BreakpointUnit();
-    instance alu = RocketALU();
-    instance div = MulDiv();
+    instance bpu = breakpoint::BreakpointUnit();
+    instance alu = alu::RocketALU();
+    instance div = muldiv::MulDiv();
     instance ll_arb = LLWBArbiter();
 
     // The decode stage.

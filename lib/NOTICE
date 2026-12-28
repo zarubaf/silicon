@@ -12,10 +12,10 @@ Commit ece7b9ad544b07df39cd13b6fd7236562a26355d (the rocket-chip submodule of
 Chipyard commit a7946ede9bd625204435715dc40c750e2f8a251f).
 
 Ported files:
-  lib/rocket/core.si <-  src/main/scala/rocket/Multiplier.scala
-  lib/rocket/core.si <-  src/main/scala/rocket/ALU.scala
-  lib/rocket/core.si <-  src/main/scala/rocket/Breakpoint.scala
-  lib/rocket/core.si <-  src/main/scala/rocket/RVC.scala
+  lib/rocket/muldiv.si <-  src/main/scala/rocket/Multiplier.scala
+  lib/rocket/alu.si <-  src/main/scala/rocket/ALU.scala
+  lib/rocket/breakpoint.si <-  src/main/scala/rocket/Breakpoint.scala
+  lib/rocket/rvc.si <-  src/main/scala/rocket/RVC.scala
   lib/rocket/core.si <-  src/main/scala/rocket/PMP.scala
   lib/rocket/core.si <-  src/main/scala/rocket/IBuf.scala
   lib/rocket/core.si <-  src/main/scala/rocket/HellaCacheArbiter.scala
