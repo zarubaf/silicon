@@ -365,17 +365,20 @@ def exitCode : Outcome → UInt32
 
 /-!
 Prints an outcome of a command on the workspace `w`. `w` gives the path in the map of a dependency
-file, and the prefix of each package that a message names (`Package.Workspace.expand`). The result
-is the exit code, or the message of a usage error.
+file, and the prefix of each package that a message names (`Package.Workspace.expand`). A message
+prints as the file of its position reads it, and a defect has no position. The result is the exit
+code, or the message of a usage error.
 -/
 def emit (w : Files) (out : Outcome) : IO (Except String UInt32) := do
   match out with
   | .ok text => (← IO.getStdout).putStr text
-  | .error e => (← IO.getStdout).putStrLn (errorLine w.path? { e with msg := w.expand e.msg })
+  | .error e =>
+    (← IO.getStdout).putStrLn (errorLine w.path? { e with msg := w.expand e.pos.file e.msg })
   | .reject line => (← IO.getStdout).putStrLn line
   | .usage msg => return .error msg
   | .defect msg =>
-    (← IO.getStderr).putStrLn s!"defect of the reference elaborator: {w.expand msg}"
+    (← IO.getStderr).putStrLn
+      s!"defect of the reference elaborator: {w.expand w.commandFile msg}"
   return .ok (exitCode out)
 
 /-! The host path of the path `f` of the map at the host path `map`, relative to its directory. -/
@@ -555,9 +558,9 @@ def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := d
   | "cost", [file], some t => withFiles o file fun w => emit w (costText o w t)
   | "elab", [file], some t => withFiles o file fun w => emit w (elabText o w t)
   | "observe", [file], some t => withFiles o file fun w => do
+    -- A record holds serializations (section 8.2), so it has no mark to expand.
     let (text, out) := observeText o w t
-    -- Each record is one message, so each line takes its own level of the package prefixes.
-    (← IO.getStdout).putStr ("\n".intercalate ((text.splitOn "\n").map w.expand))
+    (← IO.getStdout).putStr text
     emit w out
   | "names", [file], some t => withFiles o file fun w => emit w (namesText o w t)
   | "contract", [file], some t => withFiles o file fun w => emit w (contractText o w t)
