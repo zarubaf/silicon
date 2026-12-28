@@ -1282,6 +1282,23 @@ def convSelf : String :=
 #guard (observed convSelf).length == 2
 #guard (observed convSelf).getLast? == some "S019 3:3"
 
+/-!
+The usage text of a top that names no module of the root `w`, or `ok`. It names a root directory
+as such (#913).
+-/
+def topText (w : Package.Workspace String) (t : String) : String :=
+  match Cli.load 4096 w with
+  | .error _ => "load"
+  | .ok (items, checked) =>
+    match Cli.topSelection 4096 items checked t with
+    | .error msg => msg
+    | .ok _ => "ok"
+
+def oneMember : Package.Workspace String := { root := #[⟨some "a.si", "module A() {\n}\n"⟩] }
+#guard topText "module A() {\n}\n" "Nope" == "`Nope` is not a module of the file"
+#guard topText oneMember "Nope" == "`Nope` is not a module of the root directory"
+#guard topText oneMember "A" == "ok"
+
 /-! At the fuel `fuel`, the elaboration of `src` stops at the charge of `units` at `pos`. -/
 def pays (src : String) (fuel : Nat) (pos : String) (units : Nat) : Bool :=
   match Cli.load 4096 src with

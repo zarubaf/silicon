@@ -1018,10 +1018,13 @@ def axi : Package.Pkg String :=
   "`h` is private to the package `axi`; mark it `pub` in `axi`, or use a `pub` item"
 #guard failsW (ws "import axi as a;\nfn f(x: a::k) -> Bool { return true; }" [axi]) .S003 0 2 12
 
-/-! An import alias of a package is private to it: no re-export. -/
+/-! An import alias of a package is no item of a path: no re-export. -/
 #guard failsW (ws "import axi as a;\nfn f() -> Bool { return a::c::g(); }"
   [pkg "axi" "import bus as c;" [("bus", 1)], pkg "bus" "pub fn g() -> Bool { return true; }"])
   .S003 0 2 28
+#guard messageW (ws "import axi as a;\nfn f() -> Bool { return a::c::g(); }"
+  [pkg "axi" "import bus as c;" [("bus", 1)], pkg "bus" "pub fn g() -> Bool { return true; }"]) ==
+  "the package `axi` has no item `c`; use an item that `axi` declares"
 
 /-! A path of three parts names a variant of an enum of a package. -/
 #guard failsW (ws "import axi as a;\nfn f() -> a::E { return a::E::W; }" [axi]) .S003 0 2 31
@@ -1420,6 +1423,28 @@ def noK : Package.Pkg String :=
   "the file `axi/b.si` has no item `k`; use an item that `axi/b.si` declares"
 #guard failsW (ws "" [dirPkg "axi" [("a.si", "fn h() -> Bool { return b::c(); }"),
   ("b.si", "import axi as c;")]]) .S003 1 1 28
+
+/-!
+An import alias of a member of a package is no item of a path `a::x` (#913). Thus it is "No item
+in the package", never "Private item". A stem of the package is "File of a package", and an item
+of the name comes first.
+-/
+def aliasPkg : Package.Pkg String :=
+  ⟨⟨"axi", "1.0.0", "src", "0"⟩, "axi/", ({} : Package.Aliases).insert "axi" 0,
+    #[⟨some "a.si", "import axi as c;"⟩, ⟨some "time.si", "pub const K: Bool = true;"⟩]⟩
+#guard failsW (ws "import axi as a;\nfn f() -> Bool { return a::c::K; }" [aliasPkg]) .S003 0 2 28
+#guard messageW (ws "import axi as a;\nfn f() -> Bool { return a::c::K; }" [aliasPkg]) ==
+  "the package `axi` has no item `c`; use an item that `axi` declares"
+#guard messageW (ws "import axi as a;\nfn f() -> Bool { return a::c; }" [aliasPkg]) ==
+  "the package `axi` has no item `c`; use an item that `axi` declares"
+#guard failsW (ws "import axi as t;\nfn f() -> Bool { return t::time::K; }" [aliasPkg])
+  .S003 0 2 28
+#guard messageW (ws "import axi as t;\nfn f() -> Bool { return t::time::K; }" [aliasPkg]) ==
+  "`time` is a file of the package `axi`; an importer names a `pub` item without its file, " ++
+    "as in `t::Name`"
+#guard messageW (ws "import axi as a;\nfn f() -> Bool { return a::time(); }"
+  [dirPkg "axi" [("a.si", tru "time"), ("time.si", tru "g")]]) ==
+  "`time` is private to the package `axi`; mark it `pub` in `axi`, or use a `pub` item"
 
 /-! A path of three parts through a member names a variant of an enum of that member. -/
 def enumB : String := "enum E: UInt[1] { V = 0 }\nstruct S { x: Bool }"
