@@ -45,7 +45,7 @@ A port keeps four things of its Rocket module (the Chipyard equivalence design, 
 - The registers: the same registers with the same widths and the same encoding. Thus a `shared` line of a register map can pair each register with its partner.
 - The instance names of the children, for example `csr` in `Rocket`.
 
-`IBuf` is the first module in the style of [the hardware style guide](../../doc/guide/hardware-style.md). Its ports and its state are records, as the bundles of the Chisel source are. The map of its proof pairs each flat port and each register of the reference with a leaf of a record. The other modules follow in later changes.
+`IBuf` and `HellaCacheArbiter` follow [the hardware style guide](../../doc/guide/hardware-style.md). Their ports and their state are records, as the bundles of the Chisel source are. The map of each proof pairs each flat port and each register of the reference with a leaf of a record. The other modules follow in later changes.
 
 `IBuf` does not keep the registers of the reference: its registers have 53 bits, and those of the reference have 69 bits. The pair `ibuf_records` proves only the control of the buffer. Both sides use the expansion of the library: [`ibuf_flat.si`](../../tests/sec/designs/ibuf_flat.si) instantiates `r::RVCExpander`, and `IBuf` calls `expand`, the function that `r::RVCExpander` also calls.
 
@@ -276,19 +276,30 @@ A replayed parcel in the buffer goes to the core as an instruction. This is also
 
 ## `HellaCacheArbiter`
 
-`HellaCacheArbiter` has the configuration of `TinyRocketConfig`: two requestors of the data cache and words of 32 bits. Cache tags have 7 bits, and there is no virtual memory and no separate uncached response. The requestor 0 is the core, and the requestor 1 is the scratchpad port of the tile. The module has the full interface of the Chisel class: the ports `io_requestor_0_*`, `io_requestor_1_*`, and `io_mem_*` with each field of `HellaCacheIO`.
+`HellaCacheArbiter(N)` is the arbiter of `N` requestors of the data cache. `TinyRocketConfig` has two: the core is the requestor 0, and the scratchpad port of the tile is the requestor 1. Words and physical addresses have 32 bits. Cache tags have 7 bits, and there is no virtual memory and no separate uncached response. The module has the full interface of the Chisel class, with the bundles of `HellaCacheIO` as records.
+
+`HellaCacheIO` has fields in both directions, and the language has no type for such a bundle yet ([issue #785](https://github.com/zarubaf/silicon/issues/785)). Thus each bundle is two records:
+
+| Record | Driver | Fields |
+| -- | -- | -- |
+| `ToCache` | The requestor | `req` (a `b::Valid[HellaCacheReq]`), `s1_kill`, `s1_data` (a `HellaCacheWriteData`), `s2_kill`, `keep_clock_enabled` |
+| `FromCache` | The cache | `req_ready`, `s2_nack`, `s2_nack_cause_raw`, `s2_uncached`, `s2_paddr`, `resp` (a `b::Valid[HellaCacheResp]`), `replay_next`, `s2_xcpt` (a `HellaCacheExceptions`), `s2_gpa`, `s2_gpa_is_pte`, `ordered`, `store_pending`, `perf` (a `HellaCachePerfEvents`), `clock_enabled` |
+
+The ports are `requestor` and `requestor_back`, arrays of `N` records, and `cache` and `cache_back`. The Chisel name of the cache side is `mem`, which is a keyword of Silicon. The fields of `HellaCachePerfEvents` are in snake_case, for example `tlb_miss`.
 
 The rules:
 
-- The core wins. The scratchpad port is ready only when the cache is ready and the core does not request.
-- The cache tag is the tag of the requestor with the number of the requestor in the low bit. The 7-bit tag of the requestor loses its top bit.
+- A requestor with a lower index wins. This is `util::priority_arbiter`. A requestor is ready only when the cache is ready and no requestor with a lower index requests.
+- The cache tag is the tag of the requestor with the index of the requestor in the low bits. The tag of the requestor loses as many top bits.
 - The registers `s1_id` and `s2_id` hold the requestor of the request of one and two cycles ago. The kill and the data of stage 1 come from the requestor of `s1_id`. The kill of stage 2 comes from the requestor of `s2_id`, and the nack of stage 2 goes to it.
-- A response goes to the requestor of the low bit of its tag. Each requestor gets the tag without that bit.
+- A response goes to the requestor of the low bits of its tag. Each requestor gets the tag without these bits.
+- `keep_clock_enabled` of the cache is true when it is true for a requestor.
 - Each requestor gets the other signals of the cache.
+- With one requestor, the requestor connects to the cache with no arbiter and no register, as in the Chisel source.
 
 The two registers have no reset, as in the reference. The module reads no reset, and the reference has no reset input.
 
-The reference has fewer ports. The proof wrapper ties these inputs as the parent of the reference does:
+The reference has fewer ports. The proof wrapper `HellaCacheArbiter(2)` ties these inputs as the parent of the reference does:
 
 | Input | Core (requestor 0) | Scratchpad port (requestor 1) |
 | -- | -- | -- |
@@ -512,7 +523,7 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of `muldiv.si`,
 - CI repeats no proof against the reference, because its text is not in the repository (#673).
 - `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
 - `Rocket` has the ports of the reference, not the full interface of the Chisel class (#813).
-- Only `IBuf` follows [the hardware style guide](../../doc/guide/hardware-style.md). The other modules keep the flat ports and registers of the reference. `RVCExpander` keeps them for its own proof.
-- The vectors of `ibuf.si` keep the flat names, and a wrapper maps them to the records.
+- Only `IBuf` and `HellaCacheArbiter` follow [the hardware style guide](../../doc/guide/hardware-style.md). The other modules keep the flat ports and registers of the reference. `RVCExpander` keeps them for its own proof.
+- The vectors of `ibuf.si` and `arbiter.si` keep the flat names, and a wrapper maps them to the records.
 - `csr` cannot be a stand-in of `Rocket` yet. The reference `CSRFile` has two clocks, and the port has one. 17 inputs and 144 outputs of the port have no partner in the reference (#801).
 - CI repeats no proof of `Rocket` against the reference (#673). The vectors of the core check the end state of a program, not the cycle of each instruction.
