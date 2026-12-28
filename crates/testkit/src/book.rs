@@ -9,7 +9,7 @@
 //!   checks its code, and both front ends must elaborate it to one design here.
 //! - A dependency map is a `.deps` file. The `DEPS` line of an example of its chapter names it.
 //! - A package file is a `.si` file below a chapter directory. An example of its chapter that
-//!   expects no error lists it in its map. That example elaborates, so both front ends read
+//!   expects no error lists it in its map, or lists its package directory with a last `/`. That example elaborates, so both front ends read
 //!   the package file, compare its digest, and check each of its items.
 
 use std::path::{Path, PathBuf};
@@ -127,13 +127,22 @@ fn names_map(examples: &[Example], map: &Path) -> bool {
         .any(|example| example.map.as_ref().is_some_and(|(path, _)| path == map))
 }
 
-/// Whether the map text `map` lists the package file `entry`, a path relative to the map.
+/// Whether the map text `map` lists the package file `entry`, a path relative to the map: by
+/// its own path, or as a member of a package directory, whose entry is the path of the directory
+/// with a last `/` (ADR 0051, section 3.1). A name that starts with `.` or `_` is no member
+/// (section 3.2), so the entry of its directory does not list it.
 fn listed(map: &str, entry: &Path) -> bool {
-    map.contains(&format!("\"{}\"", entry.display()))
+    let quoted = |path: &str| map.contains(&format!("\"{path}\""));
+    let member = entry
+        .file_name()
+        .is_some_and(|n| !n.to_string_lossy().starts_with(['.', '_']));
+    let directory = entry.parent().filter(|d| !d.as_os_str().is_empty());
+    quoted(&entry.display().to_string())
+        || member && directory.is_some_and(|d| quoted(&format!("{}/", d.display())))
 }
 
 /// Whether the test of an example reads the package file `file`. The map of the example lists
-/// the file by its path relative to the map, and the example expects no error. An example that
+/// the file or its package directory (`listed`), and the example expects no error. An example that
 /// expects an error can stop before a front end parses the package file.
 ///
 /// # Errors
@@ -279,5 +288,30 @@ mod tests {
             Ok(false)
         );
         assert_eq!(reads_package(&[], file), Ok(false));
+    }
+
+    #[test]
+    fn a_member_of_a_package_directory_needs_the_map_of_its_directory() {
+        let map = "(deps (package 0 \"t\" \"1.0.0\" \"s\" 00 \"timer/\" (aliases)))";
+        let passes = example("// DEPS a.deps\n", Some(("/b/ch10/a.deps", map)));
+        let member = Path::new("/b/ch10/timer/time.si");
+        assert_eq!(
+            reads_package(std::slice::from_ref(&passes), member),
+            Ok(true)
+        );
+        for other in [
+            "/b/ch10/other/time.si",
+            "/b/ch10/timer/_draft.si",
+            "/b/ch10/timer.si",
+        ] {
+            let other = Path::new(other);
+            assert_eq!(
+                reads_package(std::slice::from_ref(&passes), other),
+                Ok(false)
+            );
+        }
+        assert!(listed("(\"p/lib.si\")", Path::new("p/lib.si")));
+        assert!(!listed("(\"p/lib.si\")", Path::new("p/a.si")));
+        assert!(!listed("(\"/\")", Path::new("a.si")));
     }
 }
