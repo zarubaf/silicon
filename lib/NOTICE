@@ -16,9 +16,9 @@ Ported files:
   lib/rocket/alu.si <-  src/main/scala/rocket/ALU.scala
   lib/rocket/breakpoint.si <-  src/main/scala/rocket/Breakpoint.scala
   lib/rocket/rvc.si <-  src/main/scala/rocket/RVC.scala
-  lib/rocket/core.si <-  src/main/scala/rocket/PMP.scala
-  lib/rocket/core.si <-  src/main/scala/rocket/IBuf.scala
-  lib/rocket/core.si <-  src/main/scala/rocket/HellaCacheArbiter.scala
+  lib/rocket/pmp.si <-  src/main/scala/rocket/PMP.scala
+  lib/rocket/ibuf.si <-  src/main/scala/rocket/IBuf.scala
+  lib/rocket/arbiter.si <-  src/main/scala/rocket/HellaCacheArbiter.scala
   lib/rocket/core.si <-  src/main/scala/rocket/CSR.scala
   lib/rocket/core.si <-  src/main/scala/util/Counters.scala
   lib/rocket/core.si <-  src/main/scala/rocket/RocketCore.scala
