@@ -20,8 +20,6 @@ type Size = UInt[b::log2_ceil(b::log2_ceil(DATA_BITS / 8) + 1)];
 const DCACHE_TAG_BITS: Nat = config::CORE_TAG_BITS + b::index_width(config::DCACHE_PORTS);
 type DCacheTag = UInt[DCACHE_TAG_BITS];
 
-// A privilege level of the privileged specification: U, S, H, or M.
-type Privilege = UInt[2];
 // The code of a memory operation, as the constants `M_*` of the decode give it.
 type MemoryCommand = UInt[5];
 
@@ -33,7 +31,7 @@ pub struct HellaCacheReq {
     cmd: MemoryCommand,
     size: Size,
     signed: Bool,
-    dprv: Privilege,
+    dprv: isa::Privilege,
     dv: Bool,
     phys: Bool,
     no_resp: Bool,
@@ -58,7 +56,7 @@ pub struct HellaCacheResp {
     cmd: MemoryCommand,
     size: Size,
     signed: Bool,
-    dprv: Privilege,
+    dprv: isa::Privilege,
     dv: Bool,
     data: Data,
     mask: ByteMask,
