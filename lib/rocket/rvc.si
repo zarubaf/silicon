@@ -1,42 +1,39 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
 // A member of the package `rocket`. Each section names its upstream file of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
-import base as b;
 
 // `RVCExpander`: a port of src/main/scala/rocket/RVC.scala (Apache-2.0).
 
-// One instruction of 32 bits and its register fields. The Chisel bundle has the field `rs3` too.
-// In this configuration the reference has no port for it.
+// An instruction in its 32-bit form, with the register fields that the core reads for it. A field
+// that the instruction does not use keeps the value of the upstream expansion. The Chisel bundle
+// has the field `rs3` too, and the reference of this configuration has no port for it.
 pub struct ExpandedInstruction {
-    bits: UInt[32],
-    rd: UInt[5],
-    rs1: UInt[5],
-    rs2: UInt[5],
+    bits: isa::InstructionWord,
+    rd: isa::RegisterIndex,
+    rs1: isa::RegisterIndex,
+    rs2: isa::RegisterIndex,
 }
 
-const X0: UInt[5] = 0;
-const RA: UInt[5] = 1;
-const SP: UInt[5] = 2;
+// A compressed instruction: one parcel of 16 bits.
+type Compressed = UInt[16];
 
-// The formats of the RISC-V base set. `##` puts its first operand in the high bits, so each field
-// list ends at the opcode, as the tables of the specification do.
-fn r_type(opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], funct7: UInt[7]) -> UInt[32] {
-    return funct7 ## rs2 ## rs1 ## funct3 ## rd ## opcode;
-}
-fn i_type(opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], imm: UInt[12]) -> UInt[32] {
-    return imm ## rs1 ## funct3 ## rd ## opcode;
-}
-fn s_type(opcode: UInt[7], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], imm: UInt[12]) -> UInt[32] {
-    return imm[11:5] ## rs2 ## rs1 ## funct3 ## imm[4:0] ## opcode;
-}
-fn b_type(opcode: UInt[7], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], imm: UInt[13]) -> UInt[32] {
-    return imm[12] ## imm[10:5] ## rs2 ## rs1 ## funct3 ## imm[4:1] ## imm[11] ## opcode;
-}
-fn u_type(opcode: UInt[7], rd: UInt[5], imm: UInt[20]) -> UInt[32] {
-    return imm ## rd ## opcode;
-}
-fn j_type(opcode: UInt[7], rd: UInt[5], imm: UInt[21]) -> UInt[32] {
-    return imm[20] ## imm[10:1] ## imm[11] ## imm[19:12] ## rd ## opcode;
+// The quadrant of an instruction of 32 bits: its bits 1 and 0 are both 1.
+const FULL_QUADRANT: UInt[2] = 3;
+
+// The registers that a compressed instruction implies: the zero register, the link register of
+// C.JAL and C.JALR, and the stack pointer.
+const X0: isa::RegisterIndex = 0;
+const RA: isa::RegisterIndex = 1;
+const SP: isa::RegisterIndex = 2;
+
+// The low 7 bits of an instruction of 48 bits and of 64 bits. No instruction of 32 bits has them,
+// so a reserved code expands to a word with one of them, and the decode finds no row for it.
+const OP_48_BITS: isa::Opcode = 0x1F;
+const OP_64_BITS: isa::Opcode = 0x3F;
+
+// A register `x8` to `x15` from the 3-bit field of the formats CIW, CL, CS, CA, and CB.
+fn prime(field: UInt[3]) -> isa::RegisterIndex {
+    return resize(isa::RegisterIndex, field) +% 8;
 }
 
 // The sign extension of `x` to `W` bits.
@@ -44,166 +41,262 @@ fn sign_extend(comptime N: Nat, comptime W: Nat, x: UInt[N]) -> UInt[W] {
     return reinterpret(UInt[W], resize(SInt[W], reinterpret(SInt[N], x)));
 }
 
-// A register `x8` to `x15` from its 3-bit field.
-fn prime(field: UInt[3]) -> UInt[5] {
-    return 1.u(2) ## field;
+// The immediates. Each format scatters the bits of its immediate over the instruction, and an
+// offset of a load or a store leaves out the low bits that its size makes 0. Each function gives
+// the immediate as the 32-bit form takes it: an offset with zeros above, as it has no sign, and a
+// stack adjust, a branch, or a jump with its sign extended.
+
+// CI: the bit 12 holds imm[5], and the bits 6:2 hold imm[4:0]. C.SRLI, C.SRAI, and C.ANDI of the
+// format CB have their immediate in the same bits. C.ADDI16SP holds nzimm[9] in the bit 12 and
+// nzimm[4|6|8:7|5] in the bits 6:2. A load from the stack holds offset[5] in the bit 12, and the
+// bits 6:2 hold offset[4:2|7:6] of a word or offset[4:3|8:6] of a double.
+fn ci_imm(c: Compressed) -> UInt[6] {
+    return c[12] ## c[6:2];
+}
+fn ci_addi16sp_imm(c: Compressed) -> UInt[12] {
+    return sign_extend(12, c[12] ## c[4:3] ## c[5] ## c[2] ## c[6] ## 0.u(4));
+}
+fn ci_lwsp_offset(c: Compressed) -> UInt[12] {
+    return resize(UInt[12], c[3:2] ## c[12] ## c[6:4] ## 0.u(2));
+}
+fn ci_fldsp_offset(c: Compressed) -> UInt[12] {
+    return resize(UInt[12], c[4:2] ## c[12] ## c[6:5] ## 0.u(3));
+}
+// CSS, a store to the stack: the bits 12:7 hold offset[5:2|7:6] of a word or offset[5:3|8:6] of a
+// double.
+fn css_swsp_offset(c: Compressed) -> UInt[12] {
+    return resize(UInt[12], c[8:7] ## c[12:9] ## 0.u(2));
+}
+fn css_fsdsp_offset(c: Compressed) -> UInt[12] {
+    return resize(UInt[12], c[9:7] ## c[12:10] ## 0.u(3));
+}
+// CIW, C.ADDI4SPN: the bits 12:5 hold nzuimm[5:4|9:6|2|3].
+fn ciw_imm(c: Compressed) -> UInt[12] {
+    return resize(UInt[12], c[10:7] ## c[12:11] ## c[5] ## c[6] ## 0.u(2));
+}
+// CL and CS, a load or a store: the bits 12:10 hold offset[5:3], and the bits 6:5 hold
+// offset[2|6] of a word or offset[7:6] of a double.
+fn cl_word_offset(c: Compressed) -> UInt[12] {
+    return resize(UInt[12], c[5] ## c[12:10] ## c[6] ## 0.u(2));
+}
+fn cl_double_offset(c: Compressed) -> UInt[12] {
+    return resize(UInt[12], c[6:5] ## c[12:10] ## 0.u(3));
+}
+// CB, a branch: the bits 12:10 hold offset[8|4:3], and the bits 6:2 hold offset[7:6|2:1|5].
+fn cb_offset(c: Compressed) -> UInt[13] {
+    return sign_extend(13, c[12] ## c[6:5] ## c[2] ## c[11:10] ## c[4:3] ## 0.u(1));
+}
+// CJ, a jump: the bits 12:2 hold offset[11|4|9:8|10|6|7|3:1|5].
+fn cj_offset(c: Compressed) -> UInt[21] {
+    let offset = c[12] ## c[8] ## c[10:9] ## c[6] ## c[7] ## c[2] ## c[11] ## c[5:3] ## 0.u(1);
+    return sign_extend(21, offset);
 }
 
-// The quadrant 0 by funct3: C.ADDI4SPN, C.FLD, C.LW, C.FLW, a reserved code, C.FSD, C.SW, and
-// C.FSW. The registers are `x8` to `x15`. The reserved code and C.ADDI4SPN with a zero immediate
-// expand to a 32-bit code with no instruction (the opcodes 0x3F and 0x1F).
-fn quadrant_0(c: UInt[16]) -> [ExpandedInstruction; 8] {
-    let rs1 = prime(c[9:7]);
-    let rs2 = prime(c[4:2]);
-    let spn_imm = resize(UInt[12], c[10:7] ## c[12:11] ## c[5] ## c[6] ## 0.u(2));
-    let spn_opcode: UInt[7] = if (c[12:5] != 0) { 0x13 } else { 0x1F };
-    let word_imm = resize(UInt[12], c[5] ## c[12:10] ## c[6] ## 0.u(2));
-    let double_imm = resize(UInt[12], c[6:5] ## c[12:10] ## 0.u(3));
-    return [
-        ExpandedInstruction(i_type(spn_opcode, rs2, 0, SP, spn_imm), rs2, SP, rs2),
-        ExpandedInstruction(i_type(0x07, rs2, 3, rs1, double_imm), rs2, rs1, rs2),
-        ExpandedInstruction(i_type(0x03, rs2, 2, rs1, word_imm), rs2, rs1, rs2),
-        ExpandedInstruction(i_type(0x07, rs2, 2, rs1, word_imm), rs2, rs1, rs2),
-        ExpandedInstruction(s_type(0x3F, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
-        ExpandedInstruction(s_type(0x27, 3, rs1, rs2, double_imm), rs2, rs1, rs2),
-        ExpandedInstruction(s_type(0x23, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
-        ExpandedInstruction(s_type(0x27, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
-    ];
+// The immediate of a shift: `funct7` above the shift amount. RV32 has shift amounts of 5 bits, and
+// the bit 5 of a compressed shift goes to the bit 0 of `funct7`, where the decode rejects it.
+fn shift_imm(funct7: UInt[7], shamt: UInt[6]) -> UInt[12] {
+    return (funct7 ## 0.u(5)) | resize(UInt[12], shamt);
 }
-
-// The quadrant 1 by funct3: C.ADDI, C.JAL, C.LI, C.ADDI16SP or C.LUI, the arithmetic group, C.J,
-// C.BEQZ, and C.BNEZ. A zero immediate of C.ADDI16SP or C.LUI is reserved: the expansion has the
-// opcode 0x1F or 0x3F. C.LUI with `rd` 0 expands as C.ADDI16SP, an ADDI to `x0`.
-fn quadrant_1(c: UInt[16]) -> [ExpandedInstruction; 8] {
-    let rd = c[11:7];
-    let rs1 = prime(c[9:7]);
-    let rs2 = prime(c[4:2]);
-    let imm = c[12] ## c[6:2];
-    let imm_12 = sign_extend(12, imm);
-    let jump_imm = c[12] ## c[8] ## c[10:9] ## c[6] ## c[7] ## c[2] ## c[11] ## c[5:3] ## 0.u(1);
-    let branch_imm = c[12] ## c[6:5] ## c[2] ## c[11:10] ## c[4:3] ## 0.u(1);
-    let jump = sign_extend(21, jump_imm);
-    let branch = sign_extend(13, branch_imm);
-
-    let sp_imm = c[12] ## c[4:3] ## c[5] ## c[2] ## c[6] ## 0.u(4);
-    let sp_opcode: UInt[7] = if (imm != 0) { 0x13 } else { 0x1F };
-    let lui_opcode: UInt[7] = if (imm != 0) { 0x37 } else { 0x3F };
-    let upper = if (rd == X0 || rd == SP) {
-        i_type(sp_opcode, rd, 0, rd, sign_extend(12, sp_imm))
-    } else {
-        u_type(lui_opcode, rd, sign_extend(20, imm))
-    };
-
-    // The arithmetic group by `c[11:10]`: C.SRLI, C.SRAI, C.ANDI, and the register operations by
-    // `c[12]` and `c[6:5]`. The codes with `c[12]` set are the RV64 word operations and two
-    // reserved codes, and this port expands them as the Chisel source does.
-    let shift = resize(UInt[12], imm);
-    let op_code = c[12] ## c[6:5];
-    let op_funct3: UInt[3] = match (op_code) {
-        1 => 4,
-        2 => 6,
-        3 => 7,
-        6 => 2,
-        7 => 3,
-        _ => 0,
-    };
-    let op_funct7: UInt[7] = if (c[6:5] == 0) { 0x20 } else { 0 };
-    let op_opcode: UInt[7] = if (c[12]) { 0x3B } else { 0x33 };
-    let arith = match (c[11:10]) {
-        0 => i_type(0x13, rs1, 5, rs1, shift),
-        1 => i_type(0x13, rs1, 5, rs1, shift | 0x400),
-        2 => i_type(0x13, rs1, 7, rs1, imm_12),
-        _ => r_type(op_opcode, rs1, op_funct3, rs1, rs2, op_funct7),
-    };
-    return [
-        ExpandedInstruction(i_type(0x13, rd, 0, rd, imm_12), rd, rd, rs2),
-        ExpandedInstruction(j_type(0x6F, RA, jump), RA, rd, rs2),
-        ExpandedInstruction(i_type(0x13, rd, 0, X0, imm_12), rd, X0, rs2),
-        ExpandedInstruction(upper, rd, rd, rs2),
-        ExpandedInstruction(arith, rs1, rs1, rs2),
-        ExpandedInstruction(j_type(0x6F, X0, jump), X0, rs1, rs2),
-        ExpandedInstruction(b_type(0x63, 0, rs1, X0, branch), rs1, rs1, X0),
-        ExpandedInstruction(b_type(0x63, 1, rs1, X0, branch), X0, rs1, X0),
-    ];
-}
-
-// The quadrant 2 by funct3: C.SLLI, C.FLDSP, C.LWSP, C.FLWSP, the jump and move group, C.FSDSP,
-// C.SWSP, and C.FSWSP. C.LWSP to `x0` is reserved and expands with the opcode 0x1F.
-fn quadrant_2(c: UInt[16]) -> [ExpandedInstruction; 8] {
-    let rd = c[11:7];
-    let rs2 = c[6:2];
-    let shift = resize(UInt[12], c[12] ## rs2);
-    let word_imm = resize(UInt[12], c[3:2] ## c[12] ## c[6:4] ## 0.u(2));
-    let double_imm = resize(UInt[12], c[4:2] ## c[12] ## c[6:5] ## 0.u(3));
-    let store_word_imm = resize(UInt[12], c[8:7] ## c[12:9] ## 0.u(2));
-    let store_double_imm = resize(UInt[12], c[9:7] ## c[12:10] ## 0.u(3));
-    let load_opcode: UInt[7] = if (rd != X0) { 0x03 } else { 0x1F };
-
-    // `c[12]` clear: C.MV with `rs2` set, else C.JR, which is reserved with `rd` 0. `c[12]` set:
-    // C.ADD with `rs2` set, else C.JALR, which is C.EBREAK with `rd` 0.
-    let jump = if (rd != X0) { i_type(0x67, X0, 0, rd, 0) } else { 0x1F };
-    let link = if (rd != X0) { i_type(0x67, RA, 0, rd, 0) } else { 0x00100073 };
-    let moved = if (rs2 != X0) {
-        ExpandedInstruction(r_type(0x33, rd, 0, X0, rs2, 0), rd, X0, rs2)
-    } else {
-        ExpandedInstruction(jump, X0, rd, rs2)
-    };
-    let added = if (rs2 != X0) {
-        ExpandedInstruction(r_type(0x33, rd, 0, rd, rs2, 0), rd, rd, rs2)
-    } else {
-        ExpandedInstruction(link, RA, rd, rs2)
-    };
-    let jump_group = if (c[12]) { added } else { moved };
-    return [
-        ExpandedInstruction(i_type(0x13, rd, 1, rd, shift), rd, rd, rs2),
-        ExpandedInstruction(i_type(0x07, rd, 3, SP, double_imm), rd, SP, rs2),
-        ExpandedInstruction(i_type(load_opcode, rd, 2, SP, word_imm), rd, SP, rs2),
-        ExpandedInstruction(i_type(0x07, rd, 2, SP, word_imm), rd, SP, rs2),
-        jump_group,
-        ExpandedInstruction(s_type(0x27, 3, SP, rs2, store_double_imm), rd, SP, rs2),
-        ExpandedInstruction(s_type(0x23, 2, SP, rs2, store_word_imm), rd, SP, rs2),
-        ExpandedInstruction(s_type(0x27, 2, SP, rs2, store_word_imm), rd, SP, rs2),
-    ];
-}
-
-// The quadrant of an instruction of 32 bits: its bits 1 and 0 are both 1.
-const FULL_QUADRANT: UInt[2] = 3;
 
 // Whether `x` is a compressed instruction.
-fn is_compressed(x: UInt[32]) -> Bool {
+fn is_compressed(x: isa::InstructionWord) -> Bool {
     return x[1:0] != FULL_QUADRANT;
 }
 
 // The 32-bit form of `x` with its register fields. A compressed instruction in the low 16 bits
 // expands, and its high 16 bits have no effect. An instruction of 32 bits passes through.
-fn expand(x: UInt[32]) -> ExpandedInstruction {
-    let c = x[15:0];
-    let funct3 = x[15:13];
-    return match (x[1:0]) {
-        0 => b::select(quadrant_0(c), funct3),
-        1 => b::select(quadrant_1(c), funct3),
-        2 => b::select(quadrant_2(c), funct3),
-        _ => ExpandedInstruction(x, x[11:7], x[19:15], x[24:20]),
+fn expand(x: isa::InstructionWord) -> ExpandedInstruction {
+    static_assert(config::XLEN == 32, "RVCExpander has no RV64 forms");
+    // The fields of a compressed instruction. `op` is the quadrant. The formats CR, CI, and CSS
+    // name a register in 5 bits: `rd`, also `rs1`, and `rs2`. The other formats name one of `x8`
+    // to `x15` in 3 bits: rs1', also rd', and rs2', also rd'.
+    let c: Compressed = x[15:0];
+    let op = c[1:0];
+    let funct3 = c[15:13];
+    let rd = c[11:7];
+    let rs2 = c[6:2];
+    let rs1_p = prime(c[9:7]);
+    let rs2_p = prime(c[4:2]);
+    let imm = ci_imm(c);
+
+    // C.LUI to `x0` or `x2` is the form of C.ADDI16SP. A zero immediate of each is reserved.
+    let addi16sp_opcode = if (imm != 0) { isa::OP_IMM } else { OP_48_BITS };
+    let lui_opcode = if (imm != 0) { isa::OP_LUI } else { OP_64_BITS };
+    let upper = if (rd == X0 || rd == SP) {
+        isa::i_type(addi16sp_opcode, rd, isa::F3_ADD, rd, ci_addi16sp_imm(c))
+    } else {
+        isa::u_type(lui_opcode, rd, sign_extend(20, imm))
+    };
+
+    // A shift by `imm`: logical, or arithmetic.
+    let shift = shift_imm(isa::FUNCT7_BASE, imm);
+    let shift_arith = shift_imm(isa::FUNCT7_ALT, imm);
+
+    // The register operations of the quadrant 1 by the bit 12 and the bits 6:5: C.SUB, C.XOR,
+    // C.OR, C.AND, and on words C.SUBW, C.ADDW, and two reserved codes. RV32 has no operation on
+    // words, and these codes expand as upstream expands them. A subtract has `FUNCT7_ALT`.
+    let ca_opcode = if (c[12]) { isa::OP_OP_32 } else { isa::OP_OP };
+    let ca_funct3 = match (c[12] ## c[6:5]) {
+        0b0_00 => isa::F3_ADD,
+        0b0_01 => isa::F3_XOR,
+        0b0_10 => isa::F3_OR,
+        0b0_11 => isa::F3_AND,
+        0b1_00 => isa::F3_ADD,
+        0b1_01 => isa::F3_ADD,
+        0b1_10 => isa::F3_SLT,
+        0b1_11 => isa::F3_SLTU,
+    };
+    let ca_funct7 = if (c[6:5] == 0) { isa::FUNCT7_ALT } else { isa::FUNCT7_BASE };
+    // The group of funct3 4 of the quadrant 1 by the bits 11:10.
+    let arith = match (c[11:10]) {
+        // C.SRLI
+        0b00 => isa::i_type(isa::OP_IMM, rs1_p, isa::F3_SR, rs1_p, shift),
+        // C.SRAI
+        0b01 => isa::i_type(isa::OP_IMM, rs1_p, isa::F3_SR, rs1_p, shift_arith),
+        // C.ANDI
+        0b10 => isa::i_type(isa::OP_IMM, rs1_p, isa::F3_AND, rs1_p, sign_extend(12, imm)),
+        // The register operations
+        0b11 => isa::r_type(ca_opcode, rs1_p, ca_funct3, rs1_p, rs2_p, ca_funct7),
+    };
+
+    // The group of funct3 4 of the quadrant 2 by the bit 12 and by `rs2` 0. C.JR of `x0` is
+    // reserved, and C.JALR of `x0` is C.EBREAK.
+    let jr_opcode = if (rd != X0) { isa::OP_JALR } else { OP_48_BITS };
+    let ebreak = isa::i_type(isa::OP_SYSTEM, X0, isa::F3_PRIV, X0, isa::FUNCT12_EBREAK);
+    let jalr = isa::i_type(isa::OP_JALR, RA, isa::F3_JALR, rd, 0);
+    let jump_add = match (c[12] ## (rs2 == X0)) {
+        0b0_0 => ExpandedInstruction { // C.MV
+            bits: isa::r_type(isa::OP_OP, rd, isa::F3_ADD, X0, rs2, isa::FUNCT7_BASE),
+            rd, rs1: X0, rs2,
+        },
+        0b0_1 => ExpandedInstruction { // C.JR
+            bits: isa::i_type(jr_opcode, X0, isa::F3_JALR, rd, 0),
+            rd: X0, rs1: rd, rs2,
+        },
+        0b1_0 => ExpandedInstruction { // C.ADD
+            bits: isa::r_type(isa::OP_OP, rd, isa::F3_ADD, rd, rs2, isa::FUNCT7_BASE),
+            rd, rs1: rd, rs2,
+        },
+        0b1_1 => ExpandedInstruction { // C.JALR, or C.EBREAK
+            bits: if (rd != X0) { jalr } else { ebreak },
+            rd: RA, rs1: rd, rs2,
+        },
+    };
+
+    let lwsp_opcode = if (rd != X0) { isa::OP_LOAD } else { OP_48_BITS };
+    let spn_opcode = if (ciw_imm(c) != 0) { isa::OP_IMM } else { OP_48_BITS };
+
+    // One arm for each compressed code, by funct3 and the quadrant, as the opcode map of the
+    // specification. The quadrant 3 holds the instructions of 32 bits.
+    return match (funct3 ## op) {
+        0b000_00 => ExpandedInstruction { // C.ADDI4SPN
+            bits: isa::i_type(spn_opcode, rs2_p, isa::F3_ADD, SP, ciw_imm(c)),
+            rd: rs2_p, rs1: SP, rs2: rs2_p,
+        },
+        0b001_00 => ExpandedInstruction { // C.FLD
+            bits: isa::i_type(isa::OP_LOAD_FP, rs2_p, isa::F3_D, rs1_p, cl_double_offset(c)),
+            rd: rs2_p, rs1: rs1_p, rs2: rs2_p,
+        },
+        0b010_00 => ExpandedInstruction { // C.LW
+            bits: isa::i_type(isa::OP_LOAD, rs2_p, isa::F3_W, rs1_p, cl_word_offset(c)),
+            rd: rs2_p, rs1: rs1_p, rs2: rs2_p,
+        },
+        0b011_00 => ExpandedInstruction { // C.FLW
+            bits: isa::i_type(isa::OP_LOAD_FP, rs2_p, isa::F3_W, rs1_p, cl_word_offset(c)),
+            rd: rs2_p, rs1: rs1_p, rs2: rs2_p,
+        },
+        0b100_00 => ExpandedInstruction { // Reserved: the form of C.SW
+            bits: isa::s_type(OP_64_BITS, isa::F3_W, rs1_p, rs2_p, cl_word_offset(c)),
+            rd: rs2_p, rs1: rs1_p, rs2: rs2_p,
+        },
+        0b101_00 => ExpandedInstruction { // C.FSD
+            bits: isa::s_type(isa::OP_STORE_FP, isa::F3_D, rs1_p, rs2_p, cl_double_offset(c)),
+            rd: rs2_p, rs1: rs1_p, rs2: rs2_p,
+        },
+        0b110_00 => ExpandedInstruction { // C.SW
+            bits: isa::s_type(isa::OP_STORE, isa::F3_W, rs1_p, rs2_p, cl_word_offset(c)),
+            rd: rs2_p, rs1: rs1_p, rs2: rs2_p,
+        },
+        0b111_00 => ExpandedInstruction { // C.FSW
+            bits: isa::s_type(isa::OP_STORE_FP, isa::F3_W, rs1_p, rs2_p, cl_word_offset(c)),
+            rd: rs2_p, rs1: rs1_p, rs2: rs2_p,
+        },
+        0b000_01 => ExpandedInstruction { // C.ADDI
+            bits: isa::i_type(isa::OP_IMM, rd, isa::F3_ADD, rd, sign_extend(12, imm)),
+            rd, rs1: rd, rs2: rs2_p,
+        },
+        0b001_01 => ExpandedInstruction { // C.JAL
+            bits: isa::j_type(isa::OP_JAL, RA, cj_offset(c)),
+            rd: RA, rs1: rd, rs2: rs2_p,
+        },
+        0b010_01 => ExpandedInstruction { // C.LI
+            bits: isa::i_type(isa::OP_IMM, rd, isa::F3_ADD, X0, sign_extend(12, imm)),
+            rd, rs1: X0, rs2: rs2_p,
+        },
+        // C.LUI or C.ADDI16SP
+        0b011_01 => ExpandedInstruction { bits: upper, rd, rs1: rd, rs2: rs2_p },
+        // C.SRLI, C.SRAI, C.ANDI, and the register operations
+        0b100_01 => ExpandedInstruction { bits: arith, rd: rs1_p, rs1: rs1_p, rs2: rs2_p },
+        0b101_01 => ExpandedInstruction { // C.J
+            bits: isa::j_type(isa::OP_JAL, X0, cj_offset(c)),
+            rd: X0, rs1: rs1_p, rs2: rs2_p,
+        },
+        0b110_01 => ExpandedInstruction { // C.BEQZ
+            bits: isa::b_type(isa::OP_BRANCH, isa::F3_BEQ, rs1_p, X0, cb_offset(c)),
+            rd: rs1_p, rs1: rs1_p, rs2: X0,
+        },
+        0b111_01 => ExpandedInstruction { // C.BNEZ
+            bits: isa::b_type(isa::OP_BRANCH, isa::F3_BNE, rs1_p, X0, cb_offset(c)),
+            rd: X0, rs1: rs1_p, rs2: X0,
+        },
+        0b000_10 => ExpandedInstruction { // C.SLLI
+            bits: isa::i_type(isa::OP_IMM, rd, isa::F3_SLL, rd, shift),
+            rd, rs1: rd, rs2,
+        },
+        0b001_10 => ExpandedInstruction { // C.FLDSP
+            bits: isa::i_type(isa::OP_LOAD_FP, rd, isa::F3_D, SP, ci_fldsp_offset(c)),
+            rd, rs1: SP, rs2,
+        },
+        0b010_10 => ExpandedInstruction { // C.LWSP
+            bits: isa::i_type(lwsp_opcode, rd, isa::F3_W, SP, ci_lwsp_offset(c)),
+            rd, rs1: SP, rs2,
+        },
+        0b011_10 => ExpandedInstruction { // C.FLWSP
+            bits: isa::i_type(isa::OP_LOAD_FP, rd, isa::F3_W, SP, ci_lwsp_offset(c)),
+            rd, rs1: SP, rs2,
+        },
+        // C.JR, C.MV, C.EBREAK, C.JALR, C.ADD
+        0b100_10 => jump_add,
+        0b101_10 => ExpandedInstruction { // C.FSDSP
+            bits: isa::s_type(isa::OP_STORE_FP, isa::F3_D, SP, rs2, css_fsdsp_offset(c)),
+            rd, rs1: SP, rs2,
+        },
+        0b110_10 => ExpandedInstruction { // C.SWSP
+            bits: isa::s_type(isa::OP_STORE, isa::F3_W, SP, rs2, css_swsp_offset(c)),
+            rd, rs1: SP, rs2,
+        },
+        0b111_10 => ExpandedInstruction { // C.FSWSP
+            bits: isa::s_type(isa::OP_STORE_FP, isa::F3_W, SP, rs2, css_swsp_offset(c)),
+            rd, rs1: SP, rs2,
+        },
+        // An instruction of 32 bits, with the register fields of the base formats.
+        _ => ExpandedInstruction { bits: x, rd: x[11:7], rs1: x[19:15], rs2: x[24:20] },
     };
 }
 
 // The expander of compressed instructions of the Rocket core as `TinyRocketConfig` configures it:
-// RV32 with the C extension. The reference of this configuration has no port for the illegal flag.
-// Each reserved code expands to a 32-bit code that is no instruction of RV32IMAC.
+// RV32 with the extension C, no Zcb, and C.MV as an ADD (`useAddiForMv` is false). Thus funct3 1 of
+// the quadrant 1 is C.JAL, and funct3 3 and 7 of the quadrants 0 and 2 are the loads and stores of
+// F, not those of RV64. The forms of F and D expand also without an FPU, and the decode decides
+// whether they are legal. The reference of this configuration has no port for the illegal flag.
 pub module RVCExpander() domains() {
-    input io_in: UInt[32];
-    output io_out_bits: UInt[32];
-    output io_out_rd: UInt[5];
-    output io_out_rs1: UInt[5];
-    output io_out_rs2: UInt[5];
-    output io_rvc: Bool;
+    // `in` in Chisel, which is a keyword here.
+    input raw: isa::InstructionWord;
+    output out: ExpandedInstruction;
+    output rvc: Bool;
 
-    let expanded = expand(io_in);
-    io_out_bits := expanded.bits;
-    io_out_rd := expanded.rd;
-    io_out_rs1 := expanded.rs1;
-    io_out_rs2 := expanded.rs2;
-    io_rvc := is_compressed(io_in);
+    out := expand(raw);
+    rvc := is_compressed(raw);
 }
 
 // `RVCExpander` with its flat ports, for its tests while the module moves to records (#948).
