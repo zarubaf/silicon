@@ -159,10 +159,10 @@ The encoding gives three bits of a code a meaning, and the ALU reads them for ea
 | Record | Fields | Chisel |
 | -- | -- | -- |
 | `Breakpoint` | `control: BreakpointControl`, `address: config::XWord` | `BP` |
-| `BreakpointControl` | `action: BreakpointAction`, `tmatch: AddressMatch`, `x`, `w`, `r` | `BPControl` |
+| `BreakpointControl` | `dmode`, `action: BreakpointAction`, `tmatch: AddressMatch`, `x`, `w`, `r` | `BPControl` |
 | `BreakpointHits` | `fetch`, `load`, `store` | The suffixes `_if`, `_ld`, and `_st`. `if` is a keyword |
 
-`BreakpointAction` has the variants `Exception` (0) and `DebugMode` (1). `x`, `w`, and `r` enable a fetch, a store, and a load.
+`BreakpointAction` has the variants `Exception` (0) and `DebugMode` (1). `x`, `w`, and `r` enable a fetch, a store, and a load. `dmode` marks a breakpoint that only debug mode can write. The CSR file reads it, and the unit does not.
 
 | `AddressMatch` | An address `a` matches when |
 | -- | -- |
@@ -341,22 +341,23 @@ The port has one clock. The Chisel module has two: `clock`, and `io_ungated_cloc
 | Hart ID | 1 bit |
 | Debug ROM | The entry at 0x800, and the exception vector at 0x808 |
 
-The module has the full interface of the Chisel class for these parameters. The groups of ports:
+The module has the full interface of the Chisel class for these parameters, as records. The body still reads the flat names of the inputs through local adapters, and the next steps of [issue #955](https://github.com/zarubaf/silicon/issues/955) remove them. The groups of ports:
 
 | Ports | Meaning |
 | -- | -- |
-| `io_rw_*` | A command, an address, write data, and read data. The command 5 writes, 6 sets bits, and 7 clears bits. The command 4 is a system instruction with its code in the address |
-| `io_decode_0_*` | The checks of a CSR instruction in the decode stage |
-| `io_exception`, `io_cause`, `io_pc`, `io_tval`, `io_gva` | An exception of the core, its cause, its PC, and its value |
-| `io_evec`, `io_eret` | The target of a trap or a return, and the flag of a trap or a return of a system instruction |
-| `io_interrupts_*`, `io_interrupt`, `io_interrupt_cause` | The interrupt lines, and the interrupt that the core takes next |
-| `io_retire`, `io_time`, `io_inhibit_cycle`, `io_csrw_counter` | The counters |
-| `io_singleStep`, `io_status_*` | The step of debug mode, and the bundle of `mstatus` with the debug, WFI, and CEASE flags |
-| `io_csr_stall` | WFI or CEASE stops the core |
-| `io_bp_0_*`, `io_pmp_N_*` | The breakpoint and the PMP entries for the checkers |
-| `io_customCSRs_N_*` | The custom CSRs, their reads and writes, and a write from outside |
-| `io_trace_0_*` | The trace of the instruction that retires or traps |
-| `io_gstatus_*`, `io_hstatus_*`, `io_ptbr_*`, `io_hgatp_*`, `io_vsatp_*`, `io_fcsr_*`, `io_fiom`, `io_htval`, `io_mhtinst_read_pseudo`, `io_rocc_interrupt`, `io_rw_stall`, `io_trap_return` | The other ports of the Chisel class. Most of them are constants in this configuration |
+| `rw: CSRAccess`, `rw_rdata`, `rw_stall` | A command, an address, write data, and read data, `io.rw` upstream. The command `Write` (5) writes, `Set` (6) sets bits, and `Clear` (7) clears bits. `System` (4) is a system instruction with its code in the address |
+| `decode_inst`, `decode: [CSRDecode; 1]` | The checks of a CSR instruction in the decode stage |
+| `exception: b::Valid[CoreException]`, `pc` | An exception of the core with its cause, its value, and `gva`, and its PC |
+| `evec`, `eret`, `trap_return` | The target of a trap or a return, and the flags of a trap or a return of a system instruction |
+| `interrupts: CoreInterrupts`, `interrupt: b::Valid[XWord]` | The interrupt lines, and the interrupt that the core takes next with its cause |
+| `retire`, `time`, `inhibit_cycle`, `csrw_counter` | The counters |
+| `single_step`, `status: MStatus` | The step of debug mode, and the bundle of `mstatus` with the debug, WFI, and CEASE flags |
+| `csr_stall` | WFI or CEASE stops the core |
+| `bp: [Breakpoint; 1]`, `pmp: [PMP; 8]` | The breakpoint and the PMP entries for the checkers, with the records of `breakpoint.si` and `pmp.si` |
+| `bp_constant: [BPConstant; 1]`, `pmp_cfg_res` | The fields of `io.bp` and `io.pmp` that are constants in this configuration and that the records of the checkers do not hold. Question 1 of #955 decides whether they stay |
+| `custom_csrs: [CustomCSR; 4]`, `custom_csrs_back: [CustomCSRRequest; 4]` | The custom CSRs, their reads and writes, and a write from outside |
+| `inst`, `trace: [TracedInstruction; 1]` | The trace of the instruction that retires or traps |
+| `gstatus`, `hstatus`, `ptbr`, `hgatp`, `vsatp`, `fcsr_rm`, `fcsr_flags`, `fiom`, `htval`, `mhtinst_read_pseudo`, `rocc_interrupt` | The other ports of the Chisel class. They are constants or unused in this configuration |
 
 The rules of the CSRs:
 
@@ -389,14 +390,14 @@ Some registers have no reset, as in the reference. These are `reg_dpc`, `reg_dsc
 The port departs from the Chisel module in these points:
 
 - **One clock.** The Chisel module has a second clock, `io_ungated_clock`, for `reg_wfi` and `cycle`. A register of one domain of a Silicon module cannot read a value of another domain. These registers read values of the core clock. Thus the port has one clock and no input `io_ungated_clock` (see the top of this section).
-- **Free registers.** In this configuration, nothing writes some registers of the Chisel source. An example is the status of the virtual supervisor mode (`io_gstatus_*`). The port gives 0 for each such field. The reference has no such output, so the proof does not check this choice. `firtool` gives 0 for such fields where the reference shows them, for example the context fields of `tdata3`. The registers that no output reads are not in the port, for example the FPU flags.
-- **The decode of an address.** The Chisel source decodes a CSR address with a table in which each address that names no CSR is free. Its minimizer merges some CSRs with such neighbors. The merges of the port are facts that we read from the netlist of the reference, and the proof checks them. For example, the custom CSR 0x7C1 answers each address from 0x7C0 to 0x7FF. The return MRET is each code from 0x300 to 0x303 and from 0x400 to 0x7FF. The check `io_decode_0_system_illegal` of DRET reads only the bits 31 to 20 of the instruction. Thus it also holds for a CSR instruction of the address 0x7B0. The core reads only legal addresses, and it reads that check only for a system instruction. Thus the merges have no effect on a legal program.
-- **The write of a custom CSR.** `io_customCSRs_N_ren` compares the address exactly, and `io_customCSRs_N_wen` uses the decode of the read mux, as the Chisel source does. `mvendorid` reads 0, so no output of the reference shows its decode. Each cover of the reference widens its CSR from the bit 0 up to the first bit that reaches another CSR. With that rule, a write of 0xF10 or 0xF11 sets `io_customCSRs_2_wen`.
+- **Free registers.** In this configuration, nothing writes some registers of the Chisel source. An example is the status of the virtual supervisor mode (`gstatus`). The port gives 0 for each such field. The reference has no such output, so the proof does not check this choice. `firtool` gives 0 for such fields where the reference shows them, for example the context fields of `tdata3`. The registers that no output reads are not in the port, for example the FPU flags.
+- **The decode of an address.** The Chisel source decodes a CSR address with a table in which each address that names no CSR is free. Its minimizer merges some CSRs with such neighbors. The merges of the port are facts that we read from the netlist of the reference, and the proof checks them. For example, the custom CSR 0x7C1 answers each address from 0x7C0 to 0x7FF. The return MRET is each code from 0x300 to 0x303 and from 0x400 to 0x7FF. The check `decode[0].system_illegal` of DRET reads only the bits 31 to 20 of the instruction. Thus it also holds for a CSR instruction of the address 0x7B0. The core reads only legal addresses, and it reads that check only for a system instruction. Thus the merges have no effect on a legal program.
+- **The write of a custom CSR.** `custom_csrs[N].ren` compares the address exactly, and `custom_csrs[N].wen` uses the decode of the read mux, as the Chisel source does. `mvendorid` reads 0, so no output of the reference shows its decode. Each cover of the reference widens its CSR from the bit 0 up to the first bit that reaches another CSR. With that rule, a write of 0xF10 or 0xF11 sets `custom_csrs[2].wen`.
 
 The Chisel source departs from the privileged specification 1.12 in two more points, and the port keeps them:
 
-- **No `mstatush`.** RV32 needs the CSR `mstatush` at 0x310. The Chisel source has no such CSR, so `io_decode_0_read_illegal` is 1 for it.
-- **SRET.** The minimized decode of the system instructions reads SRET (0x102) as WFI. Thus `io_decode_0_system_illegal` is 0 for SRET. The decoder of the core rejects SRET without supervisor mode, so the CSR file does not see it.
+- **No `mstatush`.** RV32 needs the CSR `mstatush` at 0x310. The Chisel source has no such CSR, so `decode[0].read_illegal` is 1 for it.
+- **SRET.** The minimized decode of the system instructions reads SRET (0x102) as WFI. Thus `decode[0].system_illegal` is 0 for SRET. The decoder of the core rejects SRET without supervisor mode, so the CSR file does not see it.
 
 The proof wrapper `tests/sec/designs/csr.si` has the ports of the reference. The parent of the reference drives `io_customCSRs_N_stall`, `_set`, and `_sdata` with a value that it does not care about. `firtool` folded that value to 0. The wrapper ties these inputs to 0. It ties `io_htval`, `io_mhtinst_read_pseudo`, `io_fcsr_flags_valid`, `io_fcsr_flags_bits`, and `io_rocc_interrupt` to 0, because they reach no output of the port. The reference side is the reference with its two clocks tied to one clock, as `Rocket` connects them.
 
@@ -405,8 +406,8 @@ The outputs of the port fall in three groups:
 | Group | Outputs | Checked by |
 | -- | -- | -- |
 | The reference has the output | The 87 outputs of the proof wrapper | The proof, and the vectors of `csr.si` and `csr_trap.si` |
-| The reference has no such output, and the output has logic | `io_status_mie`, `_mpie`, `_mpp`, `_cease`, `_prv`, `_dprv`, `_mpv`, `_gva`, `io_bp_0_control_dmode`, `io_trace_0_priv`, `_cause`, `_tval`, `_interrupt`, `io_trap_return`, `io_rw_stall`, `io_csrw_counter`, and each `io_customCSRs_N_ren`, `_wen`, `_wdata`, `_value` other than `io_customCSRs_0_value` | A vector only: `csr_ports.si`, and `csr.si` for `io_csrw_counter` |
-| Constant in this configuration | The other fields of `io_status`. Each field of `io_gstatus`, `io_hstatus`, `io_ptbr`, `io_hgatp`, and `io_vsatp`. `io_fcsr_rm`, `io_fiom`, and the decode outputs of F, V, and RoCC. The constant fields of `io_bp_0_control` and `io_bp_0_textra`, and each `io_pmp_N_cfg_res` | A vector only: `csr_constants.si` |
+| The reference has no such output, and the output has logic | The fields `mie`, `mpie`, `mpp`, `cease`, `prv`, `dprv`, `mpv`, and `gva` of `status`, `dmode` of `bp`, the fields `priv`, `cause`, `tval`, and `interrupt` of `trace`, `trap_return`, `rw_stall`, `csrw_counter`, and each field of `custom_csrs` other than `custom_csrs[0].value` | A vector only: `csr_ports.si`, and `csr.si` for `io_csrw_counter` |
+| Constant in this configuration | The other fields of `status`. Each field of `gstatus`, `hstatus`, `ptbr`, `hgatp`, and `vsatp`. `fcsr_rm`, `fiom`, and the fields of `decode` for F, V, and RoCC. `bp_constant` and `pmp_cfg_res` | A vector only: `csr_constants.si` |
 
 ## `Rocket`
 
@@ -519,6 +520,7 @@ The core uses `decode_completed`. It ties the inputs of `csr` that the reference
 | Each CSR with its legal bits, the PMP locks, the counters, traps, interrupts, WFI, debug mode, the breakpoint, the decode checks, and CEASE | The vectors of [`csr.si`](../../tests/source/lib/rocket/csr.si) and [`csr_trap.si`](../../tests/source/lib/rocket/csr_trap.si), in both front ends and Verilator | CI |
 | The outputs that the reference does not have: the fields with logic, the trace, the custom CSRs, and the constants | The vectors of [`csr_ports.si`](../../tests/source/lib/rocket/csr_ports.si) and [`csr_constants.si`](../../tests/source/lib/rocket/csr_constants.si), in both front ends and Verilator | CI |
 | The pair of the module finds a change of behavior | `csr_self` passes, and `csr_mutant` fails | CI, `tests/sec/` |
+| `CSRFile` with its records is equal to the flat `CSRFile` of this package before the rewrite, on the full interface, in each cycle from the reset on | `csr_records` passes by `smtbmc yices`, and `csr_records_pdr` passes by `abc pdr`. A `port` line pairs each of the 264 flat ports with a record leaf, and a `shared` line pairs each of the 84 register leaves. [`csr_flat.si`](../../tests/sec/designs/csr_flat.si) holds the flat form. `csr_records_mutant` fails | CI, `tests/sec/` |
 | The decode of `Rocket` is equal to the decode logic of the reference `Rocket` of `TinyRocketConfig` on each legal encoding, and its `legal` is equal on each encoding | Yosys `sat` on a miter of the two in scratch. The decode logic of the reference is inside the module `Rocket`, so the check reads it out of that text into a module of its own | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The signals of each row of the decode table, and 0 for illegal encodings | The vectors of [`decode.si`](../../tests/source/lib/rocket/decode.si) in both front ends and in Verilator | CI |
 | `decode_completed` is equal to the decode logic of the reference on each encoding, for `legal` and each of the 18 signals of the reference. It is equal to `decode` on each legal encoding | Yosys `sat -prove` on two miters in scratch | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678) |
