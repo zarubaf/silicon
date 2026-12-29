@@ -9,7 +9,7 @@ module Alu() domains() {
     output io_out: UInt[32];
     output io_adder_out: UInt[32];
     output io_cmp_out: Bool;
-    instance a = r::RocketALU();
+    instance a = r::FlatRocketALU();
     a.io_fn := io_fn;
     a.io_in2 := io_in2;
     a.io_in1 := io_in1;

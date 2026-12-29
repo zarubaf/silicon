@@ -45,7 +45,7 @@ module Decode() domains() {
     sel_alu1 := s.sel_alu1;
     sel_imm := s.sel_imm;
     alu_dw := s.alu_dw;
-    alu_fn := s.alu_fn;
+    alu_fn := reinterpret(UInt[5], s.alu_fn);
     mem_val := s.mem_val;
     mem_cmd := s.mem_cmd;
     rfs1 := s.rfs1;
