@@ -11,12 +11,222 @@ import base as b;
 // `instret` with no other counter, and the custom CSRs of the Rocket core. No supervisor or user
 // mode, no hypervisor, no F, no V, no NMI, and no RoCC.
 
-// The commands of `io_rw_cmd`. A command below `CMD_SYSTEM` does nothing. `CMD_SYSTEM` is a
-// system instruction with its function code in `io_rw_addr`.
-const CMD_SYSTEM: UInt[3] = 4;
-const CMD_WRITE: UInt[3] = 5;
-const CMD_SET: UInt[3] = 6;
-const CMD_CLEAR: UInt[3] = 7;
+// The commands of the CSR file, with the codes of `CSR.N`, `R`, `I`, `W`, `S`, and `C` upstream:
+// none, a read, a system instruction with its function code in the address, a write, a set, and a
+// clear. The encoding gives two bits a meaning, also for a code with no variant: the bit 1 reads
+// the old value, and the bits 1 and 0 both set clear bits. `modify` reads them.
+pub enum CSRCommand: UInt[3] {
+    None = 0,
+    Read = 2,
+    System = 4,
+    Write = 5,
+    Set = 6,
+    Clear = 7,
+}
+
+// TODO(#942): the decode rows name the variants of `CSRCommand`, and these names go.
+const CMD_SYSTEM: CSRCommand = CSRCommand::System;
+const CMD_WRITE: CSRCommand = CSRCommand::Write;
+const CMD_SET: CSRCommand = CSRCommand::Set;
+const CMD_CLEAR: CSRCommand = CSRCommand::Clear;
+
+// Whether `c` is a command at all. A code with no variant is one too.
+fn is_command(c: CSRCommand) -> Bool {
+    return match (c) {
+        CSRCommand::None => false,
+        _ => true,
+    };
+}
+
+fn is_system(c: CSRCommand) -> Bool {
+    return match (c) {
+        CSRCommand::System => true,
+        _ => false,
+    };
+}
+
+// Whether `c` writes a CSR: a write, a set, or a clear.
+// TODO(#936): one arm for the three commands.
+fn writes(c: CSRCommand) -> Bool {
+    return match (c) {
+        CSRCommand::Write => true,
+        CSRCommand::Set => true,
+        CSRCommand::Clear => true,
+        _ => false,
+    };
+}
+
+// The number of a CSR: 12 bits in the privileged specification.
+type CSRNumber = UInt[12];
+
+// A command of the core to the CSR file: `io.rw` upstream without its read data.
+pub struct CSRAccess {
+    cmd: CSRCommand,
+    addr: CSRNumber,
+    wdata: config::XWord,
+}
+
+// The interrupt lines of the hart: the debug halt request and the machine timer, software, and
+// external interrupts.
+pub struct CoreInterrupts {
+    debug: Bool,
+    mtip: Bool,
+    msip: Bool,
+    meip: Bool,
+}
+
+// An exception of the core: its cause, its value, and whether the value is a guest virtual address.
+// The fields are the ports `io.cause`, `io.tval`, and `io.gva` upstream, and `io.exception` is the
+// flag of the `b::Valid`.
+pub struct CoreException {
+    cause: config::XWord,
+    tval: config::XWord,
+    gva: Bool,
+}
+
+// The status of the hart, `MStatus` upstream: the flags of debug mode, CEASE, and WFI, `misa`, the
+// privileges, and the fields of `mstatus` in the order of the upstream bundle.
+pub struct MStatus {
+    debug: Bool,
+    cease: Bool,
+    wfi: Bool,
+    isa: config::XWord,
+    dprv: isa::Privilege,
+    dv: Bool,
+    prv: isa::Privilege,
+    v: Bool,
+    sd: Bool,
+    zero2: UInt[23],
+    mpv: Bool,
+    gva: Bool,
+    mbe: Bool,
+    sbe: Bool,
+    sxl: UInt[2],
+    uxl: UInt[2],
+    sd_rv32: Bool,
+    zero1: UInt[8],
+    tsr: Bool,
+    tw: Bool,
+    tvm: Bool,
+    mxr: Bool,
+    sum: Bool,
+    mprv: Bool,
+    xs: UInt[2],
+    fs: UInt[2],
+    mpp: isa::Privilege,
+    vs: UInt[2],
+    spp: UInt[1],
+    mpie: Bool,
+    ube: Bool,
+    spie: Bool,
+    upie: Bool,
+    mie: Bool,
+    hie: Bool,
+    sie: Bool,
+    uie: Bool,
+}
+
+// The status of the hypervisor, `HStatus` upstream.
+pub struct HStatus {
+    zero6: UInt[30],
+    vsxl: UInt[2],
+    zero5: UInt[9],
+    vtsr: Bool,
+    vtw: Bool,
+    vtvm: Bool,
+    zero3: UInt[2],
+    vgein: UInt[6],
+    zero2: UInt[2],
+    hu: Bool,
+    spvp: Bool,
+    spv: Bool,
+    gva: Bool,
+    vsbe: Bool,
+    zero1: UInt[5],
+}
+
+// A page table base of Sv32, `PTBR` upstream.
+pub struct PTBR {
+    mode: UInt[1],
+    asid: UInt[9],
+    ppn: UInt[22],
+}
+
+// The checks of a CSR instruction in the decode stage: the outputs of `CSRDecodeIO` upstream.
+pub struct CSRDecode {
+    fp_illegal: Bool,
+    vector_illegal: Bool,
+    fp_csr: Bool,
+    vector_csr: Bool,
+    rocc_illegal: Bool,
+    read_illegal: Bool,
+    write_illegal: Bool,
+    write_flush: Bool,
+    system_illegal: Bool,
+    virtual_access_illegal: Bool,
+    virtual_system_illegal: Bool,
+}
+
+// The trace of the instruction that retires or traps, `TracedInstruction` upstream.
+pub struct TracedInstruction {
+    valid: Bool,
+    iaddr: config::XWord,
+    insn: isa::InstructionWord,
+    priv: UInt[3],
+    exception: Bool,
+    interrupt: Bool,
+    cause: config::XWord,
+    tval: config::XWord,
+}
+
+// The outputs of a custom CSR, `CustomCSRIO` upstream: a read (`ren`), a write (`wen`) with its
+// data, and the value.
+pub struct CustomCSR {
+    ren: Bool,
+    wen: Bool,
+    wdata: config::XWord,
+    value: config::XWord,
+}
+
+// The inputs of a custom CSR: a read of it stalls (`stall`), and a write from outside the core
+// (`set` with `sdata`).
+pub struct CustomCSRRequest {
+    stall: Bool,
+    set: Bool,
+    sdata: config::XWord,
+}
+
+// The fields of a trigger and of a PMP entry that are constants in this configuration, and that the
+// records `breakpoint::Breakpoint` and `pmp::PMP` do not hold: the rest of `BPControl`, the bundle
+// `TExtra`, and the field `res` of `PMPConfig` upstream. Question 1 of #955 decides whether these
+// ports stay.
+pub struct BPControlConstant {
+    ttype: UInt[4],
+    maskmax: UInt[6],
+    reserved: UInt[8],
+    chain: Bool,
+    zero: UInt[2],
+    m: Bool,
+    h: Bool,
+    s: Bool,
+    u: Bool,
+}
+
+pub struct TExtra {
+    mselect: Bool,
+    pad2: UInt[23],
+    pad1: UInt[1],
+    sselect: Bool,
+}
+
+pub struct BPConstant {
+    control: BPControlConstant,
+    textra: TExtra,
+}
+
+// The custom CSRs of the Rocket core: 0x7C1 (the chicken bits), `marchid`, `mvendorid`, and
+// `mimpid`.
+const CUSTOM_CSRS: Nat = 4;
 
 // The value of `misa` at reset: MXL 1 (32 bits) and the extensions A, C, I, M, and X.
 const MISA_RESET: UInt[32] = 0x40801105;
@@ -43,8 +253,10 @@ fn near(comptime LOW: Nat, addr: UInt[12], value: UInt[12]) -> Bool {
 }
 
 // The new value of a CSR for a write, a set, or a clear: the command reads the old value for a set
-// and a clear, and the clear removes the bits of the data.
-fn modify(cmd: UInt[3], old: UInt[32], data: UInt[32]) -> UInt[32] {
+// and a clear, and the clear removes the bits of the data. The rule of the bits holds for each
+// code.
+fn modify(command: CSRCommand, old: UInt[32], data: UInt[32]) -> UInt[32] {
+    let cmd = reinterpret(UInt[3], command);
     let read = cmd[1];
     let clear = cmd[1:0] == 3;
     return ((if (read) { old } else { 0 }) | data) & ~(if (clear) { data } else { 0 });
@@ -110,188 +322,36 @@ fn counter_next(c: WideCounter, inc: Bool, inhibit: Bool, low: Bool, high: Bool,
     return if (high) { written_high } else { if (low) { written_low } else { counted } };
 }
 
-// The fields of the Chisel bundle `MStatus` as outputs with the prefix `P`. The fields that the
-// configuration keeps come from `s`, `debug`, `cease`, `wfi`, and `isa`. `prv` and `dprv` are
-// `prv`, because the privilege of a data access is the privilege of the hart. Each other field is 0.
-fn status_out(comptime P: String, s: MachineStatus, debug: Bool, cease: Bool, wfi: Bool, isa: UInt[32], prv: UInt[2]) -> () {
-    output o_debug: Bool as P + "_debug";
-    output o_cease: Bool as P + "_cease";
-    output o_wfi: Bool as P + "_wfi";
-    output o_isa: UInt[32] as P + "_isa";
-    output o_dprv: UInt[2] as P + "_dprv";
-    output o_dv: Bool as P + "_dv";
-    output o_prv: UInt[2] as P + "_prv";
-    output o_v: Bool as P + "_v";
-    output o_sd: Bool as P + "_sd";
-    output o_zero2: UInt[23] as P + "_zero2";
-    output o_mpv: Bool as P + "_mpv";
-    output o_gva: Bool as P + "_gva";
-    output o_mbe: Bool as P + "_mbe";
-    output o_sbe: Bool as P + "_sbe";
-    output o_sxl: UInt[2] as P + "_sxl";
-    output o_uxl: UInt[2] as P + "_uxl";
-    output o_sd_rv32: Bool as P + "_sd_rv32";
-    output o_zero1: UInt[8] as P + "_zero1";
-    output o_tsr: Bool as P + "_tsr";
-    output o_tw: Bool as P + "_tw";
-    output o_tvm: Bool as P + "_tvm";
-    output o_mxr: Bool as P + "_mxr";
-    output o_sum: Bool as P + "_sum";
-    output o_mprv: Bool as P + "_mprv";
-    output o_xs: UInt[2] as P + "_xs";
-    output o_fs: UInt[2] as P + "_fs";
-    output o_mpp: UInt[2] as P + "_mpp";
-    output o_vs: UInt[2] as P + "_vs";
-    output o_spp: UInt[1] as P + "_spp";
-    output o_mpie: Bool as P + "_mpie";
-    output o_ube: Bool as P + "_ube";
-    output o_spie: Bool as P + "_spie";
-    output o_upie: Bool as P + "_upie";
-    output o_mie: Bool as P + "_mie";
-    output o_hie: Bool as P + "_hie";
-    output o_sie: Bool as P + "_sie";
-    output o_uie: Bool as P + "_uie";
-    o_debug := debug;
-    o_cease := cease;
-    o_wfi := wfi;
-    o_isa := isa;
-    o_dprv := prv;
-    o_dv := s.v;
-    o_prv := prv;
-    o_v := s.v;
-    o_sd := false;
-    o_zero2 := 0;
-    o_mpv := s.mpv;
-    o_gva := s.gva;
-    o_mbe := false;
-    o_sbe := false;
-    o_sxl := 0;
-    o_uxl := 0;
-    o_sd_rv32 := false;
-    o_zero1 := 0;
-    o_tsr := false;
-    o_tw := false;
-    o_tvm := false;
-    o_mxr := false;
-    o_sum := false;
-    o_mprv := false;
-    o_xs := 0;
-    o_fs := 0;
-    o_mpp := s.mpp;
-    o_vs := 0;
-    o_spp := 0;
-    o_mpie := s.mpie;
-    o_ube := false;
-    o_spie := false;
-    o_upie := false;
-    o_mie := s.mie;
-    o_hie := false;
-    o_sie := false;
-    o_uie := false;
-    return ();
+// The bundle `MStatus` of the hart. The fields that the configuration keeps come from `s`, `debug`,
+// `cease`, `wfi`, and `misa`. `prv` and `dprv` are `prv`, because the privilege of a data access is
+// the privilege of the hart. Each other field is 0.
+fn status_of(s: MachineStatus, debug: Bool, cease: Bool, wfi: Bool, misa: UInt[32],
+    prv: isa::Privilege) -> MStatus {
+    return MStatus {
+        debug,
+        cease,
+        wfi,
+        isa: misa,
+        dprv: prv,
+        dv: s.v,
+        prv,
+        v: s.v,
+        mpv: s.mpv,
+        gva: s.gva,
+        mpp: reinterpret(isa::Privilege, s.mpp),
+        mpie: s.mpie,
+        mie: s.mie,
+        ..MStatus()
+    };
 }
 
-// The fields of the Chisel bundle `HStatus` of the hypervisor as outputs with the prefix `P`. Each
-// field is 0 in this configuration.
-fn hstatus_out(comptime P: String) -> () {
-    output zero6: UInt[30] as P + "_zero6";
-    output vsxl: UInt[2] as P + "_vsxl";
-    output zero5: UInt[9] as P + "_zero5";
-    output vtsr: Bool as P + "_vtsr";
-    output vtw: Bool as P + "_vtw";
-    output vtvm: Bool as P + "_vtvm";
-    output zero3: UInt[2] as P + "_zero3";
-    output vgein: UInt[6] as P + "_vgein";
-    output zero2: UInt[2] as P + "_zero2";
-    output hu: Bool as P + "_hu";
-    output spvp: Bool as P + "_spvp";
-    output spv: Bool as P + "_spv";
-    output gva: Bool as P + "_gva";
-    output vsbe: Bool as P + "_vsbe";
-    output zero1: UInt[5] as P + "_zero1";
-    zero6 := 0;
-    vsxl := 0;
-    zero5 := 0;
-    vtsr := false;
-    vtw := false;
-    vtvm := false;
-    zero3 := 0;
-    vgein := 0;
-    zero2 := 0;
-    hu := false;
-    spvp := false;
-    spv := false;
-    gva := false;
-    vsbe := false;
-    zero1 := 0;
-    return ();
-}
-
-// The fields of the Chisel bundle `PTBR` (a page table base of Sv32) as outputs with the prefix
-// `P`. Without virtual memory, each field is 0.
-fn ptbr_out(comptime P: String) -> () {
-    output mode: UInt[1] as P + "_mode";
-    output asid: UInt[9] as P + "_asid";
-    output ppn: UInt[22] as P + "_ppn";
-    mode := 0;
-    asid := 0;
-    ppn := 0;
-    return ();
-}
-
-// The inputs of the custom CSR `i`: a read of it stalls (`stall`), and a write from outside the
-// core (`set` with `sdata`).
-struct CustomRequest {
-    stall: Bool,
-    set: Bool,
-    sdata: UInt[32],
-}
-
-fn custom_in(comptime i: Nat) -> CustomRequest {
-    let name = "io_customCSRs_" + str(i);
-    input stall: Bool as name + "_stall";
-    input set: Bool as name + "_set";
-    input sdata: UInt[32] as name + "_sdata";
-    return CustomRequest(stall, set, sdata);
-}
-
-// The outputs of the custom CSR `i`: a read (`ren`), a write (`wen`) with its data, and the value.
-fn custom_out(comptime i: Nat, ren: Bool, wen: Bool, wdata: UInt[32], value: UInt[32]) -> () {
-    let name = "io_customCSRs_" + str(i);
-    output o_ren: Bool as name + "_ren";
-    output o_wen: Bool as name + "_wen";
-    output o_wdata: UInt[32] as name + "_wdata";
-    output o_value: UInt[32] as name + "_value";
-    o_ren := ren;
-    o_wen := wen;
-    o_wdata := wdata;
-    o_value := value;
-    return ();
-}
-
-// The ports of the PMP entry `i` with the names of the reference. The mask covers the region of a
-// NA4 or NAPOT entry: a 1 for each low address bit inside the region.
-fn pmp_out(comptime i: Nat, l: Bool, a: UInt[2], x: Bool, w: Bool, r: Bool, addr: UInt[30]) -> () {
-    let name = "io_pmp_" + str(i);
-    output o_l: Bool as name + "_cfg_l";
-    output o_res: UInt[2] as name + "_cfg_res";
-    output o_a: UInt[2] as name + "_cfg_a";
-    output o_x: Bool as name + "_cfg_x";
-    output o_w: Bool as name + "_cfg_w";
-    output o_r: Bool as name + "_cfg_r";
-    output o_addr: UInt[30] as name + "_addr";
-    output o_mask: UInt[32] as name + "_mask";
+// A PMP entry for the checkers. The mask covers the region of a NA4 or NAPOT entry: a 1 for each
+// low address bit inside the region.
+fn pmp_entry(l: Bool, a: UInt[2], x: Bool, w: Bool, r: Bool, addr: UInt[30]) -> pmp::PMP {
     // The address with the bit 0 of `a` below it: for NAPOT, the trailing 1 bits give the size.
     let base = addr[28:0] ## a[0];
-    o_l := l;
-    o_res := 0;
-    o_a := a;
-    o_x := x;
-    o_w := w;
-    o_r := r;
-    o_addr := addr;
-    o_mask := (base & ~(base +% 1)) ## 3.u(2);
-    return ();
+    let cfg = pmp::PMPConfig { l, a: reinterpret(pmp::PMPAddressMatch, a), x, w, r };
+    return pmp::PMP { cfg, addr, mask: (base & ~(base +% 1)) ## 3.u(2) };
 }
 
 // The control register `tdata1` of the one breakpoint as it reads: the type 2 (an address match),
@@ -301,51 +361,41 @@ fn tdata1_value(dmode: Bool, action: Bool, tmatch: UInt[2], x: Bool, w: Bool, r:
     return 2.u(4) ## dmode ## 0x400.u(14) ## action ## 0.u(3) ## tmatch ## 8.u(4) ## x ## w ## r;
 }
 
-// The ports of the breakpoint 0 with the names of the reference. The constant fields come from the
-// configuration, as in `tdata1_value`. The context fields have no bits in this configuration.
-fn bp_out(dmode: Bool, action: Bool, tmatch: UInt[2], x: Bool, w: Bool, r: Bool, address: UInt[32]) -> () {
-    output ttype: UInt[4] as "io_bp_0_control_ttype";
-    output o_dmode: Bool as "io_bp_0_control_dmode";
-    output maskmax: UInt[6] as "io_bp_0_control_maskmax";
-    output reserved: UInt[8] as "io_bp_0_control_reserved";
-    output o_action: Bool as "io_bp_0_control_action";
-    output chain: Bool as "io_bp_0_control_chain";
-    output zero: UInt[2] as "io_bp_0_control_zero";
-    output o_tmatch: UInt[2] as "io_bp_0_control_tmatch";
-    output m: Bool as "io_bp_0_control_m";
-    output h: Bool as "io_bp_0_control_h";
-    output s: Bool as "io_bp_0_control_s";
-    output u: Bool as "io_bp_0_control_u";
-    output o_x: Bool as "io_bp_0_control_x";
-    output o_w: Bool as "io_bp_0_control_w";
-    output o_r: Bool as "io_bp_0_control_r";
-    output o_address: UInt[32] as "io_bp_0_address";
-    output mselect: Bool as "io_bp_0_textra_mselect";
-    output pad2: UInt[23] as "io_bp_0_textra_pad2";
-    output pad1: UInt[1] as "io_bp_0_textra_pad1";
-    output sselect: Bool as "io_bp_0_textra_sselect";
-    ttype := 2;
-    o_dmode := dmode;
-    maskmax := 4;
-    reserved := 0;
-    o_action := action;
-    chain := false;
-    zero := 0;
-    o_tmatch := tmatch;
-    m := true;
-    h := false;
-    s := false;
-    u := false;
-    o_x := x;
-    o_w := w;
-    o_r := r;
-    o_address := address;
-    mselect := false;
-    pad2 := 0;
-    pad1 := 0;
-    sselect := false;
-    return ();
+// The breakpoint for the breakpoint unit.
+fn breakpoint_of(dmode: Bool, action: Bool, tmatch: UInt[2], x: Bool, w: Bool, r: Bool,
+    address: UInt[32]) -> breakpoint::Breakpoint {
+    let enter_debug = if (action) {
+        breakpoint::BreakpointAction::DebugMode
+    } else {
+        breakpoint::BreakpointAction::Exception
+    };
+    let control = breakpoint::BreakpointControl {
+        dmode,
+        action: enter_debug,
+        tmatch: reinterpret(breakpoint::AddressMatch, tmatch),
+        x,
+        w,
+        r,
+    };
+    return breakpoint::Breakpoint { control, address };
 }
+
+// The constant fields of the breakpoint, as in `tdata1_value`. The context fields have no bits in
+// this configuration.
+const BP_CONSTANT: BPConstant = BPConstant {
+    control: BPControlConstant {
+        ttype: 2,
+        maskmax: 4,
+        reserved: 0,
+        chain: false,
+        zero: 0,
+        m: true,
+        h: false,
+        s: false,
+        u: false,
+    },
+    textra: TExtra { mselect: false, pad2: 0, pad1: 0, sselect: false },
+};
 
 // The CSR addresses of the configuration that hold no range, as the decode of an instruction sees
 // them: the trigger registers, the machine registers, the debug registers, the custom CSR, the
@@ -387,8 +437,7 @@ fn system_op(f: UInt[12]) -> SystemOp {
 
 // The CSR file of the Rocket core as `TinyRocketConfig` configures it: RV32IMAC with X, machine
 // mode only, debug mode, one breakpoint, 8 PMP entries, and the counters `cycle` and `instret`. The
-// ports are those of the Chisel class `CSRFile` for this configuration, with the names of the
-// reference.
+// ports are those of the Chisel class `CSRFile` for this configuration, as records.
 //
 // The Chisel module has a second clock, `io_ungated_clock`, for `wfi` and `cycle`, so that these
 // registers run while the core clock is gated. A Silicon module with two domains cannot read a
@@ -396,67 +445,55 @@ fn system_op(f: UInt[12]) -> SystemOp {
 // clock. Thus the port has one clock, and it equals the Chisel module where the two clocks are one
 // clock, as the `Rocket` of `TinyRocketConfig` connects them.
 //
-// A command of `io_rw_cmd` reads and writes the CSR of `io_rw_addr` in one cycle. The command
-// `CMD_SYSTEM` is a system instruction: ECALL, EBREAK, MRET, DRET, WFI, or CEASE. `io_exception`
-// is an exception of the core, with its cause, PC, and value in `io_cause`, `io_pc`, and
-// `io_tval`. A trap goes to machine mode, or to debug mode for a single step, a halt request, a
-// trigger, or an EBREAK with `dcsr.ebreakm`. `io_evec` is the target of the trap or of the return.
-// The decode outputs check the CSR instruction of `io_decode_0_inst` in the stage of the decoder.
+// A command of `rw` reads and writes the CSR of its address in one cycle. The command `System` is a
+// system instruction: ECALL, EBREAK, MRET, DRET, WFI, or CEASE. `exception` is an exception of the
+// core at the PC `pc`. A trap goes to machine mode, or to debug mode for a single step, a halt
+// request, a trigger, or an EBREAK with `dcsr.ebreakm`. `evec` is the target of the trap or of the
+// return. `decode` checks the CSR instruction of `decode_inst` in the stage of the decoder.
 pub module CSRFile() {
-    input io_interrupts_debug: Bool;
-    input io_interrupts_mtip: Bool;
-    input io_interrupts_msip: Bool;
-    input io_interrupts_meip: Bool;
-    input io_hartid: UInt[1];
-    input io_rw_addr: UInt[12];
-    input io_rw_cmd: UInt[3];
-    output io_rw_rdata: UInt[32];
-    input io_rw_wdata: UInt[32];
-    input io_decode_0_inst: UInt[32];
-    output io_decode_0_fp_illegal: Bool;
-    output io_decode_0_vector_illegal: Bool;
-    output io_decode_0_fp_csr: Bool;
-    output io_decode_0_vector_csr: Bool;
-    output io_decode_0_rocc_illegal: Bool;
-    output io_decode_0_read_illegal: Bool;
-    output io_decode_0_write_illegal: Bool;
-    output io_decode_0_write_flush: Bool;
-    output io_decode_0_system_illegal: Bool;
-    output io_decode_0_virtual_access_illegal: Bool;
-    output io_decode_0_virtual_system_illegal: Bool;
-    output io_csr_stall: Bool;
-    output io_rw_stall: Bool;
-    output io_eret: Bool;
-    output io_trap_return: Bool;
-    output io_singleStep: Bool;
-    output io_evec: UInt[32];
-    input io_exception: Bool;
-    input io_retire: Bool;
-    input io_cause: UInt[32];
-    input io_pc: UInt[32];
-    input io_tval: UInt[32];
-    input io_htval: UInt[32];
-    input io_mhtinst_read_pseudo: Bool;
-    input io_gva: Bool;
-    output io_time: UInt[32];
-    output io_fcsr_rm: UInt[3];
-    input io_fcsr_flags_valid: Bool;
-    input io_fcsr_flags_bits: UInt[5];
-    input io_rocc_interrupt: Bool;
-    output io_interrupt: Bool;
-    output io_interrupt_cause: UInt[32];
-    output io_csrw_counter: UInt[32];
-    output io_inhibit_cycle: Bool;
-    input io_inst_0: UInt[32];
-    output io_trace_0_valid: Bool;
-    output io_trace_0_iaddr: UInt[32];
-    output io_trace_0_insn: UInt[32];
-    output io_trace_0_priv: UInt[3];
-    output io_trace_0_exception: Bool;
-    output io_trace_0_interrupt: Bool;
-    output io_trace_0_cause: UInt[32];
-    output io_trace_0_tval: UInt[32];
-    output io_fiom: Bool;
+    input rw: CSRAccess;
+    output rw_rdata: config::XWord;
+    output rw_stall: Bool;
+    input decode_inst: [isa::InstructionWord; config::DECODE_WIDTH];
+    output decode: [CSRDecode; config::DECODE_WIDTH];
+    input interrupts: CoreInterrupts;
+    input hartid: UInt[config::HART_ID_BITS];
+    input exception: b::Valid[CoreException];
+    input pc: config::XWord;
+    input retire: Bool;
+    input inst: [isa::InstructionWord; config::RETIRE_WIDTH];
+    // The inputs of the hypervisor, the FPU, and RoCC. No logic reads them in this configuration.
+    input htval: config::XWord;
+    input mhtinst_read_pseudo: Bool;
+    input fcsr_flags: b::Valid[UInt[5]];
+    input rocc_interrupt: Bool;
+    output csr_stall: Bool;
+    output eret: Bool;
+    output trap_return: Bool;
+    output single_step: Bool;
+    output evec: config::XWord;
+    output time: config::XWord;
+    output inhibit_cycle: Bool;
+    output csrw_counter: config::XWord;
+    // `io.interrupt` and `io.interrupt_cause` upstream.
+    output interrupt: b::Valid[config::XWord];
+    output status: MStatus;
+    output gstatus: MStatus;
+    output hstatus: HStatus;
+    output ptbr: PTBR;
+    output hgatp: PTBR;
+    output vsatp: PTBR;
+    output fcsr_rm: UInt[3];
+    output fiom: Bool;
+    output bp: [breakpoint::Breakpoint; config::BREAKPOINTS];
+    output pmp: [pmp::PMP; config::PMP_ENTRIES];
+    // The constant fields of `bp` and `pmp` upstream (see `BPConstant`).
+    output bp_constant: [BPConstant; config::BREAKPOINTS];
+    output pmp_cfg_res: [UInt[2]; config::PMP_ENTRIES];
+    output trace: [TracedInstruction; config::RETIRE_WIDTH];
+    // `io.customCSRs` upstream: its outputs, and its inputs in `custom_csrs_back`.
+    output custom_csrs: [CustomCSR; CUSTOM_CSRS];
+    input custom_csrs_back: [CustomCSRRequest; CUSTOM_CSRS];
 
     reg reg_mstatus: MachineStatus = MachineStatus(false, false, false, 3, false, false);
     reg reg_dcsr: DebugStatus = DebugStatus();
@@ -491,6 +528,24 @@ pub module CSRFile() {
     reg reg_custom_0: UInt[32] = CHICKEN_MASK;
     reg io_status_cease_r: Bool = false;
 
+    // The flat names of the inputs before the records. The next steps of #955 remove them.
+    let io_rw_addr = rw.addr;
+    let io_rw_cmd = rw.cmd;
+    let io_rw_wdata = rw.wdata;
+    let io_interrupts_debug = interrupts.debug;
+    let io_interrupts_mtip = interrupts.mtip;
+    let io_interrupts_msip = interrupts.msip;
+    let io_interrupts_meip = interrupts.meip;
+    let io_hartid = hartid;
+    let io_decode_0_inst = decode_inst[0];
+    let io_exception = exception.valid;
+    let io_cause = exception.data.cause;
+    let io_tval = exception.data.tval;
+    let io_gva = exception.data.gva;
+    let io_pc = pc;
+    let io_retire = retire;
+    let io_inst_0 = inst[0];
+
     let st = read(reg_mstatus);
     let cmd = io_rw_cmd;
     let addr = io_rw_addr;
@@ -516,7 +571,7 @@ pub module CSRFile() {
     any = any || io_interrupts_debug;
 
     // The system instruction of a command, and the cause of a trap.
-    let system_insn = cmd == CMD_SYSTEM;
+    let system_insn = is_system(cmd);
     let op = system_op(addr);
     let insn_call = system_insn && op.call;
     let insn_break = system_insn && op.ebreak;
@@ -533,11 +588,11 @@ pub module CSRFile() {
     let cause_debug_trigger = !cause_is_interrupt && cause_lsbs == 14;
     let cause_debug_break = !cause_is_interrupt && insn_break && reg_dcsr.ebreakm;
     let trap_to_debug = reg_singleStepped || cause_debug_int || cause_debug_trigger || cause_debug_break || reg_debug;
-    let exception = insn_call || insn_break || io_exception;
-    let single_step = reg_dcsr.step && !reg_debug;
+    let any_exception = insn_call || insn_break || io_exception;
+    let stepping = reg_dcsr.step && !reg_debug;
     // A trap that enters debug mode, and a trap to machine mode.
-    let debug_entry = exception && trap_to_debug && !reg_debug;
-    let machine_trap = exception && !trap_to_debug;
+    let debug_entry = any_exception && trap_to_debug && !reg_debug;
+    let machine_trap = any_exception && !trap_to_debug;
     // DRET is a return with the bits 10 and 7 of `funct12`, and each other return is MRET.
     let dret = insn_ret && addr[10] && addr[7];
     let mret = insn_ret && !dret;
@@ -556,7 +611,7 @@ pub module CSRFile() {
     let debug_vector = if (reg_debug && !insn_break) { config::DEBUG_EXCEPTION } else { config::DEBUG_ENTRY };
     let trap_vector = if (trap_to_debug) { debug_vector } else { machine_vector };
     let return_vector = read_epc(reg_misa, if (dret) { reg_dpc } else { reg_mepc });
-    io_evec := if (insn_ret) { return_vector } else { trap_vector };
+    let io_evec = if (insn_ret) { return_vector } else { trap_vector };
 
     // The read of a CSR. Each CSR decodes its address, and a few CSRs also answer at a neighbor
     // address that names no CSR (`near`).
@@ -614,7 +669,6 @@ pub module CSRFile() {
     let d_pmpcfg0 = addr == 0x3A0;
     let d_pmpcfg1 = addr == 0x3A1;
     rdata = rdata | gate(d_pmpcfg0, pmpcfg0) | gate(d_pmpcfg1, pmpcfg1);
-    io_rw_rdata := rdata;
 
     // A write, a set, or a clear. The custom CSRs are 0x7C1 (the chicken bits), `marchid`,
     // `mvendorid`, and `mimpid`, in the order of the Chisel source. A read of a custom CSR that
@@ -625,19 +679,19 @@ pub module CSRFile() {
     let ids = [0x7C1, 0xF12, 0xF11, 0xF13];
     let values = [read(reg_custom_0), MARCHID, 0, MIMPID];
     let decoded = [d_custom, d_marchid, near(1, addr, 0xF11), d_mimpid];
-    let mut requests = [CustomRequest; 4]();
+    let requests = custom_csrs_back;
     let mut reads = [Bool; 4]();
-    let mut rw_stall = false;
+    let mut read_stall = false;
     comptime for i in 0..4 {
-        requests[i] = custom_in(i);
-        reads[i] = cmd != 0 && addr == ids[i];
-        rw_stall = rw_stall || (reads[i] && requests[i].stall);
+        reads[i] = is_command(cmd) && addr == ids[i];
+        read_stall = read_stall || (reads[i] && requests[i].stall);
     }
-    io_rw_stall := rw_stall;
     let wdata = modify(cmd, rdata, io_rw_wdata);
-    let csr_wen = (cmd == CMD_WRITE || cmd == CMD_SET || cmd == CMD_CLEAR) && !rw_stall;
+    let csr_wen = writes(cmd) && !read_stall;
+    let mut customs = [CustomCSR; CUSTOM_CSRS]();
     comptime for i in 0..4 {
-        custom_out(i, reads[i], csr_wen && decoded[i], wdata, values[i]);
+        let wen = csr_wen && decoded[i];
+        customs[i] = CustomCSR { ren: reads[i], wen, wdata, value: values[i] };
     }
     let custom_written = if (csr_wen && d_custom) { (wdata & CHICKEN_MASK) | (reg_custom_0 & ~CHICKEN_MASK) } else { reg_custom_0 };
     let chicken = requests[0];
@@ -651,7 +705,7 @@ pub module CSRFile() {
     let mstatus_mpp = if (mret || machine_trap) { 3 } else { st.mpp };
     let mstatus_mpv = if (mret) { false } else { if (machine_trap) { st.v } else { st.mpv } };
     let mstatus_gva = if (machine_trap) { io_gva } else { st.gva };
-    let mstatus_v = !insn_ret && !(exception && !(trap_to_debug && reg_debug)) && st.v;
+    let mstatus_v = !insn_ret && !(any_exception && !(trap_to_debug && reg_debug)) && st.v;
     reg_mstatus := MachineStatus(mstatus_v, mstatus_mpv, mstatus_gva, mstatus_mpp, if (w_mstatus) { wdata[7] } else { mstatus_mpie },
         if (w_mstatus) { wdata[3] } else { mstatus_mie });
 
@@ -683,12 +737,12 @@ pub module CSRFile() {
     reg_dpc := if (csr_wen && d_dpc) { form_epc(wdata) } else { if (debug_entry) { epc } else { reg_dpc } };
     reg_dscratch0 := if (csr_wen && d_dscratch0) { wdata } else { reg_dscratch0 };
     // A single step: after one instruction retires or traps, the next cycle traps to debug mode.
-    reg_singleStepped := single_step && (io_retire || exception || reg_singleStepped);
+    reg_singleStepped := stepping && (io_retire || any_exception || reg_singleStepped);
 
     // WFI waits until an interrupt is pending in `mie`, also with `mstatus.MIE` clear. A single step
     // and debug mode ignore WFI. CEASE stops the core for good.
-    let wake = pending != 0 || io_interrupts_debug || exception;
-    reg_wfi := !wake && ((insn_wfi && !single_step && !reg_debug) || reg_wfi);
+    let wake = pending != 0 || io_interrupts_debug || any_exception;
+    reg_wfi := !wake && ((insn_wfi && !stepping && !reg_debug) || reg_wfi);
     io_status_cease_r := insn_cease || cease;
 
     // The breakpoint. A write of `tdata1` or `tdata2` needs debug mode when `dmode` is set. Only
@@ -715,6 +769,7 @@ pub module CSRFile() {
     let mut cfg_r = read(reg_pmp_cfg_r);
     let mut pmp_addr = read(reg_pmp_addr);
     let d_pmpcfg = [d_pmpcfg0, d_pmpcfg1];
+    let mut entries = [pmp::PMP; config::PMP_ENTRIES]();
     comptime for i in 0..8 {
         let locked = reg_pmp_cfg_l[i];
         let lo = 8 * (i % 4);
@@ -733,7 +788,8 @@ pub module CSRFile() {
         let next_tor = reg_pmp_cfg_l[next] && reg_pmp_cfg_a[next] == 1;
         let w_addr = csr_wen && addr == 0x3B0 + i && !(locked || next_tor);
         pmp_addr[i] = if (w_addr) { wdata[29:0] } else { reg_pmp_addr[i] };
-        pmp_out(i, locked, reg_pmp_cfg_a[i], reg_pmp_cfg_x[i], reg_pmp_cfg_w[i], reg_pmp_cfg_r[i], reg_pmp_addr[i]);
+        entries[i] = pmp_entry(locked, reg_pmp_cfg_a[i], reg_pmp_cfg_x[i], reg_pmp_cfg_w[i],
+            reg_pmp_cfg_r[i], reg_pmp_addr[i]);
     }
     reg_pmp_cfg_l := cfg_l;
     reg_pmp_cfg_a := cfg_a;
@@ -749,12 +805,9 @@ pub module CSRFile() {
     let stall = reg_wfi || cease;
     reg_cycle := counter_next(reg_cycle, !stall, reg_mcountinhibit[0], csr_wen && d_mcycle, csr_wen && d_mcycleh, wdata);
     reg_instret := counter_next(reg_instret, io_retire, reg_mcountinhibit[2], csr_wen && d_minstret, csr_wen && d_minstreth, wdata);
-    io_time := cycle[31:0];
-    io_inhibit_cycle := reg_mcountinhibit[0];
     // A write of a counter CSR in the ranges of `mcycle` and `mcycleh`: a one-hot of the counter.
     let counter_csr = (addr >= 0xB00 && addr < 0xB20) || (addr >= 0xB80 && addr < 0xBA0);
     let onehot = reinterpret(UInt[32], b::index_to_onehot(32, addr[4:0]));
-    io_csrw_counter := if (csr_wen && counter_csr) { onehot } else { 0 };
 
     // The decode of the CSR instruction in the decode stage. Machine mode may access each CSR, so
     // only a CSR that does not exist, a debug CSR outside debug mode, a write of a read-only CSR,
@@ -763,47 +816,66 @@ pub module CSRFile() {
     let inst_csr = io_decode_0_inst[31:20];
     let exists = csr_exists(inst_csr);
     let debug_csr = inst_csr[11:4] == 0x7B;
-    io_decode_0_read_illegal := !exists || (debug_csr && !reg_debug);
-    io_decode_0_write_illegal := inst_csr[11:10] == 3;
+    let read_illegal = !exists || (debug_csr && !reg_debug);
+    let write_illegal = inst_csr[11:10] == 3;
     let machine_csr = inst_csr | 0x300;
-    io_decode_0_write_flush := !(machine_csr >= 0x340 && machine_csr <= 0x343);
+    let write_flush = !(machine_csr >= 0x340 && machine_csr <= 0x343);
     let inst_ret = system_op(inst_csr).ret;
-    io_decode_0_system_illegal := inst_ret && inst_csr[10] && inst_csr[7] && !reg_debug;
-    io_decode_0_virtual_access_illegal := st.v && exists && inst_csr[9:8] == 2;
-    io_decode_0_virtual_system_illegal := false;
-    // Without F, V, and RoCC, each instruction of them is illegal, and no CSR is theirs.
-    io_decode_0_fp_illegal := true;
-    io_decode_0_vector_illegal := true;
-    io_decode_0_fp_csr := false;
-    io_decode_0_vector_csr := false;
-    io_decode_0_rocc_illegal := true;
+    let system_illegal = inst_ret && inst_csr[10] && inst_csr[7] && !reg_debug;
+    let virtual_access_illegal = st.v && exists && inst_csr[9:8] == 2;
 
-    // The other outputs.
-    io_csr_stall := stall;
-    io_eret := insn_call || insn_break || insn_ret;
-    io_trap_return := insn_ret;
-    io_singleStep := single_step;
-    io_interrupt := ((any && !single_step) || reg_singleStepped) && !(reg_debug || cease);
-    io_interrupt_cause := resize(UInt[32], which) | 0x80000000;
-    status_out("io_status", st, reg_debug, cease, reg_wfi, reg_misa, 3);
+    // The outputs.
+    rw_rdata := rdata;
+    rw_stall := read_stall;
+    // Without F, V, and RoCC, each instruction of them is illegal, and no CSR is theirs.
+    decode := [CSRDecode {
+        fp_illegal: true,
+        vector_illegal: true,
+        fp_csr: false,
+        vector_csr: false,
+        rocc_illegal: true,
+        read_illegal,
+        write_illegal,
+        write_flush,
+        system_illegal,
+        virtual_access_illegal,
+        virtual_system_illegal: false,
+    }];
+    csr_stall := stall;
+    eret := insn_call || insn_break || insn_ret;
+    trap_return := insn_ret;
+    single_step := stepping;
+    evec := io_evec;
+    time := cycle[31:0];
+    inhibit_cycle := reg_mcountinhibit[0];
+    csrw_counter := if (csr_wen && counter_csr) { onehot } else { 0 };
+    let interrupt_valid = ((any && !stepping) || reg_singleStepped) && !(reg_debug || cease);
+    interrupt := b::Valid[config::XWord](resize(UInt[32], which) | 0x80000000, interrupt_valid);
+    status := status_of(st, reg_debug, cease, reg_wfi, reg_misa, isa::Privilege::Machine);
     // The Chisel source keeps the status of the virtual supervisor in a register with no reset,
     // which nothing writes in this configuration. The port gives 0 for each of its fields.
-    status_out("io_gstatus", MachineStatus(), false, false, false, 0, 0);
-    hstatus_out("io_hstatus");
-    ptbr_out("io_ptbr");
-    ptbr_out("io_hgatp");
-    ptbr_out("io_vsatp");
-    bp_out(reg_bp_0_control_dmode, reg_bp_0_control_action, reg_bp_0_control_tmatch, reg_bp_0_control_x, reg_bp_0_control_w,
-        reg_bp_0_control_r, reg_bp_0_address);
+    gstatus := status_of(MachineStatus(), false, false, false, 0, isa::Privilege::User);
+    hstatus := HStatus();
+    ptbr := PTBR();
+    hgatp := PTBR();
+    vsatp := PTBR();
     // The rounding mode of the FPU has no register without F, and it reads 0.
-    io_fcsr_rm := 0;
-    io_fiom := false;
-    io_trace_0_valid := io_retire || exception;
-    io_trace_0_iaddr := io_pc;
-    io_trace_0_insn := io_inst_0;
-    io_trace_0_priv := reg_debug ## 3.u(2);
-    io_trace_0_exception := exception;
-    io_trace_0_interrupt := cause_is_interrupt;
-    io_trace_0_cause := cause;
-    io_trace_0_tval := io_tval;
+    fcsr_rm := 0;
+    fiom := false;
+    bp := [breakpoint_of(reg_bp_0_control_dmode, reg_bp_0_control_action, reg_bp_0_control_tmatch,
+        reg_bp_0_control_x, reg_bp_0_control_w, reg_bp_0_control_r, reg_bp_0_address)];
+    pmp := entries;
+    bp_constant := [BP_CONSTANT];
+    pmp_cfg_res := [UInt[2]; config::PMP_ENTRIES]();
+    trace := [TracedInstruction {
+        valid: io_retire || any_exception,
+        iaddr: io_pc,
+        insn: io_inst_0,
+        priv: reg_debug ## 3.u(2),
+        exception: any_exception,
+        interrupt: cause_is_interrupt,
+        cause,
+        tval: io_tval,
+    }];
+    custom_csrs := customs;
 }

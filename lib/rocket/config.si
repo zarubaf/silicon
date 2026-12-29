@@ -25,6 +25,11 @@ const BREAKPOINTS: Nat = 1;
 // each step of a divide, `mulDiv.divUnroll`.
 const MUL_UNROLL: Nat = 8;
 const DIV_UNROLL: Nat = 1;
+// The instructions that the core decodes and retires in one cycle, `decodeWidth` and `retireWidth`.
+const DECODE_WIDTH: Nat = 1;
+const RETIRE_WIDTH: Nat = 1;
+// The width of the hart ID, `hartIdLen`.
+const HART_ID_BITS: Nat = 1;
 
 // The types that follow from the values above. `XWord` has `XLEN` bits, the width of a register.
 // It is not `Word`: a word of the RISC-V specification has 32 bits at each XLEN.
