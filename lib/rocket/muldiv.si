@@ -184,3 +184,137 @@ pub module MulDiv() {
     io_resp_bits_data := result;
     io_resp_bits_tag := req_tag;
 }
+
+// `MulDiv` with its flat ports, for its tests while the module moves to records (#932).
+pub module FlatMulDiv() {
+    output io_req_ready: Bool;
+    input io_req_valid: Bool;
+    input io_req_bits_fn: UInt[5];
+    input io_req_bits_in1: UInt[32];
+    input io_req_bits_in2: UInt[32];
+    input io_req_bits_tag: UInt[5];
+    input io_kill: Bool;
+    input io_resp_ready: Bool;
+    output io_resp_valid: Bool;
+    output io_resp_bits_data: UInt[32];
+    output io_resp_bits_tag: UInt[5];
+
+    reg state: Phase = Phase::Ready;
+    reg req_tag: UInt[5] = _;
+    reg count: UInt[6] = _;
+    reg neg_out: Bool = _;
+    reg is_hi: Bool = _;
+    reg res_hi: Bool = _;
+    reg divisor: UInt[33] = _;
+    reg remainder: UInt[66] = _;
+
+    let ready = match (state) {
+        Phase::Ready => true,
+        _ => false,
+    };
+    let done = match (state) {
+        Phase::DoneMultiply => true,
+        Phase::DoneDivide => true,
+        _ => false,
+    };
+    let start = ready && io_req_valid;
+    let op = operation(io_req_bits_fn[2:0]);
+    let sign_a = op.signed_a && io_req_bits_in1[31];
+    let sign_b = op.signed_b && io_req_bits_in2[31];
+
+    // The result is the low word, or the 32 bits above the bit 32.
+    let result = if (res_hi) { remainder[64:33] } else { remainder[31:0] };
+    let negated = resize(UInt[66], 0 -% result);
+    // The upper part minus the divisor. Its top bit is set when the divisor does not fit.
+    let difference = remainder[64:32] -% divisor;
+    let fits = !difference[32];
+
+    // A multiply step: 8 multiplier bits with their sign bit, times the multiplicand, plus the sum.
+    let digit = reinterpret(SInt[9], remainder[32] ## remainder[7:0]);
+    let sum = reinterpret(SInt[33], remainder[65:33]);
+    let step = resize(SInt[41], digit) *% resize(SInt[41], reinterpret(SInt[33], divisor)) +% resize(SInt[41], sum);
+    let product = reinterpret(UInt[41], step);
+    // The last digit of a signed multiplier carries its sign into the next step.
+    let carry = count == 2 && neg_out;
+    let low = product[7:0] ## remainder[31:8];
+    let multiplied = product[40:8] ## carry ## low;
+
+    // A divide step: shift left by one, subtract when the divisor fits, and put in the quotient bit.
+    let upper = if (fits) { difference[31:0] } else { remainder[63:32] };
+    let divided = resize(UInt[66], upper ## remainder[31:0] ## fits);
+
+    let multiply_end = count == 3;
+    let divide_end = count == 32;
+
+    // A new request wins over the end of a response or a kill, and both win over a step.
+    let first = if (op.multiply) {
+        Phase::Multiply
+    } else {
+        if (sign_a || sign_b) { Phase::NegateInputs } else { Phase::Divide }
+    };
+    let stop = (io_resp_ready && done) || io_kill;
+    let after = match (state) {
+        Phase::NegateInputs => Phase::Divide,
+        Phase::Multiply => if (multiply_end) { Phase::DoneMultiply } else { state },
+        Phase::Divide => if (divide_end) { if (neg_out) { Phase::NegateOutput } else { Phase::DoneDivide } } else { state },
+        Phase::NegateOutput => Phase::DoneDivide,
+        _ => state,
+    };
+    state := if (start) { first } else { if (stop) { Phase::Ready } else { after } };
+    req_tag := if (start) { io_req_bits_tag } else { req_tag };
+    is_hi := if (start) { op.high } else { is_hi };
+    count := if (start) {
+        0
+    } else {
+        match (state) {
+            Phase::Multiply => count +% 1,
+            Phase::Divide => count +% 1,
+            _ => count,
+        }
+    };
+    remainder := if (start) {
+        resize(UInt[66], io_req_bits_in1)
+    } else {
+        match (state) {
+            Phase::NegateInputs => if (remainder[31]) { negated } else { remainder },
+            Phase::Multiply => multiplied,
+            Phase::Divide => divided,
+            Phase::NegateOutput => negated,
+            _ => remainder,
+        }
+    };
+    let negate_divisor = match (state) {
+        Phase::NegateInputs => divisor[31],
+        _ => false,
+    };
+    divisor := if (start) {
+        sign_b ## io_req_bits_in2
+    } else {
+        if (negate_divisor) { difference } else { divisor }
+    };
+    // A divide by zero leaves the quotient positive: all ones, as RISC-V asks.
+    let by_zero = match (state) {
+        Phase::Divide => count == 0 && fits && !is_hi,
+        _ => false,
+    };
+    neg_out := if (start) {
+        if (op.high) { sign_a } else { sign_a != sign_b }
+    } else {
+        neg_out && !by_zero
+    };
+    res_hi := if (start) {
+        false
+    } else {
+        match (state) {
+            Phase::Multiply => if (multiply_end) { is_hi } else { res_hi },
+            Phase::Divide => if (divide_end) { is_hi } else { res_hi },
+            Phase::NegateOutput => false,
+            _ => res_hi,
+        }
+    };
+
+    io_req_ready := ready;
+    io_resp_valid := done;
+    io_resp_bits_data := result;
+    io_resp_bits_tag := req_tag;
+}
