@@ -31,7 +31,7 @@ The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-pa
 | The store data of `Rocket` (`StoreGen`) | `src/main/scala/rocket/AMOALU.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 | The encodings of the decode | `src/main/scala/rocket/Instructions.scala`, `Instructions32.scala`, and `CustomInstructions.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 
-Each member that holds a port has the union of the expressions in its SPDX line: `Apache-2.0 AND BSD-3-Clause`. `config.si` is not a port. It is the own text of the project, and its SPDX line is `Apache-2.0`. Each section of a member names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
+Each member that holds a port has the union of the expressions in its SPDX line: `Apache-2.0 AND BSD-3-Clause`. `config.si` and `isa.si` are not ports. They are the own text of the project, and their SPDX line is `Apache-2.0`. `isa.si` holds the names of the RISC-V specification that two or more members read, for example `Privilege`. Each section of a member names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
 
 No text of the Verilog that Chipyard generates is in this repository ([issue #673](https://github.com/zarubaf/silicon/issues/673)).
 
@@ -46,7 +46,7 @@ A port keeps four things of its Rocket module (the Chipyard equivalence design, 
 - The registers: the same registers with the same widths and the same encoding. Thus a `shared` line of a register map can pair each register with its partner.
 - The instance names of the children, for example `csr` in `Rocket`.
 
-`IBuf` and `HellaCacheArbiter` follow [the hardware style guide](../../doc/guide/hardware-style.md). Their ports and their state are records, as the bundles of the Chisel source are. The map of each proof pairs each flat port and each register of the reference with a leaf of a record. The other modules follow in later changes.
+`IBuf`, `HellaCacheArbiter`, `RocketALU`, `BreakpointUnit`, and `PMPChecker` follow [the hardware style guide](../../doc/guide/hardware-style.md). Their ports and their state are records or enums, as the bundles of the Chisel source are. The map of each proof pairs each flat port and each register of the reference with a leaf of a record. The other modules follow in later changes.
 
 `IBuf` does not keep the registers of the reference: its registers have 53 bits, and those of the reference have 69 bits. The pair `ibuf_records` proves only the control of the buffer. Both sides use the expansion of the library: [`ibuf_flat.si`](../../tests/sec/designs/ibuf_flat.si) instantiates `r::RVCExpander`, and `IBuf` calls `expand`, the function that `r::RVCExpander` also calls.
 
@@ -211,39 +211,43 @@ C.LUI with `rd` 0 and an immediate that is not zero writes no register. It expan
 
 ## `PMPChecker`
 
-`PMPChecker` has the configuration of `TinyRocketConfig`. The reference has one copy of it, `PMPChecker_s2`, and both the instruction TLB and the data TLB use it. It has no register.
+`PMPChecker(N)` has `N` PMP entries. The users write `PMPChecker(config::PMP_ENTRIES)`, 8 entries in `TinyRocketConfig`. The reference has one copy of it, `PMPChecker_s2`, and both the instruction TLB and the data TLB use it. It has no register.
 
 | Parameter | Value |
 | -- | -- |
-| PMP entries | 8 |
-| Granularity | 4 bytes, so NA4 is a valid mode |
-| Physical address | 32 bits |
-| Largest access | 4 bytes |
+| PMP entries | `N`, and `config::PMP_ENTRIES` = 8 in the reference |
+| Granularity | `config::PMP_GRANULARITY` = 4 bytes, so NA4 is a valid mode |
+| Physical address | `config::PADDR_BITS` = 32 bits |
+| Largest access | `config::XLEN / 8` = 4 bytes |
 
-| Port | Direction | Width | Meaning |
+| Port | Direction | Type | Meaning |
 | -- | -- | -- | -- |
-| `io_prv` | In | 2 | The privilege mode of the access: 0 user, 1 supervisor, 3 machine |
-| `io_pmp_N_cfg_l`, `io_pmp_N_cfg_a`, `io_pmp_N_cfg_x`, `io_pmp_N_cfg_w`, `io_pmp_N_cfg_r` | In | 1, 2, 1, 1, 1 | The fields L, A, X, W, and R of `pmpNcfg`, for N from 0 to 7 |
-| `io_pmp_N_addr` | In | 30 | `pmpaddrN`: the bits 31 to 2 of an address |
-| `io_pmp_N_mask` | In | 32 | The mask of a NA4 or NAPOT region: a 1 for each address bit inside the region. The CSR file computes it from `pmpaddrN`, and the checker trusts it |
-| `io_addr` | In | 32 | The physical address of the access |
-| `io_r`, `io_w`, `io_x` | Out | 1 each | The access may read, write, or execute |
+| `prv` | In | `isa::Privilege` | The privilege mode of the access, `io_prv` |
+| `pmp` | In | `[PMP; N]` | The PMP entries, `io_pmp` |
+| `addr` | In | `config::PAddr` | The physical address of the access, `io_addr` |
+| `allowed` | Out | `PMPPermissions` | The access may read, write, or execute: `io_r`, `io_w`, and `io_x` |
 
-The Chisel class has an input for the size of the access. The reference has no such port, because with this granularity and this largest access the size has no effect. Thus the port has none.
-
-The entry with the lowest number that matches the address gives the permissions:
-
-| `a` | Mode | An address `y` matches when |
+| Record | Fields | Chisel |
 | -- | -- | -- |
-| 0 | OFF | Never |
-| 1 | TOR | `4 * pmpaddr(N-1) <= y < 4 * pmpaddrN`, with the lower bound 0 for the entry 0 |
-| 2, 3 | NA4, NAPOT | `y` equals `4 * pmpaddrN` in each bit that the mask does not cover |
+| `PMP` | `cfg: PMPConfig`, `addr`, `mask` | `PMP` |
+| `PMPConfig` | `l`, `a: PMPAddressMatch`, `x`, `w`, `r` | `PMPConfig`, without the reserved bits |
+| `PMPPermissions` | `r`, `w`, `x` | The outputs `r`, `w`, and `x` |
+
+`addr` of an entry is `pmpaddr`: the bits of an address from the bit `ADDRESS_SHIFT` = 2 up. The specification fixes this shift. `mask` is the mask of a NA4 or NAPOT region: a 1 for each address bit inside the region. The CSR file computes it from `pmpaddr`, and the checker trusts it.
+
+The Chisel class has an input for the size of the access. The reference has no such port. Each region starts and ends at a multiple of the granularity, and an access is not larger than the granularity. Thus an aligned access is in one region or in none, and the size has no effect. A `static_assert` stops a configuration with a larger access.
+
+The entry with the lowest index that matches the address gives the permissions:
+
+| `PMPAddressMatch` | An address `y` matches entry `i` when |
+| -- | -- |
+| `Off` (0) | Never |
+| `Tor` (1) | `4 * pmpaddr(i-1) <= y < 4 * pmpaddr(i)`, with the lower bound 0 for the entry 0 |
+| `Na4` (2), `Napot` (3) | `y` equals `4 * pmpaddr(i)` in each bit that the mask does not cover |
 
 Machine mode may do each access that an entry without the lock bit L matches. A locked entry also binds machine mode. When no entry matches, machine mode may do each access, and the other modes may do none.
 
-The Chisel source departs from the RISC-V privileged specification in one place. The specification reserves the privilege 2. The checker takes it as machine mode, because it compares the privilege with the supervisor mode.
-
-The checker has no input for the size of the access. The proof covers the function from the privilege, the 8 entries with their masks, and the address to `io_r`, `io_w`, and `io_x`. An aligned access of at most 4 bytes is in one region of 4 bytes or in none. For such an access, this function gives the result of the specification.
+The Chisel source departs from the RISC-V privileged specification in one place. The specification reserves the privilege 2, `Reserved` in `isa::Privilege`. The checker takes it as machine mode, because it compares the privilege with the supervisor mode.
 
 The checker gives the permission bits as they come, also the reserved value of W without R.
 
@@ -498,6 +502,8 @@ The core uses `decode_completed`. It ties the inputs of `csr` that the reference
 | `PMPChecker` is equal to the module `PMPChecker_s2` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.7 s, with one step in each cycle and with steps. The module has no register. The tool needs a clock input, so each side is in a wrapper with a clock and a reset that the module does not read. 12 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The four modes, the borders of a region, the priority, the lock bit, the permissions, and the defaults | The vectors of [`pmp.si`](../../tests/source/lib/rocket/pmp.si) in both front ends and in Verilator | CI |
 | The pair of the module finds a change of behavior | `pmp_self` passes, and `pmp_mutant` fails | CI, `tests/sec/` |
+| `PMPChecker(8)` is equal to the flat `PMPChecker` of this package before the records, on the full interface | `pmp_records` passes by `smtbmc yices`. `abc pdr` gives no proof in its time limit of 300 s, so `pmp_records_pdr` is `UNKNOWN` ([issue #946](https://github.com/zarubaf/silicon/issues/946)). The same engine proves the flat form against itself, and the records against themselves, in 2 s. A `port` line pairs each of the 61 flat ports with a leaf of a record port. `pmp_records_mutant` fails. [`pmp_flat.si`](../../tests/sec/designs/pmp_flat.si) holds the flat form | CI, `tests/sec/` |
+| `PMPChecker(3)`: the four modes on each entry, the TOR range of each entry, the priority of each pair of entries, the lock bit, and the defaults | The vectors of [`pmp_n3.si`](../../tests/source/lib/rocket/pmp_n3.si) in both front ends and in Verilator | CI |
 | `IBuf` is equal to the module `IBuf` of the Chipyard reference of `TinyRocketConfig`, in each cycle from the reset on | `cargo xtask sec`: `PASS` by `smtbmc yices` in 2.3 s, with one step in each cycle. A `port` line pairs each flat port of the reference with a leaf of a record port. A `shared` line pairs each of the 7 registers, and `buf_data[15:0]` pairs with `buf.data`. The bits with no line are 16/0: the high half of `buf_data`, which no logic reads. `cargo xtask cosim` finds no mismatch in 12,000 cycles. The flat port before the records passed in 1.6 s, and 14 mutants of it fail. The run was before the Chisel names of the records and the registers. The names change no logic, and `ibuf_records` still passes | A run in scratch. The reference text is not in the repository (#673), so CI does not repeat it |
 | `IBuf` is equal to the flat `IBuf` of this package before the records, in each cycle from the reset on | `ibuf_records` passes with `port` and `shared` lines, and `ibuf_records_mutant` fails. [`ibuf_flat.si`](../../tests/sec/designs/ibuf_flat.si) holds the flat form | CI, `tests/sec/` |
 | Each kind of instruction, back-pressure, a kill, the exceptions, and the replays | The vectors of [`ibuf.si`](../../tests/source/lib/rocket/ibuf.si) in both front ends and in Verilator | CI |
@@ -534,8 +540,8 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of `muldiv.si`,
 - CI repeats no proof against the reference, because its text is not in the repository (#673).
 - `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
 - `Rocket` has the ports of the reference, not the full interface of the Chisel class (#813).
-- Only `IBuf` and `HellaCacheArbiter` follow [the hardware style guide](../../doc/guide/hardware-style.md). The other modules keep the flat ports and registers of the reference. `RVCExpander` keeps them for its own proof.
-- The modules that do not follow the style guide yet write some values of the configuration as numbers. The rewrite of each module reads them from `config.si` ([issue #929](https://github.com/zarubaf/silicon/issues/929)). For example, the PMP registers of `CSRFile` are arrays of 8 entries, `[Bool; 8]` and `[UInt[30]; 8]` in `csr.si`. They wait for the rewrite of `CSRFile`, which reads `config::PMP_ENTRIES`.
+- Only `IBuf`, `HellaCacheArbiter`, `RocketALU`, `BreakpointUnit`, and `PMPChecker` follow [the hardware style guide](../../doc/guide/hardware-style.md). The other modules keep the flat ports and registers of the reference. `RVCExpander` keeps them for its own proof.
+- The modules that do not follow the style guide yet write some values of the configuration as numbers. The rewrite of each module reads them from `config.si` ([issue #929](https://github.com/zarubaf/silicon/issues/929)). For example, the PMP registers of `CSRFile` are arrays of 8 entries, `[Bool; 8]` and `[UInt[30]; 8]` in `csr.si`. They wait for the rewrite of `CSRFile`, which keeps them as one register `[PMP; config::PMP_ENTRIES]` and gives the core that array.
 - The vectors of `ibuf.si` and `arbiter.si` keep the flat names, and a wrapper maps them to the records.
 - `csr` cannot be a stand-in of `Rocket` yet. The reference `CSRFile` has two clocks, and the port has one. 17 inputs and 144 outputs of the port have no partner in the reference (#801).
 - CI repeats no proof of `Rocket` against the reference (#673). The vectors of the core check the end state of a program, not the cycle of each instruction.
