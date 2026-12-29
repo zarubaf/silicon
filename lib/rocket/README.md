@@ -75,18 +75,18 @@ Name the package and the package `base` in the dependency map of your design. [`
 ```text
 import rocket as r;
 module Core() {
-    instance m = r::MulDiv();
+    instance m = r::MulDiv(8, 1);
 }
 ```
 
 ## `MulDiv`
 
-`MulDiv` follows [the hardware style guide](../../doc/guide/hardware-style.md). It reads the values of `MulDivParams` of Chisel for `TinyRocketConfig` from [`config.si`](config.si):
+`MulDiv(MUL_UNROLL, DIV_UNROLL)` follows [the hardware style guide](../../doc/guide/hardware-style.md). Its parameters are those of `MulDivParams` of Chisel. The core passes the values of `TinyRocketConfig` from [`config.si`](config.si):
 
-| Value | Chisel | In `TinyRocketConfig` |
-| -- | -- | -- |
-| `config::MUL_UNROLL` | `mulUnroll` | 8: thus 4 multiply steps |
-| `config::DIV_UNROLL` | `divUnroll` | 1: thus 33 divide cycles |
+| Parameter | Chisel | Value in the core | Rule |
+| -- | -- | -- | -- |
+| `MUL_UNROLL` | `mulUnroll` | `config::MUL_UNROLL`, 8: thus 4 multiply steps | It divides XLEN, and a multiply has at least 2 steps |
+| `DIV_UNROLL` | `divUnroll` | `config::DIV_UNROLL`, 1: thus 33 divide cycles | From 1 to XLEN |
 
 The width of an operand is `config::XLEN`, 32. The port fixes the other options of Chisel: no early end of a multiply or a divide, and no input `dw` and no output `full_data` ([issue #813](https://github.com/zarubaf/silicon/issues/813)). A `static_assert` keeps XLEN at 32 until the input `dw` exists.
 
