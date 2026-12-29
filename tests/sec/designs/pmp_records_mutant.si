@@ -1,0 +1,18 @@
+// `PMPChecker(8)` of the package `rocket` with a mutant that cannot drift from the library: the top
+// forwards each port, and in supervisor mode an access that may read may also execute.
+import rocket as r;
+module Pmp() domains() {
+    input prv: r::Privilege;
+    input pmp: [r::PMP; 8];
+    input addr: UInt[32];
+    output allowed: r::PMPPermissions;
+    instance u = r::PMPChecker(8);
+    u.prv := prv;
+    u.pmp := pmp;
+    u.addr := addr;
+    let supervisor = match (prv) {
+        r::Privilege::Supervisor => true,
+        _ => false,
+    };
+    allowed := r::PMPPermissions { x: u.allowed.x || (supervisor && u.allowed.r), ..u.allowed };
+}

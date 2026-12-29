@@ -1,0 +1,14 @@
+# `pmp_records` with the engine `abc pdr` alone, so that both engines run on the pair.
+# TODO(#946): the engine gives no proof in its time limit, so the inventory holds UNKNOWN.
+map = "map.txt"
+engines = ["abc pdr"]
+
+[reference]
+file = "../designs/pmp_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "PMPChecker()"
+
+[subject]
+file = "../../../lib/rocket/"
+deps = "../../../lib/rocket.deps"
+top = "PMPChecker(8)"

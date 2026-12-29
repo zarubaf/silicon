@@ -1,0 +1,12 @@
+# `pmp_records` against a top that lets supervisor mode execute where it may read.
+map = "map.txt"
+
+[reference]
+file = "../designs/pmp_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "PMPChecker()"
+
+[subject]
+file = "../designs/pmp_records_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Pmp()"

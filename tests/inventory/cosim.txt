@@ -192,6 +192,9 @@ AGREE pick_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE pipe_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 MISSED pmp_mutant: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE pmp_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE pmp_records: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds
+FOUND pmp_records_mutant: sec FAIL by an engine; simulation: a mismatch in step 84 (cycle 0) on the output `io_x`, seed 1: 'h0 against 'h1
+INFO pmp_records_pdr: sec UNKNOWN; simulation: no mismatch in 24000 steps over 8 seeds
 FOUND power_on_constant_bits: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 2: 'he against 'h2
 FOUND power_on_constant_next: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'h0
 FOUND power_on_constant_next_pdr: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'h0
