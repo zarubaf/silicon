@@ -15,3 +15,5 @@ port io_xcpt_st xcpt$store
 port io_debug_if debug$fetch
 port io_debug_ld debug$load
 port io_debug_st debug$store
+# The unit does not read `dmode`, and the flat form has no port for it.
+tie subject bp$0e$control$dmode 0
