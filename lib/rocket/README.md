@@ -110,7 +110,7 @@ The results are the results of the RISC-V `M` extension. A divide by zero gives 
 
 The response of a multiply is valid `XLEN / MUL_UNROLL + 1` cycles after the request: 5 cycles in the core. The response of a divide is valid `XLEN / DIV_UNROLL + 2` cycles after the request: 34 cycles in the core. A negative operand of a signed divide adds one cycle, and a negative result adds one more cycle.
 
-The registers are those of the Chisel module, with their names in snake_case, their widths, and the encoding of `state`. `req_tag` holds the tag, the one field of the Chisel register `req` that the unit reads. The register `state` resets to the state `Ready`. The other registers have no reset value, as in the Rocket module. Thus `resp.data` shows a free start value until the first operation.
+The registers are those of the Chisel module, with their names in snake_case, their widths, and the encoding of `state`. The register `state` resets to the state `Ready`. The other seven registers have no reset value, as in the Rocket module, so they are the fields of one register `work` of the record `Work`. `req_tag` holds the tag, the one field of the Chisel register `req` that the unit reads. Thus `resp.data` shows a free start value until the first operation.
 
 ## `RocketALU`
 
