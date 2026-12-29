@@ -1003,22 +1003,40 @@ fn csr_exists(addr: CSRNumber) -> Bool {
     return found;
 }
 
-// The system instructions by their field `funct12`: ECALL 0x000, EBREAK 0x001, MRET 0x302, WFI
-// 0x105, CEASE 0x305 (a custom instruction of Rocket), and DRET 0x7B2. The Chisel source decodes
-// them with a table in which each other value is free, so the minimizer makes some covers wider:
-// a return is each value from 0x300 to 0x303 and from 0x400 to 0x7FF, CEASE is each value from
-// 0x304 to 0x307, and WFI is each value from 0x100 to 0x1FF.
-struct SystemOp {
-    call: Bool,
-    ebreak: Bool,
-    ret: Bool,
-    cease: Bool,
-    wfi: Bool,
+// The system instructions with their field `funct12` as the tag. CEASE is a custom instruction
+// of Rocket.
+enum SystemInstruction: UInt[12] {
+    Ecall = 0x000,
+    Ebreak = 0x001,
+    Wfi = 0x105,
+    Mret = 0x302,
+    Cease = 0x305,
+    Dret = 0x7B2,
 }
 
-fn system_op(f: UInt[12]) -> SystemOp {
-    let ret = near(2, f, 0x300) || f[11:10] == 1;
-    return SystemOp(f == 0, f == 1, ret, near(2, f, 0x304), f[11:8] == 1);
+// Whether `op` is `instruction`. An enum has no `==`, so the compare reads the tags.
+fn is_instruction(op: SystemInstruction, instruction: SystemInstruction) -> Bool {
+    return reinterpret(UInt[12], op) == reinterpret(UInt[12], instruction);
+}
+
+// `op` where its cover of the low bits `LOW` holds `f`, else `found`.
+fn system_cover(comptime LOW: Nat, f: UInt[12], op: SystemInstruction,
+    found: SystemInstruction) -> SystemInstruction {
+    return if (near(LOW, f, reinterpret(UInt[12], op))) { op } else { found };
+}
+
+// The system instruction of the field `funct12`. The Chisel source decodes it with a table in
+// which each other value is free, so the minimizer makes some covers wider: WFI is each value from
+// 0x100 to 0x1FF, a return is each value from 0x300 to 0x303 and from 0x400 to 0x7FF, and CEASE is
+// each value from 0x304 to 0x307. A return with the bits 10 and 7 set is DRET, and each other
+// return is MRET. A value outside each cover has no variant.
+fn system_instruction(f: UInt[12]) -> SystemInstruction {
+    let ret = if (f[10] && f[7]) { SystemInstruction::Dret } else { SystemInstruction::Mret };
+    let mut op = reinterpret(SystemInstruction, f);
+    op = system_cover(8, f, SystemInstruction::Wfi, op);
+    op = system_cover(2, f, SystemInstruction::Mret, op);
+    op = system_cover(2, f, SystemInstruction::Cease, op);
+    return if (near(10, f, reinterpret(UInt[12], SystemInstruction::Dret))) { ret } else { op };
 }
 
 // The CSR file of the Rocket core as `TinyRocketConfig` configures it: RV32IMAC with X, machine
@@ -1117,29 +1135,34 @@ pub module CSRFile() {
     let any = m_interrupts != 0 || interrupts.debug;
 
     // The system instruction of a command, and the cause of a trap.
-    let insn = if (is_system(rw.cmd)) { system_op(rw.addr) } else { SystemOp() };
+    let system = is_system(rw.cmd);
+    let op = system_instruction(rw.addr);
+    let insn_call = system && is_instruction(op, SystemInstruction::Ecall);
+    let insn_break = system && is_instruction(op, SystemInstruction::Ebreak);
+    let dret = system && is_instruction(op, SystemInstruction::Dret);
+    let insn_ret = dret || (system && is_instruction(op, SystemInstruction::Mret));
+    let insn_cease = system && is_instruction(op, SystemInstruction::Cease);
+    let insn_wfi = system && is_instruction(op, SystemInstruction::Wfi);
     // An ECALL from machine mode has the cause 11. With the hypervisor bit `v`, the Chisel source
     // gives 10, the cause of an ECALL from the virtual supervisor mode.
     let call_cause: UInt[32] = if (st.v) { 10 } else { 11 };
-    let cause = if (insn.call) {
+    let cause = if (insn_call) {
         call_cause
     } else {
-        if (insn.ebreak) { 3 } else { exception.data.cause }
+        if (insn_break) { 3 } else { exception.data.cause }
     };
     let cause_is_interrupt = cause[31];
     let cause_lsbs = cause[7:0];
     let cause_debug_int = cause_is_interrupt && cause_lsbs == 14;
     let cause_debug_trigger = !cause_is_interrupt && cause_lsbs == 14;
-    let cause_debug_break = !cause_is_interrupt && insn.ebreak && state.reg_dcsr.ebreakm;
+    let cause_debug_break = !cause_is_interrupt && insn_break && state.reg_dcsr.ebreakm;
     let trap_to_debug = data.reg_single_stepped || cause_debug_int || cause_debug_trigger
         || cause_debug_break || state.reg_debug;
-    let any_exception = insn.call || insn.ebreak || exception.valid;
+    let any_exception = insn_call || insn_break || exception.valid;
     let stepping = state.reg_dcsr.step && !state.reg_debug;
     // A trap that enters debug mode, and a trap to machine mode.
     let debug_entry = any_exception && trap_to_debug && !state.reg_debug;
     let machine_trap = any_exception && !trap_to_debug;
-    // DRET is a return with the bits 10 and 7 of `funct12`, and each other return is MRET.
-    let dret = insn.ret && rw.addr[10] && rw.addr[7];
 
     // The target of a trap or a return. In debug mode, a trap goes to the exception vector of the
     // debug ROM, except an EBREAK. A vectored `mtvec` sends an interrupt below 32 to the base plus
@@ -1152,11 +1175,11 @@ pub module CSRFile() {
     } else {
         tvec & ~3.u(32)
     };
-    let in_debug_rom = state.reg_debug && !insn.ebreak;
+    let in_debug_rom = state.reg_debug && !insn_break;
     let debug_vector = if (in_debug_rom) { config::DEBUG_EXCEPTION } else { config::DEBUG_ENTRY };
     let trap_vector = if (trap_to_debug) { debug_vector } else { machine_vector };
     let return_vector = read_epc(state.reg_misa, if (dret) { data.reg_dpc } else { data.reg_mepc });
-    let target = if (insn.ret) { return_vector } else { trap_vector };
+    let target = if (insn_ret) { return_vector } else { trap_vector };
 
     // The read of a CSR.
     let address = decoded(rw.addr);
@@ -1249,11 +1272,11 @@ pub module CSRFile() {
     let write_illegal = inst_csr[11:10] == 3;
     let machine_csr = inst_csr[11:10] ## MACHINE ## inst_csr[7:0];
     let write_flush = !between(machine_csr, CSRAddress::Mscratch, CSRAddress::Mtval);
-    let inst_ret = system_op(inst_csr).ret;
-    let system_illegal = inst_ret && inst_csr[10] && inst_csr[7] && !state.reg_debug;
+    let inst_dret = is_instruction(system_instruction(inst_csr), SystemInstruction::Dret);
+    let system_illegal = inst_dret && !state.reg_debug;
     let virtual_access_illegal = st.v && exists && inst_csr[9:8] == 2;
 
-    let tval = if (insn.ebreak) { epc } else { exception.data.tval };
+    let tval = if (insn_break) { epc } else { exception.data.tval };
     let debug_cause = if (data.reg_single_stepped) {
         DebugCause::Step
     } else {
@@ -1274,8 +1297,8 @@ pub module CSRFile() {
     let taken = CoreException { cause, tval, gva: exception.data.gva };
     let trapped = if (machine_trap) { take_trap(s, s, taken, epc) } else { s };
     let entered = if (debug_entry) { enter_debug(s, trapped, debug_cause, epc) } else { trapped };
-    let returned = if (insn.ret) { take_return(s, entered, dret) } else { entered };
-    let waited = wait_or_cease(s, returned, insn.wfi, insn.cease, stepping, wake);
+    let returned = if (insn_ret) { take_return(s, entered, dret) } else { entered };
+    let waited = wait_or_cease(s, returned, insn_wfi, insn_cease, stepping, wake);
     let stepped = record_step(s, waited, stepping, retire || any_exception);
     let events = tick(s, stepped, retire, stall);
     let written = csr_write(s, events, address, rw.addr, wdata, pc);
@@ -1303,8 +1326,8 @@ pub module CSRFile() {
         virtual_system_illegal: false,
     }];
     csr_stall := stall;
-    eret := insn.call || insn.ebreak || insn.ret;
-    trap_return := insn.ret;
+    eret := insn_call || insn_break || insn_ret;
+    trap_return := insn_ret;
     single_step := stepping;
     evec := target;
     time := cycle[31:0];
