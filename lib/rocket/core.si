@@ -99,7 +99,7 @@ fn operand(raddr: UInt[5], ren: Bool, rs: UInt[32], valid: [Bool; 4], addr: [UIn
 }
 
 // The PMP entry `i` of the CSR file as the outputs `io_ptw_pmp_i_*`.
-fn ptw_pmp_out(comptime i: Nat, l: Bool, a: UInt[2], x: Bool, w: Bool, r: Bool, addr: UInt[30], mask: UInt[32]) -> () {
+fn ptw_pmp_out(comptime i: Nat, entry: pmp::PMP) -> () {
     let name = "io_ptw_pmp_" + str(i);
     output o_l: Bool as name + "_cfg_l";
     output o_a: UInt[2] as name + "_cfg_a";
@@ -108,13 +108,13 @@ fn ptw_pmp_out(comptime i: Nat, l: Bool, a: UInt[2], x: Bool, w: Bool, r: Bool, 
     output o_r: Bool as name + "_cfg_r";
     output o_addr: UInt[30] as name + "_addr";
     output o_mask: UInt[32] as name + "_mask";
-    o_l := l;
-    o_a := a;
-    o_x := x;
-    o_w := w;
-    o_r := r;
-    o_addr := addr;
-    o_mask := mask;
+    o_l := entry.cfg.l;
+    o_a := reinterpret(UInt[2], entry.cfg.a);
+    o_x := entry.cfg.x;
+    o_w := entry.cfg.w;
+    o_r := entry.cfg.r;
+    o_addr := entry.addr;
+    o_mask := entry.mask;
     return ();
 }
 
@@ -338,18 +338,18 @@ pub module Rocket() {
     let id_raddr1 = id.inst.rs1;
     let id_raddr2 = id.inst.rs2;
     let id_waddr = id.inst.rd;
-    let isa = csr.io_status_isa;
+    let isa = csr.status.isa;
     let id_csr_en = id_ctrl.csr == decode::CSR_S || id_ctrl.csr == decode::CSR_C || id_ctrl.csr == decode::CSR_W;
     let id_system_insn = id_ctrl.csr == decode::CSR_I;
     let id_csr_ren = (id_ctrl.csr == decode::CSR_S || id_ctrl.csr == decode::CSR_C) && id_raddr1 == 0;
     let id_csr = if (id_system_insn && id_ctrl.mem_val) { decode::CSR_N } else { if (id_csr_ren) { decode::CSR_R } else { id_ctrl.csr } };
-    let id_csr_flush = id_system_insn || (id_csr_en && !id_csr_ren && csr.io_decode_0_write_flush);
-    let write_illegal = !id_csr_ren && csr.io_decode_0_write_illegal;
+    let id_csr_flush = id_system_insn || (id_csr_en && !id_csr_ren && csr.decode[0].write_flush);
+    let write_illegal = !id_csr_ren && csr.decode[0].write_illegal;
     let id_illegal_insn = !id_ctrl.legal || ((id_ctrl.mul || id_ctrl.div) && !isa[12]) || (id_ctrl.amo && !isa[0])
-        || (id_rvc && !isa[2]) || (id_csr_en && (csr.io_decode_0_read_illegal || write_illegal))
-        || (!id_rvc && id_system_insn && csr.io_decode_0_system_illegal);
-    let id_virtual_insn = id_ctrl.legal && ((id_csr_en && !write_illegal && csr.io_decode_0_virtual_access_illegal)
-        || (!id_rvc && id_system_insn && csr.io_decode_0_virtual_system_illegal));
+        || (id_rvc && !isa[2]) || (id_csr_en && (csr.decode[0].read_illegal || write_illegal))
+        || (!id_rvc && id_system_insn && csr.decode[0].system_illegal);
+    let id_virtual_insn = id_ctrl.legal && ((id_csr_en && !write_illegal && csr.decode[0].virtual_access_illegal)
+        || (!id_rvc && id_system_insn && csr.decode[0].virtual_system_illegal));
     let id_amo_aq = id_inst[26];
     let id_amo_rl = id_inst[25];
     let id_fence_succ = id_inst[23:20];
@@ -357,25 +357,17 @@ pub module Rocket() {
     let id_mem_busy = !io_dmem_ordered || io_dmem_req_valid;
     let id_do_fence = id_mem_busy && ((id_ctrl.amo && id_amo_rl) || id_ctrl.fence_i || (id_reg_fence && (id_ctrl.mem_val || id_ctrl.rocc)));
 
-    bpu.status_debug := csr.io_status_debug;
-    let bp_control = breakpoint::BreakpointControl {
-        dmode: csr.io_bp_0_control_dmode,
-        action: if (csr.io_bp_0_control_action) { breakpoint::BreakpointAction::DebugMode } else { breakpoint::BreakpointAction::Exception },
-        tmatch: reinterpret(breakpoint::AddressMatch, csr.io_bp_0_control_tmatch),
-        x: csr.io_bp_0_control_x,
-        w: csr.io_bp_0_control_w,
-        r: csr.io_bp_0_control_r,
-    };
-    bpu.bp := [breakpoint::Breakpoint(bp_control, csr.io_bp_0_address)];
+    bpu.status_debug := csr.status.debug;
+    bpu.bp := csr.bp;
     bpu.pc := ibuf.pc;
     bpu.ea := mem_reg_wdata;
 
     // The exception of the decode stage and its cause, in the order of their priority.
     let xcpt0 = id.xcpt0.pf || id.xcpt0.gf || id.xcpt0.ae;
     let xcpt1 = id.xcpt1.pf || id.xcpt1.gf || id.xcpt1.ae;
-    let id_xcpt = csr.io_interrupt || bpu.debug.fetch || bpu.xcpt.fetch || xcpt0 || xcpt1 || id_virtual_insn || id_illegal_insn;
-    let id_cause = b::priority_select(UInt[32], 11, [csr.io_interrupt_cause, 14, 3, 12, 20, 1,
-        12, 20, 1, 22, 2], [csr.io_interrupt,
+    let id_xcpt = csr.interrupt.valid || bpu.debug.fetch || bpu.xcpt.fetch || xcpt0 || xcpt1 || id_virtual_insn || id_illegal_insn;
+    let id_cause = b::priority_select(UInt[32], 11, [csr.interrupt.data, 14, 3, 12, 20, 1,
+        12, 20, 1, 22, 2], [csr.interrupt.valid,
         bpu.debug.fetch, bpu.xcpt.fetch, id.xcpt0.pf, id.xcpt0.gf, id.xcpt0.ae, id.xcpt1.pf, id.xcpt1.gf, id.xcpt1.ae,
         id_virtual_insn, true]);
 
@@ -473,9 +465,9 @@ pub module Rocket() {
     let wb_set_sboard = wb_ctrl_div || wb_dcache_miss || wb_ctrl_rocc || wb_ctrl_vec;
     let replay_wb_common = io_dmem_s2_nack || wb_reg_replay;
     let replay_wb_rocc = wb_reg_valid && wb_ctrl_rocc && !rocc_cmd_ready;
-    let replay_wb_csr = wb_reg_valid && csr.io_rw_stall;
+    let replay_wb_csr = wb_reg_valid && csr.rw_stall;
     let replay_wb = replay_wb_common || replay_wb_rocc || replay_wb_csr;
-    let take_pc_wb = replay_wb || wb_xcpt || csr.io_eret || wb_reg_flush_pipe;
+    let take_pc_wb = replay_wb || wb_xcpt || csr.eret || wb_reg_flush_pipe;
     let take_pc = take_pc_wb || take_pc_mem;
 
     let killm_common = dcache_kill_mem || take_pc_wb || mem_reg_xcpt || !mem_reg_valid;
@@ -506,7 +498,7 @@ pub module Rocket() {
     let rf_wdata = if (dmem_resp_valid && dmem_resp_xpu) {
         io_dmem_resp_bits_data
     } else {
-        if (ll_wen) { ll_wdata } else { if (wb_ctrl_csr != decode::CSR_N) { csr.io_rw_rdata } else { wb_reg_wdata } }
+        if (ll_wen) { ll_wdata } else { if (wb_ctrl_csr != decode::CSR_N) { csr.rw_rdata } else { wb_reg_wdata } }
     };
     rf := b::update(UInt[32], 31, 5, rf, ~rf_waddr, rf_wdata, rf_wen && rf_waddr != 0);
     // A read gives the data of a write in the same cycle. The read of x0 has no use: the bypass
@@ -541,11 +533,11 @@ pub module Rocket() {
     rocc_blocked := !wb_xcpt && !rocc_cmd_ready && (rocc_cmd_valid || rocc_blocked);
 
     let ctrl_stalld = id_ex_hazard || id_mem_hazard || id_wb_hazard || id_sboard_hazard
-        || (csr.io_singleStep && (ex_reg_valid || mem_reg_valid || wb_reg_valid)) || (id_ctrl.mem_val && dcache_blocked)
+        || (csr.single_step && (ex_reg_valid || mem_reg_valid || wb_reg_valid)) || (id_ctrl.mem_val && dcache_blocked)
         || (id_ctrl.rocc && rocc_blocked)
         || (id_ctrl.div && (!(div.req_ready || (div.resp.valid && !wb_wxd)) || div_req_valid)) || id_do_fence
-        || csr.io_csr_stall || id_reg_pause || trace_stall;
-    let ctrl_killd = !ibuf.inst.valid || id.replay || take_pc || ctrl_stalld || csr.io_interrupt;
+        || csr.csr_stall || id_reg_pause || trace_stall;
+    let ctrl_killd = !ibuf.inst.valid || id.replay || take_pc || ctrl_stalld || csr.interrupt.valid;
 
     let fetch_xcpt = ibuf::FrontendExceptions(io_imem_resp_bits_xcpt_pf_inst, io_imem_resp_bits_xcpt_gf_inst, io_imem_resp_bits_xcpt_ae_inst);
     let fetched = ibuf::FrontendResp(io_imem_resp_bits_pc, io_imem_resp_bits_data, fetch_xcpt, io_imem_resp_bits_replay);
@@ -555,10 +547,10 @@ pub module Rocket() {
 
     // The registers of the decode stage. A release of the data cache, a take of the PC, and each
     // 32nd cycle end a pause.
-    let unpause = csr.io_time[4:0] == 0 || csr.io_inhibit_cycle || dmem_perf_release || take_pc;
+    let unpause = csr.time[4:0] == 0 || csr.inhibit_cycle || dmem_perf_release || take_pc;
     id_reg_pause := !unpause && ((!ctrl_killd && id_ctrl.fence && id_fence_succ == 0) || id_reg_pause);
     id_reg_fence := (!ctrl_killd && id_fence_next) || (id_mem_busy && id_reg_fence);
-    imem_might_request_reg := ex_pc_valid || mem_pc_valid || csr.io_customCSRs_0_value[1];
+    imem_might_request_reg := ex_pc_valid || mem_pc_valid || csr.custom_csrs[0].value[1];
 
     // The execute stage takes the instruction of the decode stage. An exception gives the ALU the
     // inputs of the value of `mtval`: the instruction, the PC, or the PC of its second half.
@@ -579,7 +571,7 @@ pub module Rocket() {
     ex_ctrl_alu_fn := if (id_take) { if (id_xcpt) { decode::FN_ADD } else { id_ctrl.alu_fn } } else { ex_ctrl_alu_fn };
     ex_ctrl_mem := if (id_take) { id_ctrl.mem_val } else { ex_ctrl_mem };
     let fence_cmd = id_ctrl.mem_cmd == decode::M_SFENCE || id_ctrl.mem_cmd == decode::M_HFENCEV || id_ctrl.mem_cmd == decode::M_HFENCEG || id_ctrl.mem_cmd == decode::M_FLUSH_ALL;
-    let id_mem_cmd = if (id_ctrl.mem_cmd == decode::M_SFENCE && csr.io_status_v) { decode::M_HFENCEV } else { id_ctrl.mem_cmd };
+    let id_mem_cmd = if (id_ctrl.mem_cmd == decode::M_SFENCE && csr.status.v) { decode::M_HFENCEV } else { id_ctrl.mem_cmd };
     ex_ctrl_mem_cmd := if (id_take) { id_mem_cmd } else { ex_ctrl_mem_cmd };
     ex_ctrl_rfs1 := if (id_take) { id_ctrl.rfs1 } else { ex_ctrl_rfs1 };
     ex_ctrl_rfs2 := if (id_take) { id_ctrl.rfs2 } else { ex_ctrl_rfs2 };
@@ -615,8 +607,8 @@ pub module Rocket() {
     ex_reg_valid := !ctrl_killd;
     ex_reg_replay := !take_pc && ibuf.inst.valid && id.replay;
     ex_reg_xcpt := !ctrl_killd && id_xcpt;
-    ex_reg_xcpt_interrupt := !take_pc && ibuf.inst.valid && csr.io_interrupt;
-    let ex_take = !ctrl_killd || csr.io_interrupt || id.replay;
+    ex_reg_xcpt_interrupt := !take_pc && ibuf.inst.valid && csr.interrupt.valid;
+    let ex_take = !ctrl_killd || csr.interrupt.valid || id.replay;
     ex_reg_cause := if (ex_take) { id_cause } else { ex_reg_cause };
     ex_reg_inst := if (ex_take) { id_inst } else { ex_reg_inst };
     ex_reg_raw_inst := if (ex_take) { id_raw_inst } else { ex_reg_raw_inst };
@@ -629,7 +621,7 @@ pub module Rocket() {
     mem_reg_xcpt := !ctrl_killx && ex_xcpt;
     mem_reg_xcpt_interrupt := !take_pc && ex_reg_xcpt_interrupt;
     let mem_take = !(mem_reg_valid && mem_reg_flush_pipe) && ex_pc_valid;
-    let debug_jalr = ex_ctrl_jalr && csr.io_status_debug;
+    let debug_jalr = ex_ctrl_jalr && csr.status.debug;
     mem_ctrl_fp := if (mem_take) { ex_ctrl_fp } else { mem_ctrl_fp };
     mem_ctrl_rocc := if (mem_take) { ex_ctrl_rocc } else { mem_ctrl_rocc };
     mem_ctrl_branch := if (mem_take) { ex_ctrl_branch } else { mem_ctrl_branch };
@@ -656,7 +648,7 @@ pub module Rocket() {
     mem_reg_cause := if (mem_take) { ex_reg_cause } else { mem_reg_cause };
     mem_reg_inst := if (mem_take) { ex_reg_inst } else { mem_reg_inst };
     mem_reg_raw_inst := if (mem_take) { ex_reg_raw_inst } else { mem_reg_raw_inst };
-    mem_reg_hls_or_dv := if (mem_take) { csr.io_status_dv } else { mem_reg_hls_or_dv };
+    mem_reg_hls_or_dv := if (mem_take) { csr.status.dv } else { mem_reg_hls_or_dv };
     mem_reg_pc := if (mem_take) { ex_reg_pc } else { mem_reg_pc };
     mem_reg_wdata := if (mem_take) { alu.out } else { mem_reg_wdata };
     mem_br_taken := if (mem_take) { alu.cmp_out } else { mem_br_taken };
@@ -701,47 +693,36 @@ pub module Rocket() {
     let tval_any_addr = tval_dmem_addr || wb_reg_cause == 3 || wb_reg_cause == 1 || wb_reg_cause == 12 || wb_reg_cause == 20;
     let tval_inst = wb_reg_cause == 2;
     let tval_valid = wb_xcpt && (tval_any_addr || tval_inst);
-    csr.io_interrupts_debug := io_interrupts_debug;
-    csr.io_interrupts_mtip := io_interrupts_mtip;
-    csr.io_interrupts_msip := io_interrupts_msip;
-    csr.io_interrupts_meip := io_interrupts_meip;
-    csr.io_hartid := io_hartid;
-    csr.io_rw_addr := wb_reg_inst[31:20];
-    csr.io_rw_cmd := wb_ctrl_csr & (if (wb_reg_valid) { 7 } else { 3 });
-    csr.io_rw_wdata := wb_reg_wdata;
-    csr.io_decode_0_inst := id_inst;
-    csr.io_exception := wb_xcpt;
-    csr.io_retire := wb_valid;
-    csr.io_cause := wb_cause;
-    csr.io_pc := wb_reg_pc;
-    csr.io_tval := if (tval_valid) { wb_reg_wdata } else { 0 };
-    csr.io_gva := wb_xcpt && ((tval_any_addr && csr.io_status_v) || (tval_dmem_addr && wb_reg_hls_or_dv));
+    csr.interrupts := csr::CoreInterrupts {
+        debug: io_interrupts_debug,
+        mtip: io_interrupts_mtip,
+        msip: io_interrupts_msip,
+        meip: io_interrupts_meip,
+    };
+    csr.hartid := io_hartid;
+    let csr_cmd = reinterpret(csr::CSRCommand, wb_ctrl_csr & (if (wb_reg_valid) { 7 } else { 3 }));
+    csr.rw := csr::CSRAccess { cmd: csr_cmd, addr: wb_reg_inst[31:20], wdata: wb_reg_wdata };
+    csr.decode_inst := [id_inst];
+    let gva = wb_xcpt && ((tval_any_addr && csr.status.v) || (tval_dmem_addr && wb_reg_hls_or_dv));
+    let tval = if (tval_valid) { wb_reg_wdata } else { 0 };
+    let xcpt = csr::CoreException { cause: wb_cause, tval, gva };
+    csr.exception := b::Valid[csr::CoreException](xcpt, wb_xcpt);
+    csr.retire := wb_valid;
+    csr.pc := wb_reg_pc;
     let full_inst = wb_reg_raw_inst[1:0] == 3;
-    csr.io_inst_0 := (if (full_inst) { wb_reg_inst[31:16] } else { 0 }) ## wb_reg_raw_inst[15:0];
+    csr.inst := [(if (full_inst) { wb_reg_inst[31:16] } else { 0 }) ## wb_reg_raw_inst[15:0]];
     // Without a hypervisor, an FPU, a vector unit, and RoCC, these inputs of the CSR file are 0. The
     // page table walker drives the custom CSRs with no stall and no write from outside.
-    csr.io_htval := 0;
-    csr.io_mhtinst_read_pseudo := false;
-    csr.io_fcsr_flags_valid := false;
-    csr.io_fcsr_flags_bits := 0;
-    csr.io_rocc_interrupt := false;
-    csr.io_customCSRs_0_stall := false;
-    csr.io_customCSRs_0_set := false;
-    csr.io_customCSRs_0_sdata := 0;
-    csr.io_customCSRs_1_stall := false;
-    csr.io_customCSRs_1_set := false;
-    csr.io_customCSRs_1_sdata := 0;
-    csr.io_customCSRs_2_stall := false;
-    csr.io_customCSRs_2_set := false;
-    csr.io_customCSRs_2_sdata := 0;
-    csr.io_customCSRs_3_stall := false;
-    csr.io_customCSRs_3_set := false;
-    csr.io_customCSRs_3_sdata := 0;
+    csr.htval := 0;
+    csr.mhtinst_read_pseudo := false;
+    csr.fcsr_flags := b::Valid[UInt[5]](0, false);
+    csr.rocc_interrupt := false;
+    csr.custom_csrs_back := [csr::CustomCSRRequest; csr::CUSTOM_CSRS]();
 
     // The outputs.
     io_imem_might_request := imem_might_request_reg;
     io_imem_req_valid := take_pc;
-    io_imem_req_bits_pc := if (wb_xcpt || csr.io_eret) { csr.io_evec } else { if (replay_wb) { wb_reg_pc } else { mem_npc } };
+    io_imem_req_bits_pc := if (wb_xcpt || csr.eret) { csr.evec } else { if (replay_wb) { wb_reg_pc } else { mem_npc } };
     io_imem_req_bits_speculative := !take_pc_wb;
     io_imem_resp_ready := ibuf.imem_ready;
     io_imem_btb_update_valid := mem_reg_valid && !take_pc_wb && mem_wrong_npc && (!mem_cfi || mem_cfi_taken);
@@ -753,26 +734,13 @@ pub module Rocket() {
     io_dmem_req_bits_cmd := ex_ctrl_mem_cmd;
     io_dmem_req_bits_size := ex_reg_mem_size;
     io_dmem_req_bits_signed := !ex_reg_inst[14];
-    io_dmem_req_bits_dv := csr.io_status_dv;
+    io_dmem_req_bits_dv := csr.status.dv;
     io_dmem_s1_kill := killm_common || mem_ldst_xcpt;
     io_dmem_s1_data_data := mem_reg_rs2;
-    io_ptw_status_debug := csr.io_status_debug;
-    ptw_pmp_out(0, csr.io_pmp_0_cfg_l, csr.io_pmp_0_cfg_a, csr.io_pmp_0_cfg_x, csr.io_pmp_0_cfg_w, csr.io_pmp_0_cfg_r, csr.io_pmp_0_addr,
-        csr.io_pmp_0_mask);
-    ptw_pmp_out(1, csr.io_pmp_1_cfg_l, csr.io_pmp_1_cfg_a, csr.io_pmp_1_cfg_x, csr.io_pmp_1_cfg_w, csr.io_pmp_1_cfg_r, csr.io_pmp_1_addr,
-        csr.io_pmp_1_mask);
-    ptw_pmp_out(2, csr.io_pmp_2_cfg_l, csr.io_pmp_2_cfg_a, csr.io_pmp_2_cfg_x, csr.io_pmp_2_cfg_w, csr.io_pmp_2_cfg_r, csr.io_pmp_2_addr,
-        csr.io_pmp_2_mask);
-    ptw_pmp_out(3, csr.io_pmp_3_cfg_l, csr.io_pmp_3_cfg_a, csr.io_pmp_3_cfg_x, csr.io_pmp_3_cfg_w, csr.io_pmp_3_cfg_r, csr.io_pmp_3_addr,
-        csr.io_pmp_3_mask);
-    ptw_pmp_out(4, csr.io_pmp_4_cfg_l, csr.io_pmp_4_cfg_a, csr.io_pmp_4_cfg_x, csr.io_pmp_4_cfg_w, csr.io_pmp_4_cfg_r, csr.io_pmp_4_addr,
-        csr.io_pmp_4_mask);
-    ptw_pmp_out(5, csr.io_pmp_5_cfg_l, csr.io_pmp_5_cfg_a, csr.io_pmp_5_cfg_x, csr.io_pmp_5_cfg_w, csr.io_pmp_5_cfg_r, csr.io_pmp_5_addr,
-        csr.io_pmp_5_mask);
-    ptw_pmp_out(6, csr.io_pmp_6_cfg_l, csr.io_pmp_6_cfg_a, csr.io_pmp_6_cfg_x, csr.io_pmp_6_cfg_w, csr.io_pmp_6_cfg_r, csr.io_pmp_6_addr,
-        csr.io_pmp_6_mask);
-    ptw_pmp_out(7, csr.io_pmp_7_cfg_l, csr.io_pmp_7_cfg_a, csr.io_pmp_7_cfg_x, csr.io_pmp_7_cfg_w, csr.io_pmp_7_cfg_r, csr.io_pmp_7_addr,
-        csr.io_pmp_7_mask);
-    io_ptw_customCSRs_csrs_0_value := csr.io_customCSRs_0_value;
-    io_wfi := csr.io_status_wfi;
+    io_ptw_status_debug := csr.status.debug;
+    comptime for i in 0..config::PMP_ENTRIES {
+        ptw_pmp_out(i, csr.pmp[i]);
+    }
+    io_ptw_customCSRs_csrs_0_value := csr.custom_csrs[0].value;
+    io_wfi := csr.status.wfi;
 }
