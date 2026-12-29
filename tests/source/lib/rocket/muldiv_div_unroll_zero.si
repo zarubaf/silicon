@@ -1,0 +1,9 @@
+// The package `rocket`: `MulDiv(8, 0)` stops at its `static_assert`, before an unroll of 0 divides by zero.
+// TOP Unit()
+// DEPS ../../../../lib/rocket.deps
+// expected-error S014 @rocket/muldiv.si:161
+// expected-message: static assertion failed: MulDiv: DIV_UNROLL is from 1 to XLEN
+import rocket as r;
+module Unit() {
+    instance m = r::MulDiv(8, 0);
+}

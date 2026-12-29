@@ -1,6 +1,7 @@
 // The package `rocket`: `MulDiv` gives the RISC-V result of each multiply and divide. A multiply takes 4 steps of 8 bits, and a divide takes 33 steps of 1 bit, with one more step for each negative operand and for a negative result. The vectors cover each of the 8 operations, signed and unsigned operands, a divide by zero, the overflow of a signed divide, a response that waits for `io_resp_ready`, and a kill.
 // TOP Unit()
 // DEPS ../../../../lib/rocket.deps
+import base as b;
 import rocket as r;
 module Unit() {
     output io_req_ready: Bool;
@@ -14,18 +15,15 @@ module Unit() {
     output io_resp_valid: Bool;
     output io_resp_bits_data: UInt[32];
     output io_resp_bits_tag: UInt[5];
-    instance m = r::FlatMulDiv();
-    m.io_req_valid := io_req_valid;
-    m.io_req_bits_fn := io_req_bits_fn;
-    m.io_req_bits_in1 := io_req_bits_in1;
-    m.io_req_bits_in2 := io_req_bits_in2;
-    m.io_req_bits_tag := io_req_bits_tag;
-    m.io_kill := io_kill;
-    m.io_resp_ready := io_resp_ready;
-    io_req_ready := m.io_req_ready;
-    io_resp_valid := m.io_resp_valid;
-    io_resp_bits_data := m.io_resp_bits_data;
-    io_resp_bits_tag := m.io_resp_bits_tag;
+    instance m = r::MulDiv(8, 1);
+    let req = r::MultiplierReq { func: reinterpret(r::AluFn, io_req_bits_fn), in1: io_req_bits_in1, in2: io_req_bits_in2, tag: io_req_bits_tag };
+    m.req := b::Valid[r::MultiplierReq](req, io_req_valid);
+    m.kill := io_kill;
+    m.resp_ready := io_resp_ready;
+    io_req_ready := m.req_ready;
+    io_resp_valid := m.resp.valid;
+    io_resp_bits_data := m.resp.data.data;
+    io_resp_bits_tag := m.resp.data.tag;
 }
 // STEP in=(clock$0rst true io_kill false io_req_bits_fn 0 io_req_bits_in1 0 io_req_bits_in2 0 io_req_bits_tag 0 io_req_valid false io_resp_ready true) out=(io_req_ready true io_resp_bits_data 0 io_resp_bits_tag 0 io_resp_valid false)
 // STEP in=(clock$0rst false io_kill false io_req_bits_fn 0 io_req_bits_in1 0 io_req_bits_in2 0 io_req_bits_tag 0 io_req_valid false io_resp_ready true) out=(io_req_ready true io_resp_bits_data 0 io_resp_bits_tag 0 io_resp_valid false)

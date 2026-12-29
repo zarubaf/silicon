@@ -1,0 +1,24 @@
+// `MulDiv(8, 1)` of the package `rocket` with a mutant that cannot drift from the library: the top
+// forwards each port, and it swaps the two operands of a request of `MULHSU`.
+import base as b;
+import rocket as r;
+module Unit() {
+    input req: b::Valid[r::MultiplierReq];
+    output req_ready: Bool;
+    input kill: Bool;
+    output resp: b::Valid[r::MultiplierResp];
+    input resp_ready: Bool;
+    instance m = r::MulDiv(8, 1);
+    let data = req.data;
+    // `MULHSU` has the code of `Seq`.
+    let mulhsu = match (data.func) {
+        r::AluFn::Seq => true,
+        _ => false,
+    };
+    let swapped = r::MultiplierReq { in1: data.in2, in2: data.in1, ..data };
+    m.req := b::Valid[r::MultiplierReq](if (mulhsu) { swapped } else { data }, req.valid);
+    m.kill := kill;
+    m.resp_ready := resp_ready;
+    req_ready := m.req_ready;
+    resp := m.resp;
+}
