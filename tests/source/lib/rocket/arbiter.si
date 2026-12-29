@@ -81,7 +81,7 @@ module Arbiter() {
         cmd: io_requestor_0_req_bits_cmd,
         size: io_requestor_0_req_bits_size,
         signed: io_requestor_0_req_bits_signed,
-        dprv: 3,
+        dprv: r::Privilege::Machine,
         dv: io_requestor_0_req_bits_dv,
         phys: false,
         no_resp: false,
@@ -98,7 +98,7 @@ module Arbiter() {
         cmd: io_requestor_1_req_bits_cmd,
         size: io_requestor_1_req_bits_size,
         signed: false,
-        dprv: 0,
+        dprv: r::Privilege::User,
         dv: false,
         phys: false,
         no_resp: false,
@@ -129,7 +129,7 @@ module Arbiter() {
         cmd: 0,
         size: 0,
         signed: false,
-        dprv: 0,
+        dprv: r::Privilege::User,
         dv: false,
         data: io_mem_resp_bits_data,
         mask: 0,
@@ -196,7 +196,7 @@ module Arbiter() {
     io_mem_req_bits_cmd := cache.req.data.cmd;
     io_mem_req_bits_size := cache.req.data.size;
     io_mem_req_bits_signed := cache.req.data.signed;
-    io_mem_req_bits_dprv := cache.req.data.dprv;
+    io_mem_req_bits_dprv := reinterpret(UInt[2], cache.req.data.dprv);
     io_mem_req_bits_dv := cache.req.data.dv;
     io_mem_req_bits_no_xcpt := cache.req.data.no_xcpt;
     io_mem_s1_kill := cache.s1_kill;
