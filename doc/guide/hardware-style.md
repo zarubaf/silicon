@@ -86,6 +86,7 @@ An upstream name that is a keyword of Silicon gets the same new name in each mod
 | -- | -- | -- |
 | `fn` | `func` | The function code of `RocketALU` |
 | `mem` | `cache` | The cache side of `HellaCacheArbiter` |
+| `in` | `raw` | The instruction word of `RVCExpander`, as `IBuf` names it |
 
 Give the upstream name in a comment at the declaration.
 
@@ -199,7 +200,7 @@ A comment tells why. It does not narrate a signal.
 
 Put the configuration of a package into one member, `config.si`. A value is configuration when another configuration of the design can change it. Examples are the register width XLEN, the width of a physical address, and the number of PMP entries. Give each value a comment that names its upstream parameter. Put into `config.si` also the types that follow from these values, for example `type PAddr = UInt[PADDR_BITS];`.
 
-A width that the specification or the upstream design fixes is not configuration. Examples are the 32 bits of an instruction, the 5 bits of a register index, and the 2 bits of a privilege level. The 5 bits of the memory command of Rocket Chip are an example of the upstream design. Give such a width a name in the member of its concept. A width of this kind that two members need goes into the member `isa.si`. The first rewrite that needs such a width makes that member.
+A width that the specification or the upstream design fixes is not configuration. Examples are the 32 bits of an instruction, the 5 bits of a register index, and the 2 bits of a privilege level. The 5 bits of the memory command of Rocket Chip are an example of the upstream design. Give such a width a name in the member of its concept. A width of this kind that two members need goes into the member `isa.si`. So does the encoding of the instruction set when two members need a part of it. Its major opcodes, its function codes, and the encoders of its base formats stay together there. The first rewrite that needs such a width makes that member.
 
 A member reads `config::X`, and it never writes the number of a value again. Derive a width from a value with a function of `base`, for example `b::index_width(DCACHE_PORTS)`.
 
