@@ -528,32 +528,12 @@ pub module CSRFile() {
     reg reg_custom_0: UInt[32] = CHICKEN_MASK;
     reg io_status_cease_r: Bool = false;
 
-    // The flat names of the inputs before the records. The next steps of #955 remove them.
-    let io_rw_addr = rw.addr;
-    let io_rw_cmd = rw.cmd;
-    let io_rw_wdata = rw.wdata;
-    let io_interrupts_debug = interrupts.debug;
-    let io_interrupts_mtip = interrupts.mtip;
-    let io_interrupts_msip = interrupts.msip;
-    let io_interrupts_meip = interrupts.meip;
-    let io_hartid = hartid;
-    let io_decode_0_inst = decode_inst[0];
-    let io_exception = exception.valid;
-    let io_cause = exception.data.cause;
-    let io_tval = exception.data.tval;
-    let io_gva = exception.data.gva;
-    let io_pc = pc;
-    let io_retire = retire;
-    let io_inst_0 = inst[0];
-
     let st = read(reg_mstatus);
-    let cmd = io_rw_cmd;
-    let addr = io_rw_addr;
     let cease = read(io_status_cease_r);
 
     // The interrupts: the pending bits of `mip` that `mie` enables, and those that `mstatus.MIE`
     // lets through. A halt request of the debugger is the interrupt 14 and wins over each other.
-    let read_mip = 0.u(4) ## io_interrupts_meip ## 0.u(3) ## io_interrupts_mtip ## 0.u(3) ## io_interrupts_msip ## 0.u(3);
+    let read_mip = 0.u(4) ## interrupts.meip ## 0.u(3) ## interrupts.mtip ## 0.u(3) ## interrupts.msip ## 0.u(3);
     let pending = read_mip & reg_mie[15:0];
     let m_interrupts = if (st.mie) { pending } else { 0 };
     // The order of priority of the Chisel source: the custom interrupts 15 to 12, then MEI, MSI,
@@ -567,12 +547,12 @@ pub module CSRFile() {
         which = if (set) { i } else { which };
         any = any || set;
     }
-    which = if (io_interrupts_debug) { 14 } else { which };
-    any = any || io_interrupts_debug;
+    which = if (interrupts.debug) { 14 } else { which };
+    any = any || interrupts.debug;
 
     // The system instruction of a command, and the cause of a trap.
-    let system_insn = is_system(cmd);
-    let op = system_op(addr);
+    let system_insn = is_system(rw.cmd);
+    let op = system_op(rw.addr);
     let insn_call = system_insn && op.call;
     let insn_break = system_insn && op.ebreak;
     let insn_ret = system_insn && op.ret;
@@ -581,26 +561,26 @@ pub module CSRFile() {
     // An ECALL from machine mode has the cause 11. With the hypervisor bit `v`, the Chisel source
     // gives 10, the cause of an ECALL from the virtual supervisor mode.
     let call_cause: UInt[32] = if (st.v) { 10 } else { 11 };
-    let cause = if (insn_call) { call_cause } else { if (insn_break) { 3 } else { io_cause } };
+    let cause = if (insn_call) { call_cause } else { if (insn_break) { 3 } else { exception.data.cause } };
     let cause_is_interrupt = cause[31];
     let cause_lsbs = cause[7:0];
     let cause_debug_int = cause_is_interrupt && cause_lsbs == 14;
     let cause_debug_trigger = !cause_is_interrupt && cause_lsbs == 14;
     let cause_debug_break = !cause_is_interrupt && insn_break && reg_dcsr.ebreakm;
     let trap_to_debug = reg_singleStepped || cause_debug_int || cause_debug_trigger || cause_debug_break || reg_debug;
-    let any_exception = insn_call || insn_break || io_exception;
+    let any_exception = insn_call || insn_break || exception.valid;
     let stepping = reg_dcsr.step && !reg_debug;
     // A trap that enters debug mode, and a trap to machine mode.
     let debug_entry = any_exception && trap_to_debug && !reg_debug;
     let machine_trap = any_exception && !trap_to_debug;
     // DRET is a return with the bits 10 and 7 of `funct12`, and each other return is MRET.
-    let dret = insn_ret && addr[10] && addr[7];
+    let dret = insn_ret && rw.addr[10] && rw.addr[7];
     let mret = insn_ret && !dret;
 
     // The target of a trap or a return. In debug mode, a trap goes to the exception vector of the
     // debug ROM, except an EBREAK. A vectored `mtvec` sends an interrupt below 32 to the base plus
     // 4 times its cause.
-    let epc = form_epc(io_pc);
+    let epc = form_epc(pc);
     let tvec = form_tvec(reg_mtvec);
     let vectored = tvec[0] && cause_is_interrupt && cause_lsbs[7:5] == 0;
     let machine_vector = if (vectored) {
@@ -615,33 +595,33 @@ pub module CSRFile() {
 
     // The read of a CSR. Each CSR decodes its address, and a few CSRs also answer at a neighbor
     // address that names no CSR (`near`).
-    let d_mstatus = addr == 0x300;
-    let d_misa = addr == 0x301;
-    let d_mie = addr == 0x304;
-    let d_mtvec = addr == 0x305;
-    let d_mcountinhibit = near(1, addr, 0x320);
-    let d_mscratch = addr == 0x340;
-    let d_mepc = addr == 0x341;
-    let d_mcause = addr == 0x342;
-    let d_mtval = addr == 0x343;
-    let d_mip = near(2, addr, 0x344);
-    let d_tdata1 = addr == 0x7A1;
-    let d_tdata2 = addr == 0x7A2;
-    let d_dcsr = addr == 0x7B0;
-    let d_dpc = addr == 0x7B1;
-    let d_dscratch0 = near(1, addr, 0x7B2);
-    let d_custom = near(6, addr, 0x7C1);
-    let d_mcycle = near(1, addr, 0xB00);
-    let d_minstret = addr == 0xB02;
-    let d_mcycleh = near(1, addr, 0xB80);
-    let d_minstreth = addr == 0xB82;
-    let d_cycle = near(1, addr, 0xC00);
-    let d_instret = addr == 0xC02;
-    let d_cycleh = near(1, addr, 0xC80);
-    let d_instreth = addr == 0xC82;
-    let d_marchid = addr == 0xF12;
-    let d_mimpid = addr == 0xF13;
-    let d_mhartid = addr == 0xF14;
+    let d_mstatus = rw.addr == 0x300;
+    let d_misa = rw.addr == 0x301;
+    let d_mie = rw.addr == 0x304;
+    let d_mtvec = rw.addr == 0x305;
+    let d_mcountinhibit = near(1, rw.addr, 0x320);
+    let d_mscratch = rw.addr == 0x340;
+    let d_mepc = rw.addr == 0x341;
+    let d_mcause = rw.addr == 0x342;
+    let d_mtval = rw.addr == 0x343;
+    let d_mip = near(2, rw.addr, 0x344);
+    let d_tdata1 = rw.addr == 0x7A1;
+    let d_tdata2 = rw.addr == 0x7A2;
+    let d_dcsr = rw.addr == 0x7B0;
+    let d_dpc = rw.addr == 0x7B1;
+    let d_dscratch0 = near(1, rw.addr, 0x7B2);
+    let d_custom = near(6, rw.addr, 0x7C1);
+    let d_mcycle = near(1, rw.addr, 0xB00);
+    let d_minstret = rw.addr == 0xB02;
+    let d_mcycleh = near(1, rw.addr, 0xB80);
+    let d_minstreth = rw.addr == 0xB82;
+    let d_cycle = near(1, rw.addr, 0xC00);
+    let d_instret = rw.addr == 0xC02;
+    let d_cycleh = near(1, rw.addr, 0xC80);
+    let d_instreth = rw.addr == 0xC82;
+    let d_marchid = rw.addr == 0xF12;
+    let d_mimpid = rw.addr == 0xF13;
+    let d_mhartid = rw.addr == 0xF14;
 
     let mstatus_value = 0.u(19) ## st.mpp ## 0.u(3) ## st.mpie ## 0.u(3) ## st.mie ## 0.u(3);
     let dcsr_value = 0x4000.u(16) ## reg_dcsr.ebreakm ## 0.u(6) ## reg_dcsr.cause ## reg_dcsr.v ## 0.u(2) ## reg_dcsr.step ## 3.u(2);
@@ -654,7 +634,7 @@ pub module CSRFile() {
     rdata = rdata | gate(d_mip, resize(UInt[32], read_mip)) | gate(d_tdata1, tdata1) | gate(d_tdata2, reg_bp_0_address);
     rdata = rdata | gate(d_dcsr, dcsr_value) | gate(d_dpc, read_epc(reg_misa, reg_dpc)) | gate(d_dscratch0, reg_dscratch0);
     rdata = rdata | gate(d_custom, reg_custom_0) | gate(d_marchid, MARCHID) | gate(d_mimpid, MIMPID);
-    rdata = rdata | gate(d_mhartid, resize(UInt[32], io_hartid));
+    rdata = rdata | gate(d_mhartid, resize(UInt[32], hartid));
     rdata = rdata | gate(d_mcycle || d_cycle, cycle[31:0]) | gate(d_mcycleh || d_cycleh, cycle[63:32]);
     rdata = rdata | gate(d_minstret || d_instret, instret[31:0]) | gate(d_minstreth || d_instreth, instret[63:32]);
     // `pmpcfg0` holds the entries 0 to 3 and `pmpcfg1` the entries 4 to 7, one byte each. A byte is
@@ -662,12 +642,12 @@ pub module CSRFile() {
     let mut cfg_bytes = [UInt[8]; 8]();
     comptime for i in 0..8 {
         cfg_bytes[i] = reg_pmp_cfg_l[i] ## 0.u(2) ## reg_pmp_cfg_a[i] ## reg_pmp_cfg_x[i] ## reg_pmp_cfg_w[i] ## reg_pmp_cfg_r[i];
-        rdata = rdata | gate(addr == 0x3B0 + i, resize(UInt[32], reg_pmp_addr[i]));
+        rdata = rdata | gate(rw.addr == 0x3B0 + i, resize(UInt[32], reg_pmp_addr[i]));
     }
     let pmpcfg0 = cfg_bytes[3] ## cfg_bytes[2] ## cfg_bytes[1] ## cfg_bytes[0];
     let pmpcfg1 = cfg_bytes[7] ## cfg_bytes[6] ## cfg_bytes[5] ## cfg_bytes[4];
-    let d_pmpcfg0 = addr == 0x3A0;
-    let d_pmpcfg1 = addr == 0x3A1;
+    let d_pmpcfg0 = rw.addr == 0x3A0;
+    let d_pmpcfg1 = rw.addr == 0x3A1;
     rdata = rdata | gate(d_pmpcfg0, pmpcfg0) | gate(d_pmpcfg1, pmpcfg1);
 
     // A write, a set, or a clear. The custom CSRs are 0x7C1 (the chicken bits), `marchid`,
@@ -678,16 +658,16 @@ pub module CSRFile() {
     // up to the first bit that reaches another CSR, and that rule gives 0xF10 and 0xF11.
     let ids = [0x7C1, 0xF12, 0xF11, 0xF13];
     let values = [read(reg_custom_0), MARCHID, 0, MIMPID];
-    let decoded = [d_custom, d_marchid, near(1, addr, 0xF11), d_mimpid];
+    let decoded = [d_custom, d_marchid, near(1, rw.addr, 0xF11), d_mimpid];
     let requests = custom_csrs_back;
     let mut reads = [Bool; 4]();
     let mut read_stall = false;
     comptime for i in 0..4 {
-        reads[i] = is_command(cmd) && addr == ids[i];
+        reads[i] = is_command(rw.cmd) && rw.addr == ids[i];
         read_stall = read_stall || (reads[i] && requests[i].stall);
     }
-    let wdata = modify(cmd, rdata, io_rw_wdata);
-    let csr_wen = writes(cmd) && !read_stall;
+    let wdata = modify(rw.cmd, rdata, rw.wdata);
+    let csr_wen = writes(rw.cmd) && !read_stall;
     let mut customs = [CustomCSR; CUSTOM_CSRS]();
     comptime for i in 0..4 {
         let wen = csr_wen && decoded[i];
@@ -704,13 +684,13 @@ pub module CSRFile() {
     let mstatus_mpie = if (mret) { true } else { if (machine_trap) { st.mie } else { st.mpie } };
     let mstatus_mpp = if (mret || machine_trap) { 3 } else { st.mpp };
     let mstatus_mpv = if (mret) { false } else { if (machine_trap) { st.v } else { st.mpv } };
-    let mstatus_gva = if (machine_trap) { io_gva } else { st.gva };
+    let mstatus_gva = if (machine_trap) { exception.data.gva } else { st.gva };
     let mstatus_v = !insn_ret && !(any_exception && !(trap_to_debug && reg_debug)) && st.v;
     reg_mstatus := MachineStatus(mstatus_v, mstatus_mpv, mstatus_gva, mstatus_mpp, if (w_mstatus) { wdata[7] } else { mstatus_mpie },
         if (w_mstatus) { wdata[3] } else { mstatus_mie });
 
     // The trap registers of machine mode. A write wins over a trap in the same cycle.
-    let tval = if (insn_break) { epc } else { io_tval };
+    let tval = if (insn_break) { epc } else { exception.data.tval };
     reg_mepc := if (csr_wen && d_mepc) { form_epc(wdata) } else { if (machine_trap) { epc } else { reg_mepc } };
     reg_mcause := if (csr_wen && d_mcause) { wdata & 0x8000000F } else { if (machine_trap) { cause } else { reg_mcause } };
     reg_mtval := if (csr_wen && d_mtval) { wdata } else { if (machine_trap) { tval } else { reg_mtval } };
@@ -719,7 +699,7 @@ pub module CSRFile() {
     reg_mie := if (csr_wen && d_mie) { resize(UInt[32], wdata[15:0] & SUPPORTED_INTERRUPTS) } else { reg_mie };
     // A write of `misa` changes only A, C, and M. It cannot clear C while the next instruction
     // starts at an address with the bit 1 set.
-    let misa_ok = csr_wen && d_misa && (!io_pc[1] || wdata[2]);
+    let misa_ok = csr_wen && d_misa && (!pc[1] || wdata[2]);
     reg_misa := if (misa_ok) { (wdata & MISA_WRITABLE) | (reg_misa & ~MISA_WRITABLE) } else { reg_misa };
 
     // Debug mode. A trap to debug mode keeps the PC in `dpc` and the reason in `dcsr.cause`: 4 for
@@ -737,11 +717,11 @@ pub module CSRFile() {
     reg_dpc := if (csr_wen && d_dpc) { form_epc(wdata) } else { if (debug_entry) { epc } else { reg_dpc } };
     reg_dscratch0 := if (csr_wen && d_dscratch0) { wdata } else { reg_dscratch0 };
     // A single step: after one instruction retires or traps, the next cycle traps to debug mode.
-    reg_singleStepped := stepping && (io_retire || any_exception || reg_singleStepped);
+    reg_singleStepped := stepping && (retire || any_exception || reg_singleStepped);
 
     // WFI waits until an interrupt is pending in `mie`, also with `mstatus.MIE` clear. A single step
     // and debug mode ignore WFI. CEASE stops the core for good.
-    let wake = pending != 0 || io_interrupts_debug || any_exception;
+    let wake = pending != 0 || interrupts.debug || any_exception;
     reg_wfi := !wake && ((insn_wfi && !stepping && !reg_debug) || reg_wfi);
     io_status_cease_r := insn_cease || cease;
 
@@ -749,7 +729,7 @@ pub module CSRFile() {
     // debug mode can set `dmode`, and only with `dmode` can `action` enter debug mode.
     let w_trigger = csr_wen && (!reg_bp_0_control_dmode || reg_debug);
     let w_tdata1 = w_trigger && d_tdata1;
-    let new_control = modify(cmd, tdata1, io_rw_wdata);
+    let new_control = modify(rw.cmd, tdata1, rw.wdata);
     let dmode = new_control[27] && reg_debug;
     reg_bp_0_control_dmode := if (w_tdata1) { dmode } else { reg_bp_0_control_dmode };
     reg_bp_0_control_action := if (w_tdata1) { dmode && new_control[12] } else { reg_bp_0_control_action };
@@ -786,7 +766,7 @@ pub module CSRFile() {
             next = i + 1;
         }
         let next_tor = reg_pmp_cfg_l[next] && reg_pmp_cfg_a[next] == 1;
-        let w_addr = csr_wen && addr == 0x3B0 + i && !(locked || next_tor);
+        let w_addr = csr_wen && rw.addr == 0x3B0 + i && !(locked || next_tor);
         pmp_addr[i] = if (w_addr) { wdata[29:0] } else { reg_pmp_addr[i] };
         entries[i] = pmp_entry(locked, reg_pmp_cfg_a[i], reg_pmp_cfg_x[i], reg_pmp_cfg_w[i],
             reg_pmp_cfg_r[i], reg_pmp_addr[i]);
@@ -804,16 +784,16 @@ pub module CSRFile() {
     reg_mcountinhibit := if (csr_wen && d_mcountinhibit) { wdata[2:0] & 5 } else { reg_mcountinhibit };
     let stall = reg_wfi || cease;
     reg_cycle := counter_next(reg_cycle, !stall, reg_mcountinhibit[0], csr_wen && d_mcycle, csr_wen && d_mcycleh, wdata);
-    reg_instret := counter_next(reg_instret, io_retire, reg_mcountinhibit[2], csr_wen && d_minstret, csr_wen && d_minstreth, wdata);
+    reg_instret := counter_next(reg_instret, retire, reg_mcountinhibit[2], csr_wen && d_minstret, csr_wen && d_minstreth, wdata);
     // A write of a counter CSR in the ranges of `mcycle` and `mcycleh`: a one-hot of the counter.
-    let counter_csr = (addr >= 0xB00 && addr < 0xB20) || (addr >= 0xB80 && addr < 0xBA0);
-    let onehot = reinterpret(UInt[32], b::index_to_onehot(32, addr[4:0]));
+    let counter_csr = (rw.addr >= 0xB00 && rw.addr < 0xB20) || (rw.addr >= 0xB80 && rw.addr < 0xBA0);
+    let onehot = reinterpret(UInt[32], b::index_to_onehot(32, rw.addr[4:0]));
 
     // The decode of the CSR instruction in the decode stage. Machine mode may access each CSR, so
     // only a CSR that does not exist, a debug CSR outside debug mode, a write of a read-only CSR,
     // and DRET outside debug mode are illegal. `write_flush` asks for a flush of the pipeline after
     // each write, except a write of `mscratch`, `mepc`, `mcause`, or `mtval`.
-    let inst_csr = io_decode_0_inst[31:20];
+    let inst_csr = decode_inst[0][31:20];
     let exists = csr_exists(inst_csr);
     let debug_csr = inst_csr[11:4] == 0x7B;
     let read_illegal = !exists || (debug_csr && !reg_debug);
@@ -868,14 +848,14 @@ pub module CSRFile() {
     bp_constant := [BP_CONSTANT];
     pmp_cfg_res := [UInt[2]; config::PMP_ENTRIES]();
     trace := [TracedInstruction {
-        valid: io_retire || any_exception,
-        iaddr: io_pc,
-        insn: io_inst_0,
+        valid: retire || any_exception,
+        iaddr: pc,
+        insn: inst[0],
         priv: reg_debug ## 3.u(2),
         exception: any_exception,
         interrupt: cause_is_interrupt,
         cause,
-        tval: io_tval,
+        tval: exception.data.tval,
     }];
     custom_csrs := customs;
 }
