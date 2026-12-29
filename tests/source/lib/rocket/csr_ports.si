@@ -1,6 +1,7 @@
 // The package `rocket`: the outputs of `CSRFile` that the reference of `TinyRocketConfig` does not have, so that no proof checks them. The Chisel source of `CSR.scala` and the RISC-V privileged and debug specifications give the expected values, not the reference. The vectors cover the fields of `io_status` with logic, `dmode` of the breakpoint, the trace of a trap, `io_trap_return`, and the custom CSRs: a read, the writes through the decode of the read mux, set and clear, a stall, and a write from outside. Some registers have no reset, so the vectors depend on the zero start of `run`. 45 steps.
 // TOP Ports()
 // DEPS ../../../../lib/rocket.deps
+import base as b;
 import rocket as r;
 module Ports() {
     input cmd: UInt[3];
@@ -54,70 +55,56 @@ module Ports() {
     output wdata3: UInt[32];
     output value3: UInt[32];
     instance c = r::CSRFile();
-    c.io_interrupts_debug := false;
-    c.io_interrupts_mtip := false;
-    c.io_interrupts_msip := false;
-    c.io_interrupts_meip := false;
-    c.io_hartid := 0;
-    c.io_rw_addr := addr;
-    c.io_rw_cmd := cmd;
-    c.io_rw_wdata := wdata;
-    c.io_decode_0_inst := 0;
-    c.io_exception := exception;
-    c.io_retire := false;
-    c.io_cause := cause;
-    c.io_pc := 2147483648;
-    c.io_tval := tval;
-    c.io_htval := 0;
-    c.io_mhtinst_read_pseudo := false;
-    c.io_gva := gva;
-    c.io_fcsr_flags_valid := false;
-    c.io_fcsr_flags_bits := 0;
-    c.io_rocc_interrupt := false;
-    c.io_inst_0 := 0;
-    c.io_customCSRs_0_stall := stall0;
-    c.io_customCSRs_0_set := set0;
-    c.io_customCSRs_0_sdata := sdata0;
-    c.io_customCSRs_1_stall := stall1;
-    c.io_customCSRs_1_set := set1;
-    c.io_customCSRs_1_sdata := sdata1;
-    c.io_customCSRs_2_stall := stall2;
-    c.io_customCSRs_2_set := set2;
-    c.io_customCSRs_2_sdata := sdata2;
-    c.io_customCSRs_3_stall := stall3;
-    c.io_customCSRs_3_set := set3;
-    c.io_customCSRs_3_sdata := sdata3;
-    status_mie := c.io_status_mie;
-    status_mpie := c.io_status_mpie;
-    status_mpp := c.io_status_mpp;
-    status_cease := c.io_status_cease;
-    status_prv := c.io_status_prv;
-    status_dprv := c.io_status_dprv;
-    status_mpv := c.io_status_mpv;
-    status_gva := c.io_status_gva;
-    bp_dmode := c.io_bp_0_control_dmode;
-    trace_priv := c.io_trace_0_priv;
-    trace_cause := c.io_trace_0_cause;
-    trace_tval := c.io_trace_0_tval;
-    trace_interrupt := c.io_trace_0_interrupt;
-    trap_return := c.io_trap_return;
-    rw_stall := c.io_rw_stall;
-    ren0 := c.io_customCSRs_0_ren;
-    wen0 := c.io_customCSRs_0_wen;
-    wdata0 := c.io_customCSRs_0_wdata;
-    value0 := c.io_customCSRs_0_value;
-    ren1 := c.io_customCSRs_1_ren;
-    wen1 := c.io_customCSRs_1_wen;
-    wdata1 := c.io_customCSRs_1_wdata;
-    value1 := c.io_customCSRs_1_value;
-    ren2 := c.io_customCSRs_2_ren;
-    wen2 := c.io_customCSRs_2_wen;
-    wdata2 := c.io_customCSRs_2_wdata;
-    value2 := c.io_customCSRs_2_value;
-    ren3 := c.io_customCSRs_3_ren;
-    wen3 := c.io_customCSRs_3_wen;
-    wdata3 := c.io_customCSRs_3_wdata;
-    value3 := c.io_customCSRs_3_value;
+    c.rw := r::CSRAccess { cmd: reinterpret(r::CSRCommand, cmd), addr: addr, wdata: wdata };
+    c.decode_inst := [0];
+    c.interrupts := r::CoreInterrupts { debug: false, mtip: false, msip: false, meip: false };
+    c.hartid := 0;
+    let exception_data = r::CoreException { cause: cause, tval: tval, gva: gva };
+    c.exception := b::Valid[r::CoreException](exception_data, exception);
+    c.pc := 2147483648;
+    c.retire := false;
+    c.inst := [0];
+    c.htval := 0;
+    c.mhtinst_read_pseudo := false;
+    c.fcsr_flags := b::Valid[UInt[5]](0, false);
+    c.rocc_interrupt := false;
+    c.custom_csrs_back := [
+        r::CustomCSRRequest { stall: stall0, set: set0, sdata: sdata0 },
+        r::CustomCSRRequest { stall: stall1, set: set1, sdata: sdata1 },
+        r::CustomCSRRequest { stall: stall2, set: set2, sdata: sdata2 },
+        r::CustomCSRRequest { stall: stall3, set: set3, sdata: sdata3 },
+    ];
+    status_mie := c.status.mie;
+    status_mpie := c.status.mpie;
+    status_mpp := reinterpret(UInt[2], c.status.mpp);
+    status_cease := c.status.cease;
+    status_prv := reinterpret(UInt[2], c.status.prv);
+    status_dprv := reinterpret(UInt[2], c.status.dprv);
+    status_mpv := c.status.mpv;
+    status_gva := c.status.gva;
+    bp_dmode := c.bp[0].control.dmode;
+    trace_priv := c.trace[0].priv;
+    trace_cause := c.trace[0].cause;
+    trace_tval := c.trace[0].tval;
+    trace_interrupt := c.trace[0].interrupt;
+    trap_return := c.trap_return;
+    rw_stall := c.rw_stall;
+    ren0 := c.custom_csrs[0].ren;
+    wen0 := c.custom_csrs[0].wen;
+    wdata0 := c.custom_csrs[0].wdata;
+    value0 := c.custom_csrs[0].value;
+    ren1 := c.custom_csrs[1].ren;
+    wen1 := c.custom_csrs[1].wen;
+    wdata1 := c.custom_csrs[1].wdata;
+    value1 := c.custom_csrs[1].value;
+    ren2 := c.custom_csrs[2].ren;
+    wen2 := c.custom_csrs[2].wen;
+    wdata2 := c.custom_csrs[2].wdata;
+    value2 := c.custom_csrs[2].value;
+    ren3 := c.custom_csrs[3].ren;
+    wen3 := c.custom_csrs[3].wen;
+    wdata3 := c.custom_csrs[3].wdata;
+    value3 := c.custom_csrs[3].value;
 }
 // STEP in=(clock$0rst true addr 0 cause 0 cmd 0 exception false gva false sdata0 0 sdata1 0 sdata2 0 sdata3 0 set0 false set1 false set2 false set3 false stall0 false stall1 false stall2 false stall3 false tval 0 wdata 0) out=(bp_dmode false ren0 false ren1 false ren2 false ren3 false rw_stall false status_cease false status_dprv 3 status_gva false status_mie false status_mpie false status_mpp 0 status_mpv false status_prv 3 trace_cause 0 trace_interrupt false trace_priv 3 trace_tval 0 trap_return false value0 0 value1 1 value2 0 value3 538447876 wdata0 0 wdata1 0 wdata2 0 wdata3 0 wen0 false wen1 false wen2 false wen3 false)
 // STEP in=(clock$0rst false addr 0 cause 0 cmd 0 exception false gva false sdata0 0 sdata1 0 sdata2 0 sdata3 0 set0 false set1 false set2 false set3 false stall0 false stall1 false stall2 false stall3 false tval 0 wdata 0) out=(bp_dmode false ren0 false ren1 false ren2 false ren3 false rw_stall false status_cease false status_dprv 3 status_gva false status_mie false status_mpie false status_mpp 3 status_mpv false status_prv 3 trace_cause 0 trace_interrupt false trace_priv 3 trace_tval 0 trap_return false value0 8 value1 1 value2 0 value3 538447876 wdata0 0 wdata1 0 wdata2 0 wdata3 0 wen0 false wen1 false wen2 false wen3 false)
