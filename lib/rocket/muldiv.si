@@ -148,14 +148,12 @@ comptime fn larger(x: Nat, y: Nat) -> Nat {
 //
 // The port fixes the other options of Chisel: no early end of a multiply or a divide, and operands
 // of 32 bits with no input `dw` and no output `full_data` (#813).
-pub module MulDiv() {
+pub module MulDiv(comptime MUL_UNROLL: Nat, comptime DIV_UNROLL: Nat) {
     input req: b::Valid[MultiplierReq];
     output req_ready: Bool;
     input kill: Bool;
     output resp: b::Valid[MultiplierResp];
     input resp_ready: Bool;
-    let MUL_UNROLL = config::MUL_UNROLL;
-    let DIV_UNROLL = config::DIV_UNROLL;
     static_assert(W == 32, "MulDiv: an XLEN of 64 needs the input dw (#813)");
     static_assert(MUL_UNROLL >= 1, "MulDiv: MUL_UNROLL is at least 1");
     static_assert(W % MUL_UNROLL == 0 && W / MUL_UNROLL >= 2,

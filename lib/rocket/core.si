@@ -326,7 +326,7 @@ pub module Rocket() {
     instance csr = csr::CSRFile();
     instance bpu = breakpoint::BreakpointUnit(config::BREAKPOINTS);
     instance alu = alu::RocketALU();
-    instance div = muldiv::MulDiv();
+    instance div = muldiv::MulDiv(config::MUL_UNROLL, config::DIV_UNROLL);
     instance ll_arb = LLWBArbiter();
 
     // The decode stage.
