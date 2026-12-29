@@ -689,6 +689,7 @@ fn status_of(s: MachineStatus, debug: Bool, cease: Bool, wfi: Bool, misa: UInt[3
 
 // The registers of a trigger, `reg_bp` upstream. The reset clears the fields of `BPState`, and
 // `tmatch` and `address` in `BPData` have no reset.
+// TODO(#953): one record `reg_bp` when a record register can leave a field without a reset.
 struct BPState {
     dmode: Bool,
     action: Bool,
@@ -704,6 +705,7 @@ struct BPData {
 
 // The registers of a PMP entry, `reg_pmp` upstream. The reset clears `l` and `a` of `cfg` in
 // `PMPState`, and the other fields of `cfg` and `addr` in `PMPData` have no reset.
+// TODO(#953): one record `reg_pmp` when a record register can leave a field without a reset.
 struct PMPState {
     l: Bool,
     a: UInt[2],
@@ -843,9 +845,12 @@ fn pmpaddr_write(base: CSRs, index: PMPIndex, wdata: config::XWord) -> CSRs {
 }
 
 // The next state for a write of `wdata` to the CSR `address` of the number `addr`, with one arm
-// for each CSR that a write changes. An arm reads the state `s` of the cycle and updates `base`,
-// the state after the events of the cycle, so a write wins over an event. A write of `tdata1` or
-// `tdata2` needs debug mode when `dmode` is set. `misa_write` reads `pc`.
+// for each CSR that a write changes. `base` is the state after the events of the cycle, and each
+// arm updates it, so a write wins over an event. An arm reads `base` too: the write of `mstatus`
+// and `dcsr` keeps the fields that a trap, a return, or the entry into debug mode gave them. Two
+// reads take the state `s` of the cycle instead. The write of a counter word keeps the other bits
+// of the counter before the tick, and the debug-mode gate of `tdata1` and `tdata2` reads debug
+// mode and `dmode` before the events. `misa_write` reads `pc`.
 fn csr_write(s: CSRs, base: CSRs, address: CSRAddress, addr: CSRNumber, wdata: config::XWord,
     pc: config::XWord) -> CSRs {
     let st = base.state;
