@@ -1,6 +1,7 @@
 // The package `rocket`: `CSRFile` takes traps, interrupts, and the debug mode. A model of the RISC-V privileged specification (machine level) and of the debug specification gives the expected values, not the reference. The vectors cover ECALL, EBREAK, an exception of the core, and MRET with the stack of `mstatus`, `mepc`, `mcause`, and `mtval`; the priority of MEI, MSI, and MTI, the masks of `mie` and `mstatus.MIE`, and the vectored mode; WFI and its wake-up; the decode of CSR instructions; the entry into debug mode by EBREAK with `dcsr.ebreakm`, by a halt request, by a trigger, and by a single step; exceptions in debug mode; the trigger registers with `dmode`; DRET; and CEASE. Some registers have no reset, so the vectors depend on the zero start of `run`. 123 steps.
 // TOP Traps()
 // DEPS ../../../../lib/rocket.deps
+import base as b;
 import rocket as r;
 module Traps() {
     input cmd: UInt[3];
@@ -31,53 +32,39 @@ module Traps() {
     output write_flush: Bool;
     output system_illegal: Bool;
     instance c = r::CSRFile();
-    c.io_interrupts_debug := halt;
-    c.io_interrupts_mtip := mtip;
-    c.io_interrupts_msip := msip;
-    c.io_interrupts_meip := meip;
-    c.io_hartid := 1;
-    c.io_rw_addr := addr;
-    c.io_rw_cmd := cmd;
-    c.io_rw_wdata := wdata;
-    c.io_decode_0_inst := inst;
-    c.io_exception := exception;
-    c.io_retire := retire;
-    c.io_cause := cause;
-    c.io_pc := pc;
-    c.io_tval := tval;
-    c.io_htval := 0;
-    c.io_mhtinst_read_pseudo := false;
-    c.io_gva := false;
-    c.io_fcsr_flags_valid := false;
-    c.io_fcsr_flags_bits := 0;
-    c.io_rocc_interrupt := false;
-    c.io_inst_0 := 0;
-    c.io_customCSRs_0_stall := false;
-    c.io_customCSRs_0_set := false;
-    c.io_customCSRs_0_sdata := 0;
-    c.io_customCSRs_1_stall := false;
-    c.io_customCSRs_1_set := false;
-    c.io_customCSRs_1_sdata := 0;
-    c.io_customCSRs_2_stall := false;
-    c.io_customCSRs_2_set := false;
-    c.io_customCSRs_2_sdata := 0;
-    c.io_customCSRs_3_stall := false;
-    c.io_customCSRs_3_set := false;
-    c.io_customCSRs_3_sdata := 0;
-    rdata := c.io_rw_rdata;
-    evec := c.io_evec;
-    eret := c.io_eret;
-    interrupt := c.io_interrupt;
-    interrupt_cause := c.io_interrupt_cause;
-    step := c.io_singleStep;
-    debug_mode := c.io_status_debug;
-    wfi := c.io_status_wfi;
-    stall := c.io_csr_stall;
-    trace_valid := c.io_trace_0_valid;
-    read_illegal := c.io_decode_0_read_illegal;
-    write_illegal := c.io_decode_0_write_illegal;
-    write_flush := c.io_decode_0_write_flush;
-    system_illegal := c.io_decode_0_system_illegal;
+    c.rw := r::CSRAccess { cmd: reinterpret(r::CSRCommand, cmd), addr: addr, wdata: wdata };
+    c.decode_inst := [inst];
+    c.interrupts := r::CoreInterrupts { debug: halt, mtip: mtip, msip: msip, meip: meip };
+    c.hartid := 1;
+    let exception_data = r::CoreException { cause: cause, tval: tval, gva: false };
+    c.exception := b::Valid[r::CoreException](exception_data, exception);
+    c.pc := pc;
+    c.retire := retire;
+    c.inst := [0];
+    c.htval := 0;
+    c.mhtinst_read_pseudo := false;
+    c.fcsr_flags := b::Valid[UInt[5]](0, false);
+    c.rocc_interrupt := false;
+    c.custom_csrs_back := [
+        r::CustomCSRRequest { stall: false, set: false, sdata: 0 },
+        r::CustomCSRRequest { stall: false, set: false, sdata: 0 },
+        r::CustomCSRRequest { stall: false, set: false, sdata: 0 },
+        r::CustomCSRRequest { stall: false, set: false, sdata: 0 },
+    ];
+    rdata := c.rw_rdata;
+    evec := c.evec;
+    eret := c.eret;
+    interrupt := c.interrupt.valid;
+    interrupt_cause := c.interrupt.data;
+    step := c.single_step;
+    debug_mode := c.status.debug;
+    wfi := c.status.wfi;
+    stall := c.csr_stall;
+    trace_valid := c.trace[0].valid;
+    read_illegal := c.decode[0].read_illegal;
+    write_illegal := c.decode[0].write_illegal;
+    write_flush := c.decode[0].write_flush;
+    system_illegal := c.decode[0].system_illegal;
 }
 // STEP in=(clock$0rst true addr 0 cause 0 cmd 0 exception false halt false inst 0 meip false msip false mtip false pc 2147483648 retire false tval 0 wdata 0) out=(debug_mode false eret false evec 0 interrupt false interrupt_cause 2147483652 rdata 0 read_illegal true stall false step false system_illegal false trace_valid false wfi false write_flush true write_illegal false)
 // STEP in=(clock$0rst false addr 773 cause 0 cmd 5 exception false halt false inst 0 meip false msip false mtip false pc 2147483648 retire false tval 0 wdata 2147483904) out=(debug_mode false eret false evec 0 interrupt false interrupt_cause 2147483652 rdata 0 read_illegal true stall false step false system_illegal false trace_valid false wfi false write_flush true write_illegal false)

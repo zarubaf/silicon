@@ -1,6 +1,7 @@
 // The package `rocket`: `CSRFile` reads and writes its CSRs. A model of the RISC-V privileged specification (machine level) and of the debug specification gives the expected values, not the reference. The vectors cover the reset values and the constant CSRs, a write of all ones and of zeros to each writable CSR with the masks of its legal bits, the vectored mode of `mtvec`, the rules of `misa`, set and clear, writes to read-only CSRs, addresses that read 0, the PMP registers with the lock bit and the lock of a TOR entry on its lower bound, the NAPOT masks, the counters `cycle` and `instret` with the carry of the low bits, a write in the cycle of an increment, the bits of `mcountinhibit`, and the one-hot of a write of a counter. Some registers have no reset, so the vectors depend on the zero start of `run`. 219 steps.
 // TOP Regs()
 // DEPS ../../../../lib/rocket.deps
+import base as b;
 import rocket as r;
 module Regs() {
     input cmd: UInt[3];
@@ -15,45 +16,31 @@ module Regs() {
     output mask0: UInt[32];
     output mask5: UInt[32];
     instance c = r::CSRFile();
-    c.io_interrupts_debug := false;
-    c.io_interrupts_mtip := false;
-    c.io_interrupts_msip := false;
-    c.io_interrupts_meip := false;
-    c.io_hartid := 1;
-    c.io_rw_addr := addr;
-    c.io_rw_cmd := cmd;
-    c.io_rw_wdata := wdata;
-    c.io_decode_0_inst := 0;
-    c.io_exception := false;
-    c.io_retire := retire;
-    c.io_cause := 0;
-    c.io_pc := pc;
-    c.io_tval := 0;
-    c.io_htval := 0;
-    c.io_mhtinst_read_pseudo := false;
-    c.io_gva := false;
-    c.io_fcsr_flags_valid := false;
-    c.io_fcsr_flags_bits := 0;
-    c.io_rocc_interrupt := false;
-    c.io_inst_0 := 0;
-    c.io_customCSRs_0_stall := false;
-    c.io_customCSRs_0_set := false;
-    c.io_customCSRs_0_sdata := 0;
-    c.io_customCSRs_1_stall := false;
-    c.io_customCSRs_1_set := false;
-    c.io_customCSRs_1_sdata := 0;
-    c.io_customCSRs_2_stall := false;
-    c.io_customCSRs_2_set := false;
-    c.io_customCSRs_2_sdata := 0;
-    c.io_customCSRs_3_stall := false;
-    c.io_customCSRs_3_set := false;
-    c.io_customCSRs_3_sdata := 0;
-    rdata := c.io_rw_rdata;
-    time := c.io_time;
-    counter := c.io_csrw_counter;
-    inhibit := c.io_inhibit_cycle;
-    mask0 := c.io_pmp_0_mask;
-    mask5 := c.io_pmp_5_mask;
+    c.rw := r::CSRAccess { cmd: reinterpret(r::CSRCommand, cmd), addr: addr, wdata: wdata };
+    c.decode_inst := [0];
+    c.interrupts := r::CoreInterrupts { debug: false, mtip: false, msip: false, meip: false };
+    c.hartid := 1;
+    let exception_data = r::CoreException { cause: 0, tval: 0, gva: false };
+    c.exception := b::Valid[r::CoreException](exception_data, false);
+    c.pc := pc;
+    c.retire := retire;
+    c.inst := [0];
+    c.htval := 0;
+    c.mhtinst_read_pseudo := false;
+    c.fcsr_flags := b::Valid[UInt[5]](0, false);
+    c.rocc_interrupt := false;
+    c.custom_csrs_back := [
+        r::CustomCSRRequest { stall: false, set: false, sdata: 0 },
+        r::CustomCSRRequest { stall: false, set: false, sdata: 0 },
+        r::CustomCSRRequest { stall: false, set: false, sdata: 0 },
+        r::CustomCSRRequest { stall: false, set: false, sdata: 0 },
+    ];
+    rdata := c.rw_rdata;
+    time := c.time;
+    counter := c.csrw_counter;
+    inhibit := c.inhibit_cycle;
+    mask0 := c.pmp[0].mask;
+    mask5 := c.pmp[5].mask;
 }
 // STEP in=(clock$0rst true addr 0 cmd 0 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 0)
 // STEP in=(clock$0rst false addr 769 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1082134789 time 0)
