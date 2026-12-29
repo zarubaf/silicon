@@ -38,6 +38,7 @@ module Breakpoint() {
     instance u = r::BreakpointUnit(1);
     u.status_debug := io_status_debug;
     let control = r::BreakpointControl {
+        dmode: false,
         action: if (io_bp_0_control_action) { r::BreakpointAction::DebugMode } else { r::BreakpointAction::Exception },
         tmatch: reinterpret(r::AddressMatch, io_bp_0_control_tmatch),
         x: io_bp_0_control_x,

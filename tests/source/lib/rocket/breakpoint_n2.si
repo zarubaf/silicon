@@ -27,6 +27,7 @@ module Breakpoints2() domains() {
     instance u = r::BreakpointUnit(2);
     u.status_debug := status_debug;
     let control0 = r::BreakpointControl {
+        dmode: false,
         action: if (action0) { r::BreakpointAction::DebugMode } else { r::BreakpointAction::Exception },
         tmatch: reinterpret(r::AddressMatch, tmatch0),
         x: x0,
@@ -34,6 +35,7 @@ module Breakpoints2() domains() {
         r: r0,
     };
     let control1 = r::BreakpointControl {
+        dmode: false,
         action: if (action1) { r::BreakpointAction::DebugMode } else { r::BreakpointAction::Exception },
         tmatch: reinterpret(r::AddressMatch, tmatch1),
         x: x1,
