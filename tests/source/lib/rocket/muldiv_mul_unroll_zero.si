@@ -1,7 +1,7 @@
 // The package `rocket`: `MulDiv(0, 1)` stops at its `static_assert`, before an unroll of 0 divides by zero.
 // TOP Unit()
 // DEPS ../../../../lib/rocket.deps
-// expected-error S014 @rocket/muldiv.si:158
+// expected-error S014 @rocket/muldiv.si:170
 // expected-message: static assertion failed: MulDiv: MUL_UNROLL is at least 1
 import rocket as r;
 module Unit() {

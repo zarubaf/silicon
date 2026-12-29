@@ -11,12 +11,13 @@ port io_resp_ready resp_ready
 port io_resp_valid resp$valid
 port io_resp_bits_data resp$data$data
 port io_resp_bits_tag resp$data$tag
-# The registers keep their names, meaning, widths, and encoding.
+# The registers keep their meaning, widths, and encoding. `state` keeps its register, and each
+# other register is the field of its name of the register `work`.
 shared reg$$state$tag reg$$state$tag
-shared reg$$req_tag reg$$req_tag
-shared reg$$count reg$$count
-shared reg$$neg_out reg$$neg_out
-shared reg$$is_hi reg$$is_hi
-shared reg$$res_hi reg$$res_hi
-shared reg$$divisor reg$$divisor
-shared reg$$remainder reg$$remainder
+shared reg$$req_tag reg$$work$req_tag
+shared reg$$count reg$$work$count
+shared reg$$neg_out reg$$work$neg_out
+shared reg$$is_hi reg$$work$is_hi
+shared reg$$res_hi reg$$work$res_hi
+shared reg$$divisor reg$$work$divisor
+shared reg$$remainder reg$$work$remainder
