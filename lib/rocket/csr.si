@@ -1005,6 +1005,8 @@ pub module CSRFile() {
     // blocks each write. A read (`ren`) of a custom CSR compares the address exactly, and a write
     // (`wen`) uses the decode of the read, as in the Chisel source. `mvendorid` reads 0, so no
     // output of the reference shows its decode.
+    // TODO(#955): the compares of `writes_to` for each CSR become one write `match` on the CSR when
+    // the state is in record registers (step 5).
     let mut reads = [Bool; CUSTOM_CSRS]();
     let mut read_stall = false;
     comptime for i in 0..CUSTOM_CSRS {
