@@ -148,27 +148,32 @@ The function codes are those of the Chisel object `ALU`. The shift count is the 
 
 ## `BreakpointUnit`
 
-`BreakpointUnit` has the configuration of `TinyRocketConfig`: one breakpoint, one action bit, and no context match. It has no register. The reference has no port for the privilege bits `m`, `h`, `s`, and `u`, the privilege level, the chain bit, the context, and the outputs `bpwatch`. Thus the port has none of them.
+`BreakpointUnit` has the configuration of `TinyRocketConfig`: `config::BREAKPOINTS` = 1 breakpoint, one action bit, and no context match. It has no register. The hart has machine mode only, and no breakpoint chains, so the CSR file drives the bits `m`, `h`, `s`, `u`, and `chain` with constants. The reference has no port for them, for the privilege level, the context, and the outputs `bpwatch`. Thus the records have none of them.
 
-| Port | Direction | Width | Meaning |
+| Port | Direction | Type | Meaning |
 | -- | -- | -- | -- |
-| `io_status_debug` | In | 1 | The hart is in debug mode |
-| `io_bp_0_control_action` | In | 1 | 0: a breakpoint exception. 1: an entry into debug mode |
-| `io_bp_0_control_tmatch` | In | 2 | The match mode, see below |
-| `io_bp_0_control_x`, `io_bp_0_control_w`, `io_bp_0_control_r` | In | 1 each | The breakpoint watches an instruction fetch, a store, or a load |
-| `io_bp_0_address` | In | 32 | The address of the breakpoint |
-| `io_pc`, `io_ea` | In | 32, 32 | The fetch address and the address of the load or the store |
-| `io_xcpt_if`, `io_xcpt_ld`, `io_xcpt_st` | Out | 1 each | A breakpoint exception on a fetch, a load, or a store |
-| `io_debug_if`, `io_debug_ld`, `io_debug_st` | Out | 1 each | An entry into debug mode on a fetch, a load, or a store |
+| `status_debug` | In | `Bool` | The hart is in debug mode, the field `debug` of `io.status` |
+| `bp` | In | `[Breakpoint; config::BREAKPOINTS]` | The breakpoints, `io.bp` |
+| `pc`, `ea` | In | `config::XWord` | The fetch address and the address of the load or the store |
+| `xcpt` | Out | `BreakpointHits` | A breakpoint exception on a fetch, a load, or a store, `xcpt_if`, `xcpt_ld`, and `xcpt_st` |
+| `debug` | Out | `BreakpointHits` | An entry into debug mode on a fetch, a load, or a store, `debug_if`, `debug_ld`, and `debug_st` |
 
-| `tmatch` | An address `a` matches when |
+| Record | Fields | Chisel |
+| -- | -- | -- |
+| `Breakpoint` | `control: BreakpointControl`, `address: config::XWord` | `BP` |
+| `BreakpointControl` | `action: BreakpointAction`, `tmatch: AddressMatch`, `x`, `w`, `r` | `BPControl` |
+| `BreakpointHits` | `fetch`, `load`, `store` | The suffixes `_if`, `_ld`, and `_st`. `if` is a keyword |
+
+`BreakpointAction` has the variants `Exception` (0) and `DebugMode` (1). `x`, `w`, and `r` enable a fetch, a store, and a load.
+
+| `AddressMatch` | An address `a` matches when |
 | -- | -- |
-| 0 | `a` is equal to the address of the breakpoint |
-| 1 | `a` is in the naturally aligned range of the address (NAPOT). Each 1 bit at the low end of the address doubles the range, up to 16 bytes |
-| 2 | `a` is at or above the address |
-| 3 | `a` is below the address |
+| `Equal` (0) | `a` is equal to the address of the breakpoint |
+| `Napot` (1) | `a` is in the naturally aligned range of the address (NAPOT). Each 1 bit at the low end of the address doubles the range, up to `MASK_MAX` = 4 bits or 16 bytes, `maskMax` of the Chisel class |
+| `AtLeast` (2) | `a` is at or above the address |
+| `Below` (3) | `a` is below the address |
 
-A breakpoint fires when the hart is not in debug mode, the bit of the access kind is set, and the address matches. A fetch compares `io_pc`, and a load or a store compares `io_ea`. The action selects the output: `io_xcpt_*` for 0, `io_debug_*` for 1.
+A breakpoint fires when the hart is not in debug mode, its control enables the kind of the access, and the address matches. A fetch compares `pc`, and a load or a store compares `ea`. The action selects the output: `xcpt` for `Exception`, `debug` for `DebugMode`. For each kind of access, a later breakpoint that fires decides over an earlier one, as the later `when` of the Chisel loop does.
 
 ## `RVCExpander`
 

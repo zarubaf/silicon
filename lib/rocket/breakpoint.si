@@ -4,10 +4,127 @@
 
 // `BreakpointUnit`: a port of src/main/scala/rocket/Breakpoint.scala (Apache-2.0).
 
+// What a breakpoint does when it fires.
+pub enum BreakpointAction: UInt[1] {
+    Exception = 0,
+    DebugMode = 1,
+}
+
+// How the address of an access compares with the address of a breakpoint, `tmatch` in Chisel.
+pub enum AddressMatch: UInt[2] {
+    Equal = 0,
+    // A naturally aligned power-of-two range.
+    Napot = 1,
+    AtLeast = 2,
+    Below = 3,
+}
+
+// The control of a breakpoint as the CSR file of this configuration gives it: the hart has
+// machine mode only, and no breakpoint chains to the next. Thus the bits `m`, `h`, `s`, `u`, and
+// `chain` are constants of the CSR file, and the record does not hold them. `BPControl` in Chisel.
+pub struct BreakpointControl {
+    action: BreakpointAction,
+    tmatch: AddressMatch,
+    x: Bool,
+    w: Bool,
+    r: Bool,
+}
+
+// A breakpoint: its control and its address. `BP` in Chisel.
+pub struct Breakpoint {
+    control: BreakpointControl,
+    address: config::XWord,
+}
+
+// One flag for each kind of access: an instruction fetch, a load, and a store. The upstream names
+// end in `_if`, `_ld`, and `_st`, and `if` is a keyword here.
+pub struct BreakpointHits {
+    fetch: Bool,
+    load: Bool,
+    store: Bool,
+}
+
+// The widest NAPOT range that the unit matches: it ignores at most this number of low address bits,
+// thus a range of at most 16 bytes. The Chisel class fixes it as `maskMax`, so it is no configuration.
+const MASK_MAX: Nat = 4;
+
+// A NAPOT range ignores the low bits of the breakpoint address up to its first 0, at most
+// `MASK_MAX` bits.
+fn napot_mask(address: config::XWord) -> config::XWord {
+    let mut ones = [Bool; MASK_MAX]();
+    ones[0] = true;
+    comptime for i in 1..MASK_MAX {
+        ones[i] = ones[i - 1] && address[i - 1];
+    }
+    return resize(config::XWord, reinterpret(UInt[MASK_MAX], ones));
+}
+
+fn address_match(bp: Breakpoint, x: config::XWord) -> Bool {
+    let mask = napot_mask(bp.address);
+    return match (bp.control.tmatch) {
+        AddressMatch::Equal => x == bp.address,
+        AddressMatch::Napot => (x | mask) == (bp.address | mask),
+        AddressMatch::AtLeast => x >= bp.address,
+        AddressMatch::Below => x < bp.address,
+    };
+}
+
+// The kinds of access that `bp` matches: a fetch at `pc`, and a load or a store at `ea`.
+fn hits_of(bp: Breakpoint, enabled: Bool, pc: config::XWord, ea: config::XWord) -> BreakpointHits {
+    let c = bp.control;
+    return BreakpointHits {
+        fetch: enabled && c.x && address_match(bp, pc),
+        load: enabled && c.r && address_match(bp, ea),
+        store: enabled && c.w && address_match(bp, ea),
+    };
+}
+
+// `value` for each kind that `hit` marks, and `earlier` for each other kind.
+fn override(earlier: BreakpointHits, hit: BreakpointHits, value: Bool) -> BreakpointHits {
+    return BreakpointHits {
+        fetch: if (hit.fetch) { value } else { earlier.fetch },
+        load: if (hit.load) { value } else { earlier.load },
+        store: if (hit.store) { value } else { earlier.store },
+    };
+}
+
+// The breakpoint unit of the Rocket core with the breakpoints of the configuration. A breakpoint
+// fires for an access when the hart is not in debug mode, its control enables the kind of the
+// access, and the address matches. It raises a breakpoint exception or enters debug mode, by its action. For each kind of
+// access, a later breakpoint that fires decides over an earlier one, as the later `when` of the
+// Chisel loop does.
+pub module BreakpointUnit() domains() {
+    // `io.status.debug`: the unit reads no other field of the status.
+    input status_debug: Bool;
+    input bp: [Breakpoint; config::BREAKPOINTS];
+    input pc: config::XWord;
+    input ea: config::XWord;
+    // `xcpt_if`, `xcpt_ld`, and `xcpt_st`.
+    output xcpt: BreakpointHits;
+    // `debug_if`, `debug_ld`, and `debug_st`.
+    output debug: BreakpointHits;
+
+    let none = BreakpointHits { fetch: false, load: false, store: false };
+    let mut to_xcpt = none;
+    let mut to_debug = none;
+    comptime for i in 0..config::BREAKPOINTS {
+        let hit = hits_of(bp[i], !status_debug, pc, ea);
+        let enter_debug = match (bp[i].control.action) {
+            BreakpointAction::Exception => false,
+            BreakpointAction::DebugMode => true,
+        };
+        to_xcpt = override(to_xcpt, hit, !enter_debug);
+        to_debug = override(to_debug, hit, enter_debug);
+    }
+    xcpt := to_xcpt;
+    debug := to_debug;
+}
+
+// `BreakpointUnit` with its flat ports, for its tests while the module moves to records (#940).
 // Whether the address `x` matches a breakpoint at `address`. The values of `tmatch`: 0 is an equal
 // address, 1 is a naturally aligned power of two (NAPOT), 2 is `x >= address`, and 3 is
 // `x < address`. A NAPOT match ignores the low bits of `address` up to its first 0, at most 4 bits.
-fn address_match(tmatch: UInt[2], address: UInt[32], x: UInt[32]) -> Bool {
+fn flat_address_match(tmatch: UInt[2], address: UInt[32], x: UInt[32]) -> Bool {
     let low = tmatch[0];
     let range = (x >= address) != low;
     let ones_1 = low && address[0];
@@ -18,45 +135,6 @@ fn address_match(tmatch: UInt[2], address: UInt[32], x: UInt[32]) -> Bool {
     return if (tmatch[1]) { range } else { aligned };
 }
 
-// The breakpoint unit of the Rocket core as `TinyRocketConfig` configures it: one breakpoint, one
-// action bit, and no context match. In this configuration the reference has no port for the
-// privilege bits, the chain bit, and the watch outputs, and the port keeps that border. A
-// breakpoint fires when the hart is not in debug mode, its bit of the access kind is set, and the
-// address matches: `io_pc` for an instruction fetch, `io_ea` for a load or a store. The action 0
-// raises a breakpoint exception, and the action 1 enters debug mode.
-pub module BreakpointUnit() domains() {
-    input io_status_debug: Bool;
-    input io_bp_0_control_action: Bool;
-    input io_bp_0_control_tmatch: UInt[2];
-    input io_bp_0_control_x: Bool;
-    input io_bp_0_control_w: Bool;
-    input io_bp_0_control_r: Bool;
-    input io_bp_0_address: UInt[32];
-    input io_pc: UInt[32];
-    input io_ea: UInt[32];
-    output io_xcpt_if: Bool;
-    output io_xcpt_ld: Bool;
-    output io_xcpt_st: Bool;
-    output io_debug_if: Bool;
-    output io_debug_ld: Bool;
-    output io_debug_st: Bool;
-
-    let tmatch = io_bp_0_control_tmatch;
-    let address = io_bp_0_address;
-    let enabled = !io_status_debug;
-    let x = enabled && io_bp_0_control_x && address_match(tmatch, address, io_pc);
-    let r = enabled && io_bp_0_control_r && address_match(tmatch, address, io_ea);
-    let w = enabled && io_bp_0_control_w && address_match(tmatch, address, io_ea);
-    let debug = io_bp_0_control_action;
-    io_xcpt_if := x && !debug;
-    io_xcpt_ld := r && !debug;
-    io_xcpt_st := w && !debug;
-    io_debug_if := x && debug;
-    io_debug_ld := r && debug;
-    io_debug_st := w && debug;
-}
-
-// `BreakpointUnit` with its flat ports, for its tests while the module moves to records (#940).
 pub module FlatBreakpointUnit() domains() {
     input io_status_debug: Bool;
     input io_bp_0_control_action: Bool;
@@ -77,9 +155,9 @@ pub module FlatBreakpointUnit() domains() {
     let tmatch = io_bp_0_control_tmatch;
     let address = io_bp_0_address;
     let enabled = !io_status_debug;
-    let x = enabled && io_bp_0_control_x && address_match(tmatch, address, io_pc);
-    let r = enabled && io_bp_0_control_r && address_match(tmatch, address, io_ea);
-    let w = enabled && io_bp_0_control_w && address_match(tmatch, address, io_ea);
+    let x = enabled && io_bp_0_control_x && flat_address_match(tmatch, address, io_pc);
+    let r = enabled && io_bp_0_control_r && flat_address_match(tmatch, address, io_ea);
+    let w = enabled && io_bp_0_control_w && flat_address_match(tmatch, address, io_ea);
     let debug = io_bp_0_control_action;
     io_xcpt_if := x && !debug;
     io_xcpt_ld := r && !debug;
