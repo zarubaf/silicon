@@ -303,7 +303,7 @@ struct MisaBits {
     x: Bool,
     y: Bool,
     z: Bool,
-    zero26: UInt[4],
+    zero26: UInt[config::XLEN - 28],
     mxl: UInt[2],
 }
 
@@ -414,7 +414,7 @@ struct TData1Bits {
     zero: UInt[2],
     chain: Bool,
     action: Bool,
-    reserved: UInt[8],
+    reserved: UInt[config::XLEN - 24],
     maskmax: UInt[6],
     dmode: Bool,
     ttype: UInt[4],
@@ -461,10 +461,10 @@ const XDEBUGVER: UInt[4] = 4;
 const MCONTROL: UInt[4] = 2;
 // The custom CSR 0x7C1 of the Rocket core holds chicken bits. In this configuration only the bit 3
 // is writable, and it resets to 1. `mvendorid`, `marchid`, and `mimpid` are constants.
-const CHICKEN_MASK: UInt[32] = 8;
+const CHICKEN_MASK: config::XWord = 8;
 const MVENDORID: config::XWord = 0;
-const MARCHID: UInt[32] = 1;
-const MIMPID: UInt[32] = 0x20181004;
+const MARCHID: config::XWord = 1;
+const MIMPID: config::XWord = 0x20181004;
 // The custom CSRs in the order of the Chisel source.
 const CUSTOM_ADDRESSES: [CSRAddress; CUSTOM_CSRS] = [CSRAddress::Chicken, CSRAddress::Marchid,
     CSRAddress::Mvendorid, CSRAddress::Mimpid];
@@ -531,7 +531,7 @@ fn hpm_counter(addr: CSRNumber, bank: CSRAddress) -> Bool {
 // The new value of a CSR for a write, a set, or a clear: the command reads the old value for a set
 // and a clear, and the clear removes the bits of the data. The rule of the bits holds for each
 // code.
-fn modify(command: CSRCommand, old: UInt[32], data: UInt[32]) -> UInt[32] {
+fn modify(command: CSRCommand, old: config::XWord, data: config::XWord) -> config::XWord {
     let cmd = reinterpret(UInt[3], command);
     let read = cmd[1];
     let clear = cmd[1:0] == 3;
@@ -539,14 +539,14 @@ fn modify(command: CSRCommand, old: UInt[32], data: UInt[32]) -> UInt[32] {
 }
 
 // An exception PC without its bit 0: with C, each instruction starts at an even address.
-fn form_epc(x: UInt[32]) -> UInt[32] {
-    return x & ~1.u(32);
+fn form_epc(x: config::XWord) -> config::XWord {
+    return x & ~1.u(config::XLEN);
 }
 
 // The value that a read of `mepc` or `dpc` gives. Without C in `misa`, the bit 1 reads 0 too.
-fn read_epc(misa: UInt[32], x: UInt[32]) -> UInt[32] {
+fn read_epc(misa: config::XWord, x: config::XWord) -> config::XWord {
     let extensions = reinterpret(MisaBits, misa);
-    return x & ~(if (extensions.c) { 1.u(32) } else { 3 });
+    return x & ~(if (extensions.c) { 1.u(config::XLEN) } else { 3 });
 }
 
 // A write of `misa` changes the extensions A, C, and M that the configuration has, and the bit of
@@ -594,8 +594,8 @@ fn chicken_write(old: config::XWord, data: config::XWord) -> config::XWord {
 
 // The value of `mtvec` that a read and a trap use: the vectored mode (bit 0) aligns the base to 128
 // bytes, and the bit 1 reads 0 in each mode.
-fn form_tvec(x: UInt[32]) -> UInt[32] {
-    return x & ~(if (x[0]) { 0x7E.u(32) } else { 2 });
+fn form_tvec(x: config::XWord) -> config::XWord {
+    return x & ~(if (x[0]) { 0x7E.u(config::XLEN) } else { 2 });
 }
 
 // The registers of `mstatus` that the configuration keeps. The other fields are constants: the
@@ -674,18 +674,18 @@ fn counter_tick(c: WideCounter, inc: Bool, inhibit: Bool) -> WideCounter {
 }
 
 // A write of the low word and of the high word of the counter `c`.
-fn counter_write_low(c: WideCounter, wdata: UInt[32]) -> WideCounter {
+fn counter_write_low(c: WideCounter, wdata: config::XWord) -> WideCounter {
     return WideCounter(wdata[5:0], c.large[57:26] ## wdata[31:6]);
 }
 
-fn counter_write_high(c: WideCounter, wdata: UInt[32]) -> WideCounter {
+fn counter_write_high(c: WideCounter, wdata: config::XWord) -> WideCounter {
     return WideCounter(c.small, wdata ## c.large[25:0]);
 }
 
 // The bundle `MStatus` of the hart. The fields that the configuration keeps come from `s`, `debug`,
 // `cease`, `wfi`, and `misa`. `prv` and `dprv` are `prv`, because the privilege of a data access is
 // the privilege of the hart. Each other field is 0.
-fn status_of(s: MachineStatus, debug: Bool, cease: Bool, wfi: Bool, misa: UInt[32],
+fn status_of(s: MachineStatus, debug: Bool, cease: Bool, wfi: Bool, misa: config::XWord,
     prv: isa::Privilege) -> MStatus {
     return MStatus {
         debug,
@@ -784,10 +784,13 @@ type PMPCfgIndex = UInt[b::index_width(PMP_CFG_CSRS)];
 // low address bit inside the region.
 fn pmp_entry(lock: PMPState, entry: PMPData) -> pmp::PMP {
     // The address with the bit 0 of `a` below it: for NAPOT, the trailing 1 bits give the size.
-    let base = entry.addr[28:0] ## lock.a[0];
+    // The mask drops the top bit of `base`, so it has the width of a physical address.
+    let base = entry.addr ## lock.a[0];
+    let granule: UInt[pmp::ADDRESS_SHIFT] = (1 << pmp::ADDRESS_SHIFT) - 1;
+    let mask = resize(config::PAddr, (base & ~(base +% 1)) ## granule);
     let a = reinterpret(pmp::PMPAddressMatch, lock.a);
     let cfg = pmp::PMPConfig { l: lock.l, a, x: entry.x, w: entry.w, r: entry.r };
-    return pmp::PMP { cfg, addr: entry.addr, mask: (base & ~(base +% 1)) ## 3.u(2) };
+    return pmp::PMP { cfg, addr: entry.addr, mask };
 }
 
 // The control register `tdata1` of the one breakpoint as it reads: the fields of the registers,
@@ -929,7 +932,8 @@ fn pmpaddr_write(base: CSRs, index: PMPIndex, wdata: config::XWord) -> CSRs {
         }
         let next_tor = locks[next].l && locks[next].a == 1;
         let written = index == i && !(locks[i].l || next_tor);
-        let entry = PMPData { addr: wdata[29:0], ..entries[i] };
+        let addr = resize(UInt[config::PADDR_BITS - pmp::ADDRESS_SHIFT], wdata);
+        let entry = PMPData { addr, ..entries[i] };
         entries[i] = if (written) { entry } else { entries[i] };
     }
     return CSRs(base.state, CSRData { reg_pmp: entries, ..base.data });
@@ -1126,6 +1130,12 @@ pub module CSRFile() {
     };
     reg data: CSRData = _;
 
+    // The options of the configuration that this port has (see the module comment).
+    static_assert(config::XLEN == 32, "CSRFile: the CSRs of the high counter halves are RV32");
+    static_assert(config::BREAKPOINTS == 1, "CSRFile: one trigger, no `tselect` register");
+    static_assert(config::PMP_ENTRIES % PMP_CFG_ENTRIES == 0, "CSRFile: whole `pmpcfg` CSRs");
+    static_assert(config::PMP_ENTRIES <= PMP_MAX_ENTRIES, "CSRFile: at most 16 PMP entries");
+    static_assert(config::PMP_GRANULARITY == 1 << pmp::ADDRESS_SHIFT, "CSRFile: PMP granules");
     static_assert(data_bits(MisaBits) == config::XLEN, "CSRFile: MisaBits is one word");
     static_assert(data_bits(MStatusBits) == config::XLEN, "CSRFile: MStatusBits is one word");
     static_assert(data_bits(MIPBits) == config::XLEN, "CSRFile: MIPBits is one word");
@@ -1145,7 +1155,7 @@ pub module CSRFile() {
     let m_interrupts = if (st.mie) { pending } else { 0 };
     // The order of priority of the Chisel source: the custom interrupts 15 to 12, then MEI, MSI,
     // MTI, SEI, SSI, STI, VSEI, VSSI, VSTI, UEI, USI, and UTI. With no interrupt, the cause is UTI.
-    let order: [UInt[4]; 16] = [15, 14, 13, 12, 11, 3, 7, 9, 1, 5, 10, 2, 6, 8, 0, 4];
+    let order: [UInt[CAUSE_CODE_BITS]; 16] = [15, 14, 13, 12, 11, 3, 7, 9, 1, 5, 10, 2, 6, 8, 0, 4];
     let mut flags = [Bool; 16]();
     comptime for k in 0..16 {
         flags[k] = m_interrupts[order[k]] || k == 15;
@@ -1164,13 +1174,13 @@ pub module CSRFile() {
     let insn_wfi = system && is_instruction(op, SystemInstruction::Wfi);
     // An ECALL from machine mode has the cause 11. With the hypervisor bit `v`, the Chisel source
     // gives 10, the cause of an ECALL from the virtual supervisor mode.
-    let call_cause: UInt[32] = if (st.v) { 10 } else { 11 };
+    let call_cause: config::XWord = if (st.v) { 10 } else { 11 };
     let cause = if (insn_call) {
         call_cause
     } else {
         if (insn_break) { 3 } else { exception.data.cause }
     };
-    let cause_is_interrupt = cause[31];
+    let cause_is_interrupt = reinterpret(MCauseBits, cause).interrupt;
     let cause_lsbs = cause[7:0];
     let cause_debug_int = cause_is_interrupt && cause_lsbs == 14;
     let cause_debug_trigger = !cause_is_interrupt && cause_lsbs == 14;
@@ -1190,9 +1200,9 @@ pub module CSRFile() {
     let tvec = form_tvec(state.reg_mtvec);
     let vectored = tvec[0] && cause_is_interrupt && cause_lsbs[7:5] == 0;
     let machine_vector = if (vectored) {
-        tvec[31:7] ## cause[4:0] ## 0.u(2)
+        tvec[config::XLEN - 1:7] ## cause[4:0] ## 0.u(2)
     } else {
-        tvec & ~3.u(32)
+        tvec & ~3.u(config::XLEN)
     };
     let in_debug_rom = state.reg_debug && !insn_break;
     let debug_vector = if (in_debug_rom) { config::DEBUG_EXCEPTION } else { config::DEBUG_ENTRY };
@@ -1354,7 +1364,9 @@ pub module CSRFile() {
     csrw_counter := if (write.valid && counter_csr) { onehot } else { 0 };
     let blocked = state.reg_debug || cease;
     let interrupt_valid = ((any && !stepping) || data.reg_single_stepped) && !blocked;
-    interrupt := b::Valid[config::XWord](resize(UInt[32], which) | 0x80000000, interrupt_valid);
+    let interrupt_cause = reinterpret(config::XWord,
+        MCauseBits { code: which, interrupt: true, ..MCauseBits() });
+    interrupt := b::Valid[config::XWord](interrupt_cause, interrupt_valid);
     status := status_of(st, state.reg_debug, cease, state.reg_wfi, state.reg_misa,
         isa::Privilege::Machine);
     // The Chisel source keeps the status of the virtual supervisor in a register with no reset,
@@ -1375,7 +1387,7 @@ pub module CSRFile() {
         valid: retire || any_exception,
         iaddr: pc,
         insn: inst[0],
-        priv: state.reg_debug ## 3.u(2),
+        priv: state.reg_debug ## MACHINE,
         exception: any_exception,
         interrupt: cause_is_interrupt,
         cause,
