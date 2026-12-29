@@ -12,7 +12,7 @@
 - `CSRFile`, its control and status registers
 - `Rocket`, the core itself, with its pipeline and its decode
 
-The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-package-is-a-directory-and-each-file-is-a-namespace.md)). Its members are [`muldiv.si`](muldiv.si) (`MulDiv`), [`alu.si`](alu.si) (`RocketALU`), [`breakpoint.si`](breakpoint.si) (`BreakpointUnit`), [`rvc.si`](rvc.si) (`RVCExpander`), [`pmp.si`](pmp.si) (`PMPChecker`), [`ibuf.si`](ibuf.si) (`IBuf`), [`hellacache.si`](hellacache.si) (the bundles of the data cache), [`arbiter.si`](arbiter.si) (`HellaCacheArbiter`), [`decode.si`](decode.si) (the decode of `Rocket`), [`csr.si`](csr.si) (`CSRFile`), [`core.si`](core.si) (`Rocket`), and [`config.si`](config.si) (the configuration). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
+The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-package-is-a-directory-and-each-file-is-a-namespace.md)). Its members are [`muldiv.si`](muldiv.si) (`MulDiv`), [`alu.si`](alu.si) (`RocketALU`), [`breakpoint.si`](breakpoint.si) (`BreakpointUnit`), [`rvc.si`](rvc.si) (`RVCExpander`), [`pmp.si`](pmp.si) (`PMPChecker`), [`ibuf.si`](ibuf.si) (`IBuf`), [`hellacache.si`](hellacache.si) (the bundles of the data cache), [`arbiter.si`](arbiter.si) (`HellaCacheArbiter`), [`decode.si`](decode.si) (the decode of `Rocket`), [`csr.si`](csr.si) (`CSRFile`), [`core.si`](core.si) (`Rocket`), [`config.si`](config.si) (the configuration), and [`isa.si`](isa.si) (the widths and the encodings of the RISC-V specification). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
 | Module | Upstream file | License files of its header | SPDX expression |
 | -- | -- | -- | -- |
@@ -31,7 +31,7 @@ The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-pa
 | The store data of `Rocket` (`StoreGen`) | `src/main/scala/rocket/AMOALU.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 | The encodings of the decode | `src/main/scala/rocket/Instructions.scala`, `Instructions32.scala`, and `CustomInstructions.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 
-Each member that holds a port has the union of the expressions in its SPDX line: `Apache-2.0 AND BSD-3-Clause`. `config.si` and `isa.si` are not ports. They are the own text of the project, and their SPDX line is `Apache-2.0`. `isa.si` holds the names of the RISC-V specification that two or more members read, for example `Privilege`. Each section of a member names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
+Each member that holds a port has the union of the expressions in its SPDX line: `Apache-2.0 AND BSD-3-Clause`. `config.si` and `isa.si` are not ports. They are the own text of the project, and their SPDX line is `Apache-2.0`. `isa.si` holds the names of the RISC-V specification that two or more members read, for example `Privilege`. It also holds the encodings of the instruction set that the decode and the expander read. Each section of a member names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
 
 No text of the Verilog that Chipyard generates is in this repository ([issue #673](https://github.com/zarubaf/silicon/issues/673)).
 
@@ -46,7 +46,7 @@ A port keeps four things of its Rocket module (the Chipyard equivalence design, 
 - The registers: the same registers with the same widths and the same encoding. Thus a `shared` line of a register map can pair each register with its partner.
 - The instance names of the children, for example `csr` in `Rocket`.
 
-`IBuf`, `HellaCacheArbiter`, `RocketALU`, `BreakpointUnit`, and `PMPChecker` follow [the hardware style guide](../../doc/guide/hardware-style.md). Their ports and their state are records or enums, as the bundles of the Chisel source are. The map of each proof pairs each flat port and each register of the reference with a leaf of a record. The other modules follow in later changes.
+`IBuf`, `HellaCacheArbiter`, `RocketALU`, `BreakpointUnit`, `PMPChecker`, and `RVCExpander` follow [the hardware style guide](../../doc/guide/hardware-style.md). Their ports and their state are records or enums, as the bundles of the Chisel source are. The map of each proof pairs each flat port and each register of the reference with a leaf of a record. The other modules follow in later changes.
 
 `IBuf` does not keep the registers of the reference: its registers have 53 bits, and those of the reference have 69 bits. The pair `ibuf_records` proves only the control of the buffer. Both sides use the expansion of the library: [`ibuf_flat.si`](../../tests/sec/designs/ibuf_flat.si) instantiates `r::RVCExpander`, and `IBuf` calls `expand`, the function that `r::RVCExpander` also calls.
 
@@ -179,14 +179,15 @@ A breakpoint fires when the hart is not in debug mode, its control enables the k
 
 `RVCExpander` has the configuration of `TinyRocketConfig`: RV32 with the extension `C`. It has no register. C.MV expands to an ADD, as the Chisel parameter `useAddiForMv` is false. The reference has no port for the illegal flag `io_ill` and the field `io_out_rs3`. Thus the port has none of them.
 
-| Port | Direction | Width | Meaning |
-| -- | -- | -- | -- |
-| `io_in` | In | 32 | An instruction. A compressed instruction is in the low 16 bits |
-| `io_out_bits` | Out | 32 | The 32-bit instruction |
-| `io_out_rd`, `io_out_rs1`, `io_out_rs2` | Out | 5 each | The register fields, see below |
-| `io_rvc` | Out | 1 | 1 for a compressed instruction: the bits 1 and 0 of `io_in` are not both 1 |
+| Port | Direction | Type | Chisel | Meaning |
+| -- | -- | -- | -- | -- |
+| `raw` | In | `isa::InstructionWord` | `io_in` | An instruction. A compressed instruction is in the low 16 bits. `in` is a keyword |
+| `out` | Out | `ExpandedInstruction` | `io_out` | The 32-bit instruction `bits` and the register fields `rd`, `rs1`, `rs2`, see below |
+| `rvc` | Out | `Bool` | `io_rvc` | 1 for a compressed instruction: the bits 1 and 0 of `raw` are not both 1 |
 
-A 32-bit instruction passes through, with the fields of its bits 11 to 7, 19 to 15, and 24 to 20. A compressed instruction expands to its 32-bit form, and the high 16 bits of `io_in` have no effect. A reserved code expands to a 32-bit code that is no instruction of RV32IMAC:
+The module calls `expand` and `is_compressed`, and `IBuf` calls them too. `expand` decodes the code with one `match` on `funct3` and the quadrant, as the opcode map of the specification does. One function for each format gives each immediate, and the encoders of the base formats in `isa.si` build the 32-bit form.
+
+A 32-bit instruction passes through, with the fields of its bits 11 to 7, 19 to 15, and 24 to 20. A compressed instruction expands to its 32-bit form, and the high 16 bits of `raw` have no effect. A reserved code expands to a 32-bit code that is no instruction of RV32IMAC:
 
 | Compressed code | Expansion |
 | -- | -- |
@@ -201,9 +202,9 @@ A 32-bit instruction passes through, with the fields of its bits 11 to 7, 19 to 
 
 C.LUI with `rd` 0 and an immediate that is not zero writes no register. It expands as C.ADDI16SP of the same bits, an ADDI to `x0`.
 
-`io_out_rd`, `io_out_rs1`, and `io_out_rs2` give the registers that the instruction uses. A field that the instruction does not use shows a field of the compressed code, as in the Chisel source. Here `rs1'` and `rs2'` are the registers `x8` to `x15` of the bits 9 to 7 and 4 to 2:
+`out.rd`, `out.rs1`, and `out.rs2` give the registers that the instruction uses. A field that the instruction does not use shows a field of the compressed code, as in the Chisel source. Here `rs1'` and `rs2'` are the registers `x8` to `x15` of the bits 9 to 7 and 4 to 2:
 
-| Quadrant | `io_out_rd` | `io_out_rs1` | `io_out_rs2` |
+| Quadrant | `out.rd` | `out.rs1` | `out.rs2` |
 | -- | -- | -- | -- |
 | 0 | `rs2'` | `rs1'`, and `x2` for C.ADDI4SPN | `rs2'` |
 | 1 | The bits 11 to 7. `x1` for C.JAL, `rs1'` for the arithmetic group and C.BEQZ, `x0` for C.J and C.BNEZ | The bits 11 to 7. `x0` for C.LI, `rs1'` for the arithmetic group, C.J, C.BEQZ, and C.BNEZ | `rs2'`, and `x0` for C.BEQZ and C.BNEZ |
@@ -540,7 +541,7 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of `muldiv.si`,
 - CI repeats no proof against the reference, because its text is not in the repository (#673).
 - `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
 - `Rocket` has the ports of the reference, not the full interface of the Chisel class (#813).
-- Only `IBuf`, `HellaCacheArbiter`, `RocketALU`, `BreakpointUnit`, and `PMPChecker` follow [the hardware style guide](../../doc/guide/hardware-style.md). The other modules keep the flat ports and registers of the reference. `RVCExpander` keeps them for its own proof.
+- Only `IBuf`, `HellaCacheArbiter`, `RocketALU`, `BreakpointUnit`, `PMPChecker`, and `RVCExpander` follow [the hardware style guide](../../doc/guide/hardware-style.md). The other modules keep the flat ports and registers of the reference.
 - The modules that do not follow the style guide yet write some values of the configuration as numbers. The rewrite of each module reads them from `config.si` ([issue #929](https://github.com/zarubaf/silicon/issues/929)). For example, the PMP registers of `CSRFile` are arrays of 8 entries, `[Bool; 8]` and `[UInt[30]; 8]` in `csr.si`. They wait for the rewrite of `CSRFile`, which keeps them as one register `[PMP; config::PMP_ENTRIES]` and gives the core that array.
 - The vectors of `ibuf.si` and `arbiter.si` keep the flat names, and a wrapper maps them to the records.
 - `csr` cannot be a stand-in of `Rocket` yet. The reference `CSRFile` has two clocks, and the port has one. 17 inputs and 144 outputs of the port have no partner in the reference (#801).

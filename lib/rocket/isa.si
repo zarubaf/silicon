@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // A member of the package `rocket`: the names of the RISC-V specification that two or more members
 // read. This member is the own text of the project. It ports no upstream file.
+import base as b;
+
+// The integer registers `x0` to `x31` of the base instruction set.
+const REGISTERS: Nat = 32;
+// The number of an integer register, as the fields `rd`, `rs1`, and `rs2` hold it.
+type RegisterIndex = UInt[b::index_width(REGISTERS)];
+
+// An instruction of the base instruction set, its major opcode in the bits 6:0, its `funct3` in
+// the bits 14:12, and its `funct7` in the bits 31:25.
+type InstructionWord = UInt[32];
+type Opcode = UInt[7];
+type Funct3 = UInt[3];
+type Funct7 = UInt[7];
 
 // A privilege level of the privileged specification. The specification reserves the level 2, which
 // upstream names `H`.
@@ -9,4 +22,70 @@ pub enum Privilege: UInt[2] {
     Supervisor = 1,
     Reserved = 2,
     Machine = 3,
+}
+
+// The major opcodes that the decode and the expander of compressed instructions name.
+const OP_LOAD: Opcode = 0x03;
+const OP_LOAD_FP: Opcode = 0x07;
+const OP_MISC_MEM: Opcode = 0x0F;
+const OP_IMM: Opcode = 0x13;
+const OP_AUIPC: Opcode = 0x17;
+const OP_STORE: Opcode = 0x23;
+const OP_STORE_FP: Opcode = 0x27;
+const OP_AMO: Opcode = 0x2F;
+const OP_OP: Opcode = 0x33;
+const OP_LUI: Opcode = 0x37;
+const OP_OP_32: Opcode = 0x3B;
+const OP_BRANCH: Opcode = 0x63;
+const OP_JALR: Opcode = 0x67;
+const OP_JAL: Opcode = 0x6F;
+const OP_SYSTEM: Opcode = 0x73;
+
+// The values of `funct3`. An operation of OP and OP-IMM, and the same operation on words of OP-32,
+// share a value: ADD also stands for ADDI, SUB, ADDW, and SUBW, and SR for each right shift.
+const F3_ADD: Funct3 = 0;
+const F3_SLL: Funct3 = 1;
+const F3_SLT: Funct3 = 2;
+const F3_SLTU: Funct3 = 3;
+const F3_XOR: Funct3 = 4;
+const F3_SR: Funct3 = 5;
+const F3_OR: Funct3 = 6;
+const F3_AND: Funct3 = 7;
+const F3_BEQ: Funct3 = 0;
+const F3_BNE: Funct3 = 1;
+const F3_JALR: Funct3 = 0;
+const F3_PRIV: Funct3 = 0;
+// The width of a load or a store: a word of 32 bits, or a double of 64 bits.
+const F3_W: Funct3 = 2;
+const F3_D: Funct3 = 3;
+// `funct7` of an operation, and of SUB and SRA, which set its bit 5. A shift by an immediate holds
+// the same value above its shift amount.
+const FUNCT7_BASE: Funct7 = 0;
+const FUNCT7_ALT: Funct7 = 0x20;
+// The immediate of EBREAK, a SYSTEM instruction with `funct3` PRIV.
+const FUNCT12_EBREAK: UInt[12] = 1;
+
+// The formats of the base instruction set. `##` puts its first operand in the high bits, so each
+// field list ends at the opcode, as the tables of the specification do.
+fn r_type(opcode: Opcode, rd: RegisterIndex, funct3: Funct3, rs1: RegisterIndex,
+    rs2: RegisterIndex, funct7: Funct7) -> InstructionWord {
+    return funct7 ## rs2 ## rs1 ## funct3 ## rd ## opcode;
+}
+fn i_type(opcode: Opcode, rd: RegisterIndex, funct3: Funct3, rs1: RegisterIndex,
+    imm: UInt[12]) -> InstructionWord {
+    return imm ## rs1 ## funct3 ## rd ## opcode;
+}
+fn s_type(opcode: Opcode, funct3: Funct3, rs1: RegisterIndex, rs2: RegisterIndex,
+    imm: UInt[12]) -> InstructionWord {
+    return imm[11:5] ## rs2 ## rs1 ## funct3 ## imm[4:0] ## opcode;
+}
+fn b_type(opcode: Opcode, funct3: Funct3, rs1: RegisterIndex, rs2: RegisterIndex,
+    imm: UInt[13]) -> InstructionWord {
+    return imm[12] ## imm[10:5] ## rs2 ## rs1 ## funct3 ## imm[4:1] ## imm[11] ## opcode;
+}
+fn u_type(opcode: Opcode, rd: RegisterIndex, imm: UInt[20]) -> InstructionWord {
+    return imm ## rd ## opcode;
+}
+fn j_type(opcode: Opcode, rd: RegisterIndex, imm: UInt[21]) -> InstructionWord {
+    return imm[20] ## imm[10:1] ## imm[11] ## imm[19:12] ## rd ## opcode;
 }

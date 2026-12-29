@@ -143,19 +143,20 @@ struct Encoding {
     value: UInt[32],
 }
 
+// TODO(#942): the rows name `isa::OP_*`, and these names go.
 // The major opcodes of RV32IMAC.
-const OP_LOAD: UInt[7] = 0x03;
-const OP_MISC_MEM: UInt[7] = 0x0F;
-const OP_IMM: UInt[7] = 0x13;
-const OP_AUIPC: UInt[7] = 0x17;
-const OP_STORE: UInt[7] = 0x23;
-const OP_AMO: UInt[7] = 0x2F;
-const OP_OP: UInt[7] = 0x33;
-const OP_LUI: UInt[7] = 0x37;
-const OP_BRANCH: UInt[7] = 0x63;
-const OP_JALR: UInt[7] = 0x67;
-const OP_JAL: UInt[7] = 0x6F;
-const OP_SYSTEM: UInt[7] = 0x73;
+const OP_LOAD: isa::Opcode = isa::OP_LOAD;
+const OP_MISC_MEM: isa::Opcode = isa::OP_MISC_MEM;
+const OP_IMM: isa::Opcode = isa::OP_IMM;
+const OP_AUIPC: isa::Opcode = isa::OP_AUIPC;
+const OP_STORE: isa::Opcode = isa::OP_STORE;
+const OP_AMO: isa::Opcode = isa::OP_AMO;
+const OP_OP: isa::Opcode = isa::OP_OP;
+const OP_LUI: isa::Opcode = isa::OP_LUI;
+const OP_BRANCH: isa::Opcode = isa::OP_BRANCH;
+const OP_JALR: isa::Opcode = isa::OP_JALR;
+const OP_JAL: isa::Opcode = isa::OP_JAL;
+const OP_SYSTEM: isa::Opcode = isa::OP_SYSTEM;
 
 // An encoding by its opcode only, by its opcode and `funct3`, by these and `funct7`, by the `funct5`
 // of an AMO, or by each bit.
@@ -163,13 +164,13 @@ fn by_opcode(opcode: UInt[7]) -> Encoding {
     return Encoding(0x7F, resize(UInt[32], opcode));
 }
 fn by_funct3(opcode: UInt[7], funct3: UInt[3]) -> Encoding {
-    return Encoding(0x707F, rvc::r_type(opcode, 0, funct3, 0, 0, 0));
+    return Encoding(0x707F, isa::r_type(opcode, 0, funct3, 0, 0, 0));
 }
 fn by_funct7(opcode: UInt[7], funct3: UInt[3], funct7: UInt[7]) -> Encoding {
-    return Encoding(0xFE00707F, rvc::r_type(opcode, 0, funct3, 0, 0, funct7));
+    return Encoding(0xFE00707F, isa::r_type(opcode, 0, funct3, 0, 0, funct7));
 }
 fn by_funct5(funct5: UInt[5]) -> Encoding {
-    return Encoding(0xF800707F, rvc::r_type(OP_AMO, 0, 2, 0, 0, funct5 ## 0.u(2)));
+    return Encoding(0xF800707F, isa::r_type(OP_AMO, 0, 2, 0, 0, funct5 ## 0.u(2)));
 }
 fn exact(word: UInt[32]) -> Encoding {
     return Encoding(0xFFFFFFFF, word);
@@ -207,7 +208,7 @@ fn decode_table() -> [DecodeRow; DECODE_ROWS] {
         DecodeRow(by_funct5(0x18), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MINU, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
         DecodeRow(by_funct5(0x14), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MAX, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
         DecodeRow(by_funct5(0x1C), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MAXU, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
-        DecodeRow(Encoding(0xF9F0707F, rvc::r_type(OP_AMO, 0, 2, 0, 0, 0x08)), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XLR, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(Encoding(0xF9F0707F, isa::r_type(OP_AMO, 0, 2, 0, 0, 0x08)), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XLR, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
         DecodeRow(by_funct5(0x03), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XSC, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
         // I32Decode: the shifts by an immediate of RV32, with a 5-bit shift count.
         DecodeRow(by_funct7(OP_IMM, 1, 0x00), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_SL, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
