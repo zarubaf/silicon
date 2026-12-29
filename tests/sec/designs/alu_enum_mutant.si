@@ -1,0 +1,22 @@
+// `RocketALU` of the package `rocket` with a mutant that cannot drift from the library: the top
+// forwards each port, and SLTU inverts the bit 0 of `out` when the bit 0 of `in1` is set.
+import rocket as r;
+module Alu() domains() {
+    input func: r::AluFn;
+    input in2: UInt[32];
+    input in1: UInt[32];
+    output out: UInt[32];
+    output adder_out: UInt[32];
+    output cmp_out: Bool;
+    instance a = r::RocketALU();
+    a.func := func;
+    a.in2 := in2;
+    a.in1 := in1;
+    let sltu = match (func) {
+        r::AluFn::Sltu => true,
+        _ => false,
+    };
+    out := if (sltu && in1[0]) { a.out ^ 1 } else { a.out };
+    adder_out := a.adder_out;
+    cmp_out := a.cmp_out;
+}
