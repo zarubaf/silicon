@@ -1,0 +1,13 @@
+// `RVCExpander` of the package `rocket` with a mutant that cannot drift from the library: the top
+// forwards each port, and C.LW expands with the `funct3` of LD, the bit 12 of the word set.
+import rocket as r;
+module Expander() domains() {
+    input raw: UInt[32];
+    output out: r::ExpandedInstruction;
+    output rvc: Bool;
+    instance e = r::RVCExpander();
+    e.raw := raw;
+    let lw = raw[1:0] == 0 && raw[15:13] == 2;
+    out := r::ExpandedInstruction { bits: if (lw) { e.out.bits | 0x1000 } else { e.out.bits }, ..e.out };
+    rvc := e.rvc;
+}

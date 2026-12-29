@@ -1,0 +1,13 @@
+# `rvc_records_mutant` with the engine `abc pdr` alone, so that both engines find the mutant.
+map = "map.txt"
+engines = ["abc pdr"]
+
+[reference]
+file = "../designs/rvc_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "RVCExpander()"
+
+[subject]
+file = "../designs/rvc_records_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Expander()"

@@ -53,9 +53,9 @@ module Buffer() {
     // The instruction starts at the kept parcel, else at the first parcel of the fetch word.
     let first = if (upper) { high } else { low };
     let inst = if (buffered) { first ## buf_data[15:0] } else { high ## first };
-    instance exp = r::FlatRVCExpander();
-    exp.io_in := inst;
-    let rvc = exp.io_rvc;
+    instance exp = r::RVCExpander();
+    exp.raw := inst;
+    let rvc = exp.rvc;
 
     // The replay flag of each parcel: the kept flag for the kept parcel, the fetch flag for each
     // parcel of the fetch word.
@@ -99,9 +99,9 @@ module Buffer() {
     io_inst_0_bits_xcpt1_ae_inst := !rvc && io_imem_bits_xcpt_ae_inst;
     io_inst_0_bits_replay := replay_0 || (!rvc && replay_1);
     io_inst_0_bits_rvc := rvc;
-    io_inst_0_bits_inst_bits := exp.io_out_bits;
-    io_inst_0_bits_inst_rd := exp.io_out_rd;
-    io_inst_0_bits_inst_rs1 := exp.io_out_rs1;
-    io_inst_0_bits_inst_rs2 := exp.io_out_rs2;
+    io_inst_0_bits_inst_bits := exp.out.bits;
+    io_inst_0_bits_inst_rd := exp.out.rd;
+    io_inst_0_bits_inst_rs1 := exp.out.rs1;
+    io_inst_0_bits_inst_rs2 := exp.out.rs2;
     io_inst_0_bits_raw := inst;
 }

@@ -61,13 +61,13 @@ module Expander() {
     output io_out_rs1: UInt[5];
     output io_out_rs2: UInt[5];
     output io_rvc: Bool;
-    instance e = r::FlatRVCExpander();
-    e.io_in := io_in;
-    io_out_bits := e.io_out_bits;
-    io_out_rd := e.io_out_rd;
-    io_out_rs1 := e.io_out_rs1;
-    io_out_rs2 := if (io_in == 0x9002) { 1 } else { e.io_out_rs2 };
-    io_rvc := e.io_rvc;
+    instance e = r::RVCExpander();
+    e.raw := io_in;
+    io_out_bits := e.out.bits;
+    io_out_rd := e.out.rd;
+    io_out_rs1 := e.out.rs1;
+    io_out_rs2 := if (io_in == 0x9002) { 1 } else { e.out.rs2 };
+    io_rvc := e.rvc;
 }
 module Pmp() {
     input io_prv: UInt[2];
