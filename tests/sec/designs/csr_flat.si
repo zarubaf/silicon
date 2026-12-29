@@ -2,9 +2,10 @@
 // The `CSRFile` of the package `rocket` at commit f424c2ab, before its rewrite in the house style
 // (#955): a port for each leaf, with the flat names of the Chisel class. The text below this header
 // is the member `csr.si` of that commit, from its import on. The last change of the member,
-// 2668b0b3, only replaced the constants `DEBUG_ENTRY` and `DEBUG_EXCEPTION` by `config::DEBUG_ENTRY`
-// and `config::DEBUG_EXCEPTION` of the same values, which a file outside the package cannot read.
-// The pair `csr_records` proves the `CSRFile` of the package equal to this copy.
+// 2668b0b3, only replaced the constants `DEBUG_ENTRY` and `DEBUG_EXCEPTION` by
+// `config::DEBUG_ENTRY` and `config::DEBUG_EXCEPTION` of the same values, which a file outside the
+// package cannot read. The pair `csr_records` proves the `CSRFile` of the package equal to this
+// copy.
 import base as b;
 
 // `CSRFile`: a port of src/main/scala/rocket/CSR.scala, with the wide counter of
