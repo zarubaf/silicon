@@ -1,0 +1,17 @@
+# `csr_records` against a top that enters the trap of an illegal instruction with the cause of a
+# breakpoint.
+map = "map.txt"
+
+[reference]
+file = "../designs/csr_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "CSRFile()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/csr_records_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Csr()"
+clock = "clock$0clk"
+reset = "clock$0rst"

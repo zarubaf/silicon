@@ -1,0 +1,17 @@
+# `csr_records` with the engine `abc pdr` alone, so that both engines run on the pair.
+map = "map.txt"
+engines = ["abc pdr"]
+
+[reference]
+file = "../designs/csr_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "CSRFile()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../../../lib/rocket/"
+deps = "../../../lib/rocket.deps"
+top = "CSRFile()"
+clock = "clock$0clk"
+reset = "clock$0rst"
