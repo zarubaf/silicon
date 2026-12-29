@@ -46,9 +46,10 @@ Breakpoint.scala, RVC.scala, PMP.scala, and IBuf.scala have only the line
   // See LICENSE.SiFive for license details.
 Thus the port of each is "Apache-2.0". The files of lib/rocket/ hold all the
 ports, so each such file has the SPDX line with the expression
-"Apache-2.0 AND BSD-3-Clause". lib/rocket/config.si is not a port: it is the
-own text of the project, with the values of the configuration, and its SPDX
-line is "Apache-2.0".
+"Apache-2.0 AND BSD-3-Clause". lib/rocket/config.si and lib/rocket/isa.si are
+not ports: they are the own text of the project, with the values of the
+configuration and the names of the RISC-V specification, and their SPDX line is
+"Apache-2.0".
 
 --------------------------------------------------------------------------------
 LICENSE.Berkeley
