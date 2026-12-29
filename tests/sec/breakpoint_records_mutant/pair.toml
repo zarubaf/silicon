@@ -1,0 +1,12 @@
+# `breakpoint_records` against a top whose store that enters debug mode also raises an exception.
+map = "map.txt"
+
+[reference]
+file = "../designs/breakpoint_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "BreakpointUnit()"
+
+[subject]
+file = "../designs/breakpoint_records_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Breakpoint()"
