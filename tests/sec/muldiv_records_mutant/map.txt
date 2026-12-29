@@ -1,0 +1,22 @@
+# The flat `MulDiv` before the records against the `MulDiv` with its records. Each flat port pairs
+# with the leaf of a record port, and the function code with the tag of the enum `AluFn`.
+port io_req_valid req$valid
+port io_req_bits_fn req$data$func$tag
+port io_req_bits_in1 req$data$in1
+port io_req_bits_in2 req$data$in2
+port io_req_bits_tag req$data$tag
+port io_req_ready req_ready
+port io_kill kill
+port io_resp_ready resp_ready
+port io_resp_valid resp$valid
+port io_resp_bits_data resp$data$data
+port io_resp_bits_tag resp$data$tag
+# The registers keep their names, meaning, widths, and encoding.
+shared reg$$state$tag m.reg$$state$tag
+shared reg$$req_tag m.reg$$req_tag
+shared reg$$count m.reg$$count
+shared reg$$neg_out m.reg$$neg_out
+shared reg$$is_hi m.reg$$is_hi
+shared reg$$res_hi m.reg$$res_hi
+shared reg$$divisor m.reg$$divisor
+shared reg$$remainder m.reg$$remainder

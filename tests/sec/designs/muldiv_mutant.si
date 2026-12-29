@@ -1,5 +1,6 @@
 // `muldiv.si` with a mutant that cannot drift from the library: the top instances the library
 // `MulDiv` and adds 1 to the result of a response with the tag 21.
+import base as b;
 import rocket as r;
 module Unit() {
     output io_req_ready: Bool;
@@ -13,17 +14,14 @@ module Unit() {
     output io_resp_valid: Bool;
     output io_resp_bits_data: UInt[32];
     output io_resp_bits_tag: UInt[5];
-    instance m = r::FlatMulDiv();
-    m.io_req_valid := io_req_valid;
-    m.io_req_bits_fn := io_req_bits_fn;
-    m.io_req_bits_in1 := io_req_bits_in1;
-    m.io_req_bits_in2 := io_req_bits_in2;
-    m.io_req_bits_tag := io_req_bits_tag;
-    m.io_kill := io_kill;
-    m.io_resp_ready := io_resp_ready;
-    io_req_ready := m.io_req_ready;
-    io_resp_valid := m.io_resp_valid;
-    let data = m.io_resp_bits_data;
-    io_resp_bits_data := if (m.io_resp_valid && m.io_resp_bits_tag == 21) { data +% 1 } else { data };
-    io_resp_bits_tag := m.io_resp_bits_tag;
+    instance m = r::MulDiv(8, 1);
+    let req = r::MultiplierReq { func: reinterpret(r::AluFn, io_req_bits_fn), in1: io_req_bits_in1, in2: io_req_bits_in2, tag: io_req_bits_tag };
+    m.req := b::Valid[r::MultiplierReq](req, io_req_valid);
+    m.kill := io_kill;
+    m.resp_ready := io_resp_ready;
+    io_req_ready := m.req_ready;
+    io_resp_valid := m.resp.valid;
+    let data = m.resp.data.data;
+    io_resp_bits_data := if (m.resp.valid && m.resp.data.tag == 21) { data +% 1 } else { data };
+    io_resp_bits_tag := m.resp.data.tag;
 }
