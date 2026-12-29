@@ -375,7 +375,7 @@ The rules of the CSRs:
 - **WFI.** WFI stops the core until an interrupt is pending in `mie`, also when `mstatus.MIE` is clear. A halt request and an exception also wake it.
 - **CEASE.** CEASE stops the core and each interrupt until the next reset.
 
-The reference has 84 registers with 795 bits. The port keeps the same 84 registers as the fields of two record registers. A register has one reset value for all its fields, so `state` holds the registers with a reset, and `data` holds the registers without a reset, as in the reference ([issue #953](https://github.com/zarubaf/silicon/issues/953)). A field has the upstream name of its register. Each leaf of a field is one register of the reference:
+The reference has 84 registers with 795 bits. The port keeps the same 84 registers as the fields of two record registers. A register has one reset value for all its fields ([issue #953](https://github.com/zarubaf/silicon/issues/953)). Thus `state` holds the registers with a reset, and `data` holds the registers without a reset, as in the reference. A field has the upstream name of its register. Each leaf of a field is one register of the reference:
 
 | Port field | Reference registers |
 | -- | -- |
