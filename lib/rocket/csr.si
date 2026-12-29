@@ -373,6 +373,15 @@ struct MCountInhibitBits {
     hpm: UInt[29],
 }
 
+// Why the hart entered debug mode, the field `cause` of `dcsr` with the codes of the debug
+// specification. A single step has the highest priority, then a halt request, then a trigger.
+enum DebugCause: UInt[3] {
+    Ebreak = 1,
+    Trigger = 2,
+    HaltRequest = 3,
+    Step = 4,
+}
+
 // `dcsr` of the debug specification.
 struct DCSRBits {
     prv: isa::Privilege,
@@ -380,7 +389,7 @@ struct DCSRBits {
     nmip: Bool,
     mprven: Bool,
     v: Bool,
-    cause: UInt[3],
+    cause: DebugCause,
     stoptime: Bool,
     stopcount: Bool,
     stepie: Bool,
@@ -613,7 +622,7 @@ fn dcsr_read(d: DebugStatus) -> config::XWord {
         prv: isa::Privilege::Machine,
         step: d.step,
         v: d.v,
-        cause: d.cause,
+        cause: reinterpret(DebugCause, d.cause),
         ebreakm: d.ebreakm,
         xdebugver: XDEBUGVER,
         ..DCSRBits()
@@ -1065,16 +1074,20 @@ pub module CSRFile() {
     let w_misa = writes_to(write, CSRAddress::Misa);
     reg_misa := if (w_misa) { misa_write(reg_misa, wdata, pc) } else { reg_misa };
 
-    // Debug mode. A trap to debug mode keeps the PC in `dpc` and the reason in `dcsr.cause`: 4 for
-    // a single step, 3 for a halt request, 2 for a trigger, and 1 for EBREAK. DRET leaves debug mode.
-    let debug_cause: UInt[3] = if (reg_singleStepped) {
-        4
+    // Debug mode. A trap to debug mode keeps the PC in `dpc` and the reason in `dcsr.cause`. DRET
+    // leaves debug mode.
+    let debug_cause = if (reg_singleStepped) {
+        DebugCause::Step
     } else {
-        if (cause_debug_int) { 3 } else { if (cause_debug_trigger) { 2 } else { 1 } }
+        if (cause_debug_int) {
+            DebugCause::HaltRequest
+        } else {
+            if (cause_debug_trigger) { DebugCause::Trigger } else { DebugCause::Ebreak }
+        }
     };
     let dcsr = read(reg_dcsr);
     let entered = if (debug_entry) {
-        DebugStatus { cause: debug_cause, v: st.v, ..dcsr }
+        DebugStatus { cause: reinterpret(UInt[3], debug_cause), v: st.v, ..dcsr }
     } else {
         dcsr
     };
