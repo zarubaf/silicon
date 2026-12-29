@@ -359,6 +359,7 @@ pub module Rocket() {
 
     bpu.status_debug := csr.io_status_debug;
     let bp_control = breakpoint::BreakpointControl {
+        dmode: csr.io_bp_0_control_dmode,
         action: if (csr.io_bp_0_control_action) { breakpoint::BreakpointAction::DebugMode } else { breakpoint::BreakpointAction::Exception },
         tmatch: reinterpret(breakpoint::AddressMatch, csr.io_bp_0_control_tmatch),
         x: csr.io_bp_0_control_x,

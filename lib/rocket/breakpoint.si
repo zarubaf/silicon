@@ -22,7 +22,9 @@ pub enum AddressMatch: UInt[2] {
 // The control of a breakpoint as the CSR file of this configuration gives it: the hart has
 // machine mode only, and no breakpoint chains to the next. Thus the bits `m`, `h`, `s`, `u`, and
 // `chain` are constants of the CSR file, and the record does not hold them. `BPControl` in Chisel.
+// `dmode` marks a breakpoint that only debug mode may write. The unit does not read it.
 pub struct BreakpointControl {
+    dmode: Bool,
     action: BreakpointAction,
     tmatch: AddressMatch,
     x: Bool,
