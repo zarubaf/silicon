@@ -1,0 +1,18 @@
+# The flat `CSRFile` of f424c2ab, frozen in `csr_flat.si`, against the `CSRFile` of the package,
+# with the package directory as the root of the subject. The `port` lines of the map pair each
+# port, and the `shared` lines pair each register leaf.
+map = "map.txt"
+
+[reference]
+file = "../designs/csr_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "CSRFile()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../../../lib/rocket/"
+deps = "../../../lib/rocket.deps"
+top = "CSRFile()"
+clock = "clock$0clk"
+reset = "clock$0rst"
