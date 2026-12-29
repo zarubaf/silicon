@@ -800,8 +800,11 @@ fn breakpoint_of(bp: BPState, d: BPData) -> breakpoint::Breakpoint {
     return breakpoint::Breakpoint { control, address: d.address };
 }
 
-// The events of a cycle. Each event reads the state `s` of the cycle and updates `base`, the
-// state after the events before it, so a later event wins over an earlier one.
+// The events of a cycle. Each event updates `base`, the state after the events before it, so a
+// later event wins over an earlier one. An event computes the values that it sets from the state
+// `s` of the cycle, and each field that it does not set keeps its value in `base`. Two values read
+// `base`: DRET clears `reg_debug` of `base`, so it also ends an entry into debug mode in the same
+// cycle, and the external set of the chicken bits keeps the other bits of a write in that cycle.
 
 // A trap to machine mode at the PC `epc`: `mepc`, `mcause`, and `mtval` keep the PC, the cause,
 // and the value. The trap stacks MIE in MPIE and clears MIE.
