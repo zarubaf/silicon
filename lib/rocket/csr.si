@@ -596,6 +596,9 @@ struct MachineStatus {
     mie: Bool,
 }
 
+// Machine mode, the one privilege, as `mstatus.mpp` and the bits 9 and 8 of a CSR number hold it.
+const MACHINE: UInt[2] = reinterpret(UInt[2], isa::Privilege::Machine);
+
 // The registers of `dcsr` that the configuration keeps. `xdebugver` reads 4, `prv` reads machine
 // mode, and the other fields read 0.
 struct DebugStatus {
@@ -795,6 +798,76 @@ fn breakpoint_of(bp: BPState, d: BPData) -> breakpoint::Breakpoint {
         dmode: bp.dmode, action: enter_debug, tmatch, x: bp.x, w: bp.w, r: bp.r,
     };
     return breakpoint::Breakpoint { control, address: d.address };
+}
+
+// The events of a cycle. Each event reads the state `s` of the cycle and updates `base`, the
+// state after the events before it, so a later event wins over an earlier one.
+
+// A trap to machine mode at the PC `epc`: `mepc`, `mcause`, and `mtval` keep the PC, the cause,
+// and the value. The trap stacks MIE in MPIE and clears MIE.
+fn take_trap(s: CSRs, base: CSRs, trap: CoreException, epc: config::XWord) -> CSRs {
+    let st = s.state.reg_mstatus;
+    let mstatus = MachineStatus {
+        v: false, mpv: st.v, gva: trap.gva, mpp: MACHINE, mpie: st.mie, mie: false,
+    };
+    let state = CSRState { reg_mstatus: mstatus, reg_mcause: trap.cause, ..base.state };
+    return CSRs(state, CSRData { reg_mepc: epc, reg_mtval: trap.tval, ..base.data });
+}
+
+// A trap to debug mode at the PC `epc`: `dpc` keeps the PC, and `dcsr.cause` keeps the reason.
+fn enter_debug(s: CSRs, base: CSRs, cause: DebugCause, epc: config::XWord) -> CSRs {
+    let b = base.state;
+    let v = s.state.reg_mstatus.v;
+    let dcsr = DebugStatus { cause: reinterpret(UInt[3], cause), v, ..b.reg_dcsr };
+    let mstatus = MachineStatus { v: false, ..b.reg_mstatus };
+    let state = CSRState { reg_mstatus: mstatus, reg_dcsr: dcsr, reg_debug: true, ..b };
+    return CSRs(state, CSRData { reg_dpc: epc, ..base.data });
+}
+
+// MRET takes MIE back from MPIE and sets MPIE, and DRET (`dret`) leaves debug mode. Each return
+// clears `v`.
+fn take_return(s: CSRs, base: CSRs, dret: Bool) -> CSRs {
+    let b = base.state;
+    let left = MachineStatus { v: false, ..b.reg_mstatus };
+    let mie = s.state.reg_mstatus.mpie;
+    let mret = MachineStatus { mpv: false, mpp: MACHINE, mpie: true, mie, ..left };
+    let mstatus = if (dret) { left } else { mret };
+    let state = CSRState { reg_mstatus: mstatus, reg_debug: b.reg_debug && !dret, ..b };
+    return CSRs { state, ..base };
+}
+
+// WFI waits until `wake`, and a single step (`stepping`) and debug mode ignore it. CEASE stops the
+// core for good.
+fn wait_or_cease(s: CSRs, base: CSRs, wfi: Bool, cease: Bool, stepping: Bool,
+    wake: Bool) -> CSRs {
+    let st = s.state;
+    let waits = !wake && ((wfi && !stepping && !st.reg_debug) || st.reg_wfi);
+    let state = CSRState { reg_wfi: waits, reg_cease: cease || st.reg_cease, ..base.state };
+    return CSRs { state, ..base };
+}
+
+// After one instruction of a single step (`stepping`) retires or traps (`done`), the next cycle
+// traps to debug mode.
+fn record_step(s: CSRs, base: CSRs, stepping: Bool, done: Bool) -> CSRs {
+    let stepped = stepping && (done || s.data.reg_single_stepped);
+    return CSRs { data: CSRData { reg_single_stepped: stepped, ..base.data }, ..base };
+}
+
+// `mcountinhibit` stops `cycle` with the bit 0 and `instret` with the bit 2. `cycle` counts each
+// cycle without a stall of WFI or CEASE (`stall`).
+fn tick(s: CSRs, base: CSRs, retire: Bool, stall: Bool) -> CSRs {
+    let st = s.state;
+    let inhibit = st.reg_mcountinhibit;
+    let instret = counter_tick(st.reg_instret, retire, inhibit[2]);
+    let cycle = counter_tick(st.reg_cycle, !stall, inhibit[0]);
+    let state = CSRState { reg_instret: instret, reg_cycle: cycle, ..base.state };
+    return CSRs { state, ..base };
+}
+
+// A set of the chicken bits from outside the core, with the data `sdata`.
+fn set_chicken(base: CSRs, sdata: config::XWord) -> CSRs {
+    let custom = chicken_write(base.state.reg_custom, sdata);
+    return CSRs { state: CSRState { reg_custom: custom, ..base.state }, ..base };
 }
 
 // A write of `tdata1`. Only debug mode (`debug`) can set `dmode`, and only with `dmode` can
@@ -1009,7 +1082,7 @@ pub module CSRFile() {
     input custom_csrs_back: [CustomCSRRequest; CUSTOM_CSRS];
 
     reg state: CSRState = CSRState {
-        reg_mstatus: MachineStatus { mpp: 3, ..MachineStatus() },
+        reg_mstatus: MachineStatus { mpp: MACHINE, ..MachineStatus() },
         reg_misa: MISA_RESET,
         reg_custom: CHICKEN_MASK,
         ..CSRState()
@@ -1034,50 +1107,39 @@ pub module CSRFile() {
     let pending = mip[15:0] & data.reg_mie[15:0];
     let m_interrupts = if (st.mie) { pending } else { 0 };
     // The order of priority of the Chisel source: the custom interrupts 15 to 12, then MEI, MSI,
-    // MTI, SEI, SSI, STI, VSEI, VSSI, VSTI, UEI, USI, and UTI.
-    let order = [15, 14, 13, 12, 11, 3, 7, 9, 1, 5, 10, 2, 6, 8, 0, 4];
-    let mut which: UInt[4] = 4;
-    let mut any = false;
+    // MTI, SEI, SSI, STI, VSEI, VSSI, VSTI, UEI, USI, and UTI. With no interrupt, the cause is UTI.
+    let order: [UInt[4]; 16] = [15, 14, 13, 12, 11, 3, 7, 9, 1, 5, 10, 2, 6, 8, 0, 4];
+    let mut flags = [Bool; 16]();
     comptime for k in 0..16 {
-        let i = order[15 - k];
-        let set = m_interrupts[i];
-        which = if (set) { i } else { which };
-        any = any || set;
+        flags[k] = m_interrupts[order[k]] || k == 15;
     }
-    which = if (interrupts.debug) { 14 } else { which };
-    any = any || interrupts.debug;
+    let which = if (interrupts.debug) { 14 } else { b::priority_select(order, flags) };
+    let any = m_interrupts != 0 || interrupts.debug;
 
     // The system instruction of a command, and the cause of a trap.
-    let system_insn = is_system(rw.cmd);
-    let op = system_op(rw.addr);
-    let insn_call = system_insn && op.call;
-    let insn_break = system_insn && op.ebreak;
-    let insn_ret = system_insn && op.ret;
-    let insn_cease = system_insn && op.cease;
-    let insn_wfi = system_insn && op.wfi;
+    let insn = if (is_system(rw.cmd)) { system_op(rw.addr) } else { SystemOp() };
     // An ECALL from machine mode has the cause 11. With the hypervisor bit `v`, the Chisel source
     // gives 10, the cause of an ECALL from the virtual supervisor mode.
     let call_cause: UInt[32] = if (st.v) { 10 } else { 11 };
-    let cause = if (insn_call) {
+    let cause = if (insn.call) {
         call_cause
     } else {
-        if (insn_break) { 3 } else { exception.data.cause }
+        if (insn.ebreak) { 3 } else { exception.data.cause }
     };
     let cause_is_interrupt = cause[31];
     let cause_lsbs = cause[7:0];
     let cause_debug_int = cause_is_interrupt && cause_lsbs == 14;
     let cause_debug_trigger = !cause_is_interrupt && cause_lsbs == 14;
-    let cause_debug_break = !cause_is_interrupt && insn_break && state.reg_dcsr.ebreakm;
+    let cause_debug_break = !cause_is_interrupt && insn.ebreak && state.reg_dcsr.ebreakm;
     let trap_to_debug = data.reg_single_stepped || cause_debug_int || cause_debug_trigger
         || cause_debug_break || state.reg_debug;
-    let any_exception = insn_call || insn_break || exception.valid;
+    let any_exception = insn.call || insn.ebreak || exception.valid;
     let stepping = state.reg_dcsr.step && !state.reg_debug;
     // A trap that enters debug mode, and a trap to machine mode.
     let debug_entry = any_exception && trap_to_debug && !state.reg_debug;
     let machine_trap = any_exception && !trap_to_debug;
     // DRET is a return with the bits 10 and 7 of `funct12`, and each other return is MRET.
-    let dret = insn_ret && rw.addr[10] && rw.addr[7];
-    let mret = insn_ret && !dret;
+    let dret = insn.ret && rw.addr[10] && rw.addr[7];
 
     // The target of a trap or a return. In debug mode, a trap goes to the exception vector of the
     // debug ROM, except an EBREAK. A vectored `mtvec` sends an interrupt below 32 to the base plus
@@ -1090,11 +1152,11 @@ pub module CSRFile() {
     } else {
         tvec & ~3.u(32)
     };
-    let in_debug_rom = state.reg_debug && !insn_break;
+    let in_debug_rom = state.reg_debug && !insn.ebreak;
     let debug_vector = if (in_debug_rom) { config::DEBUG_EXCEPTION } else { config::DEBUG_ENTRY };
     let trap_vector = if (trap_to_debug) { debug_vector } else { machine_vector };
     let return_vector = read_epc(state.reg_misa, if (dret) { data.reg_dpc } else { data.reg_mepc });
-    let target = if (insn_ret) { return_vector } else { trap_vector };
+    let target = if (insn.ret) { return_vector } else { trap_vector };
 
     // The read of a CSR.
     let address = decoded(rw.addr);
@@ -1185,27 +1247,13 @@ pub module CSRFile() {
     let debug_csr = in_array(inst_csr, CSRAddress::Dcsr, DEBUG_CSRS);
     let read_illegal = !exists || (debug_csr && !state.reg_debug);
     let write_illegal = inst_csr[11:10] == 3;
-    let machine = reinterpret(UInt[2], isa::Privilege::Machine);
-    let machine_csr = inst_csr[11:10] ## machine ## inst_csr[7:0];
+    let machine_csr = inst_csr[11:10] ## MACHINE ## inst_csr[7:0];
     let write_flush = !between(machine_csr, CSRAddress::Mscratch, CSRAddress::Mtval);
     let inst_ret = system_op(inst_csr).ret;
     let system_illegal = inst_ret && inst_csr[10] && inst_csr[7] && !state.reg_debug;
     let virtual_access_illegal = st.v && exists && inst_csr[9:8] == 2;
 
-    // `mstatus`. A trap to machine mode stacks MIE in MPIE, and MRET takes it back and sets MPIE.
-    // MPP stays machine mode, the one privilege.
-    let mstatus = MachineStatus {
-        v: !insn_ret && !(any_exception && !(trap_to_debug && state.reg_debug)) && st.v,
-        mpv: if (mret) { false } else { if (machine_trap) { st.v } else { st.mpv } },
-        gva: if (machine_trap) { exception.data.gva } else { st.gva },
-        mpp: if (mret || machine_trap) { 3 } else { st.mpp },
-        mpie: if (mret) { true } else { if (machine_trap) { st.mie } else { st.mpie } },
-        mie: if (mret) { st.mpie } else { if (machine_trap) { false } else { st.mie } },
-    };
-    let tval = if (insn_break) { epc } else { exception.data.tval };
-
-    // Debug mode. A trap to debug mode keeps the PC in `dpc` and the reason in `dcsr.cause`. DRET
-    // leaves debug mode.
+    let tval = if (insn.ebreak) { epc } else { exception.data.tval };
     let debug_cause = if (data.reg_single_stepped) {
         DebugCause::Step
     } else {
@@ -1215,56 +1263,27 @@ pub module CSRFile() {
             if (cause_debug_trigger) { DebugCause::Trigger } else { DebugCause::Ebreak }
         }
     };
-    let dcsr = state.reg_dcsr;
-    let entered = if (debug_entry) {
-        DebugStatus { cause: reinterpret(UInt[3], debug_cause), v: st.v, ..dcsr }
-    } else {
-        dcsr
-    };
-
-    // WFI waits until an interrupt is pending in `mie`, also with `mstatus.MIE` clear. A single
-    // step and debug mode ignore WFI. CEASE stops the core for good.
+    // WFI wakes on an interrupt that `mie` enables, also with `mstatus.MIE` clear, on a halt
+    // request, and on an exception.
     let wake = pending != 0 || interrupts.debug || any_exception;
-    let wfi = (insn_wfi && !stepping && !state.reg_debug) || state.reg_wfi;
-
-    // The counters. `mcountinhibit` stops `cycle` with the bit 0 and `instret` with the bit 2. Its
-    // bit 1 is 0. `cycle` counts each cycle without a stall of WFI or CEASE.
     let stall = state.reg_wfi || cease;
-    let inhibit = state.reg_mcountinhibit;
 
-    // The state after the events of the cycle: a trap, a return, the entry into debug mode, a
-    // single step, WFI, CEASE, and the counts. A trap to machine mode keeps the PC in `mepc`. A
-    // single step: after one instruction retires or traps, the next cycle traps to debug mode.
-    let events = CSRs {
-        state: CSRState {
-            reg_mstatus: mstatus,
-            reg_dcsr: entered,
-            reg_debug: !dret && (debug_entry || state.reg_debug),
-            reg_mcause: if (machine_trap) { cause } else { state.reg_mcause },
-            reg_wfi: !wake && wfi,
-            reg_instret: counter_tick(state.reg_instret, retire, inhibit[2]),
-            reg_cycle: counter_tick(state.reg_cycle, !stall, inhibit[0]),
-            reg_cease: insn_cease || cease,
-            ..state
-        },
-        data: CSRData {
-            reg_dpc: if (debug_entry) { epc } else { data.reg_dpc },
-            reg_single_stepped: stepping && (retire || any_exception || data.reg_single_stepped),
-            reg_mepc: if (machine_trap) { epc } else { data.reg_mepc },
-            reg_mtval: if (machine_trap) { tval } else { data.reg_mtval },
-            ..data
-        },
-    };
-    // A write of a CSR wins over the events, and a set of the chicken bits from outside the core
-    // wins over the write.
+    // The next state: a trap, a return, the events of each cycle, a write of a CSR, and a set of
+    // the chicken bits from outside the core. Each step wins over the steps before it.
     let s = CSRs(state, data);
+    let taken = CoreException { cause, tval, gva: exception.data.gva };
+    let trapped = if (machine_trap) { take_trap(s, s, taken, epc) } else { s };
+    let entered = if (debug_entry) { enter_debug(s, trapped, debug_cause, epc) } else { trapped };
+    let returned = if (insn.ret) { take_return(s, entered, dret) } else { entered };
+    let waited = wait_or_cease(s, returned, insn.wfi, insn.cease, stepping, wake);
+    let stepped = record_step(s, waited, stepping, retire || any_exception);
+    let events = tick(s, stepped, retire, stall);
     let written = csr_write(s, events, address, rw.addr, wdata, pc);
     let csr = if (write.valid) { written } else { events };
     let chicken = custom_csrs_back[0];
-    let custom = csr.state.reg_custom;
-    let set = if (chicken.set) { chicken_write(custom, chicken.sdata) } else { custom };
-    state := CSRState { reg_custom: set, ..csr.state };
-    data := csr.data;
+    let next = if (chicken.set) { set_chicken(csr, chicken.sdata) } else { csr };
+    state := next.state;
+    data := next.data;
 
     // The outputs.
     rw_rdata := rdata;
@@ -1284,12 +1303,12 @@ pub module CSRFile() {
         virtual_system_illegal: false,
     }];
     csr_stall := stall;
-    eret := insn_call || insn_break || insn_ret;
-    trap_return := insn_ret;
+    eret := insn.call || insn.ebreak || insn.ret;
+    trap_return := insn.ret;
     single_step := stepping;
     evec := target;
     time := cycle[31:0];
-    inhibit_cycle := inhibit[0];
+    inhibit_cycle := state.reg_mcountinhibit[0];
     csrw_counter := if (write.valid && counter_csr) { onehot } else { 0 };
     let blocked = state.reg_debug || cease;
     let interrupt_valid = ((any && !stepping) || data.reg_single_stepped) && !blocked;
