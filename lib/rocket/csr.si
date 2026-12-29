@@ -61,42 +61,43 @@ type CSRNumber = UInt[12];
 
 // The CSRs of this configuration with their numbers in the privileged and the debug specification.
 // The tag is the one place of each number: the read, the write, and the decode stage name the
-// variant. `PmpCfg0` and `PmpAddr0` are the first CSRs of the arrays `pmpcfg` and `pmpaddr`.
-// `Chicken` is the custom CSR 0x7C1 of the Rocket core, which holds chicken bits.
+// variant. `Pmpcfg0` and `Pmpaddr0` are the first CSRs of the arrays `pmpcfg` and `pmpaddr`.
+// `Chicken` is the custom CSR 0x7C1 of the Rocket core, which holds chicken bits. A variant is the
+// name of its CSR as one word, as `Tor` and `Napot` of `pmp::PMPAddressMatch` are.
 enum CSRAddress: UInt[12] {
-    MStatus = 0x300,
-    MIsa = 0x301,
-    MIe = 0x304,
-    MTvec = 0x305,
-    MCountInhibit = 0x320,
-    MScratch = 0x340,
-    MEpc = 0x341,
-    MCause = 0x342,
-    MTval = 0x343,
-    MIp = 0x344,
-    PmpCfg0 = 0x3A0,
-    PmpAddr0 = 0x3B0,
-    TSelect = 0x7A0,
-    TData1 = 0x7A1,
-    TData2 = 0x7A2,
-    TData3 = 0x7A3,
+    Mstatus = 0x300,
+    Misa = 0x301,
+    Mie = 0x304,
+    Mtvec = 0x305,
+    Mcountinhibit = 0x320,
+    Mscratch = 0x340,
+    Mepc = 0x341,
+    Mcause = 0x342,
+    Mtval = 0x343,
+    Mip = 0x344,
+    Pmpcfg0 = 0x3A0,
+    Pmpaddr0 = 0x3B0,
+    Tselect = 0x7A0,
+    Tdata1 = 0x7A1,
+    Tdata2 = 0x7A2,
+    Tdata3 = 0x7A3,
     Dcsr = 0x7B0,
     Dpc = 0x7B1,
-    DScratch0 = 0x7B2,
+    Dscratch0 = 0x7B2,
     Chicken = 0x7C1,
-    MCycle = 0xB00,
-    MInstret = 0xB02,
-    MCycleH = 0xB80,
-    MInstretH = 0xB82,
+    Mcycle = 0xB00,
+    Minstret = 0xB02,
+    Mcycleh = 0xB80,
+    Minstreth = 0xB82,
     Cycle = 0xC00,
     Instret = 0xC02,
-    CycleH = 0xC80,
-    InstretH = 0xC82,
-    MVendorId = 0xF11,
-    MArchId = 0xF12,
-    MImpId = 0xF13,
-    MHartId = 0xF14,
-    MConfigPtr = 0xF15,
+    Cycleh = 0xC80,
+    Instreth = 0xC82,
+    Mvendorid = 0xF11,
+    Marchid = 0xF12,
+    Mimpid = 0xF13,
+    Mhartid = 0xF14,
+    Mconfigptr = 0xF15,
 }
 
 // A command of the core to the CSR file: `io.rw` upstream without its read data.
@@ -448,8 +449,8 @@ const MVENDORID: config::XWord = 0;
 const MARCHID: UInt[32] = 1;
 const MIMPID: UInt[32] = 0x20181004;
 // The custom CSRs in the order of the Chisel source.
-const CUSTOM_ADDRESSES: [CSRAddress; CUSTOM_CSRS] = [CSRAddress::Chicken, CSRAddress::MArchId,
-    CSRAddress::MVendorId, CSRAddress::MImpId];
+const CUSTOM_ADDRESSES: [CSRAddress; CUSTOM_CSRS] = [CSRAddress::Chicken, CSRAddress::Marchid,
+    CSRAddress::Mvendorid, CSRAddress::Mimpid];
 
 // The number of `csr`. An enum has no `==`, so a compare of two CSRs compares their numbers.
 fn number(csr: CSRAddress) -> CSRNumber {
@@ -489,19 +490,19 @@ fn cover(comptime LOW: Nat, addr: CSRNumber, csr: CSRAddress, found: CSRAddress)
 // first bit that reaches another CSR, and that rule gives 0xF10 to `mvendorid`.
 fn decoded(addr: CSRNumber) -> CSRAddress {
     let mut csr = reinterpret(CSRAddress, addr);
-    csr = cover(1, addr, CSRAddress::MCountInhibit, csr);
-    csr = cover(2, addr, CSRAddress::MIp, csr);
-    csr = cover(1, addr, CSRAddress::DScratch0, csr);
+    csr = cover(1, addr, CSRAddress::Mcountinhibit, csr);
+    csr = cover(2, addr, CSRAddress::Mip, csr);
+    csr = cover(1, addr, CSRAddress::Dscratch0, csr);
     csr = cover(6, addr, CSRAddress::Chicken, csr);
-    csr = cover(1, addr, CSRAddress::MCycle, csr);
-    csr = cover(1, addr, CSRAddress::MCycleH, csr);
+    csr = cover(1, addr, CSRAddress::Mcycle, csr);
+    csr = cover(1, addr, CSRAddress::Mcycleh, csr);
     csr = cover(1, addr, CSRAddress::Cycle, csr);
-    csr = cover(1, addr, CSRAddress::CycleH, csr);
-    csr = cover(1, addr, CSRAddress::MVendorId, csr);
-    let cfg = in_array(addr, CSRAddress::PmpCfg0, PMP_CFG_CSRS);
-    csr = if (cfg) { CSRAddress::PmpCfg0 } else { csr };
-    let pmpaddr = in_array(addr, CSRAddress::PmpAddr0, config::PMP_ENTRIES);
-    return if (pmpaddr) { CSRAddress::PmpAddr0 } else { csr };
+    csr = cover(1, addr, CSRAddress::Cycleh, csr);
+    csr = cover(1, addr, CSRAddress::Mvendorid, csr);
+    let cfg = in_array(addr, CSRAddress::Pmpcfg0, PMP_CFG_CSRS);
+    csr = if (cfg) { CSRAddress::Pmpcfg0 } else { csr };
+    let pmpaddr = in_array(addr, CSRAddress::Pmpaddr0, config::PMP_ENTRIES);
+    return if (pmpaddr) { CSRAddress::Pmpaddr0 } else { csr };
 }
 
 // Whether `addr` is a CSR of a counter from 3 up in the bank that starts at `bank`.
@@ -744,13 +745,13 @@ const BP_CONSTANT: BPConstant = BPConstant {
 // Whether the address `addr` names a CSR, as the decode of an instruction sees it: each number of
 // `CSRAddress`, the CSRs of the counters from 3 up, and the PMP CSRs of each entry.
 fn csr_exists(addr: CSRNumber) -> Bool {
-    let mut found = hpm_counter(addr, CSRAddress::MCountInhibit);
-    found = found || hpm_counter(addr, CSRAddress::MCycle);
-    found = found || hpm_counter(addr, CSRAddress::MCycleH);
+    let mut found = hpm_counter(addr, CSRAddress::Mcountinhibit);
+    found = found || hpm_counter(addr, CSRAddress::Mcycle);
+    found = found || hpm_counter(addr, CSRAddress::Mcycleh);
     found = found || hpm_counter(addr, CSRAddress::Cycle);
-    found = found || hpm_counter(addr, CSRAddress::CycleH);
-    found = found || in_array(addr, CSRAddress::PmpCfg0, PMP_MAX_ENTRIES / PMP_CFG_ENTRIES);
-    found = found || in_array(addr, CSRAddress::PmpAddr0, PMP_MAX_ENTRIES);
+    found = found || hpm_counter(addr, CSRAddress::Cycleh);
+    found = found || in_array(addr, CSRAddress::Pmpcfg0, PMP_MAX_ENTRIES / PMP_CFG_ENTRIES);
+    found = found || in_array(addr, CSRAddress::Pmpaddr0, PMP_MAX_ENTRIES);
     let csrs = @typeInfo(CSRAddress).variants;
     comptime for i in 0..csrs.len() {
         found = found || addr == csrs[i].tag;
@@ -968,36 +969,36 @@ pub module CSRFile() {
     let pmpaddr = b::select_or(read(reg_pmp_addr), pmp_index, 0);
     // TODO(#936): one arm for a counter and its user shadow.
     let rdata: config::XWord = match (address) {
-        CSRAddress::MStatus => mstatus_read(st),
-        CSRAddress::MIsa => reg_misa,
-        CSRAddress::MIe => reg_mie,
-        CSRAddress::MTvec => tvec,
-        CSRAddress::MCountInhibit => resize(config::XWord, reg_mcountinhibit),
-        CSRAddress::MScratch => reg_mscratch,
-        CSRAddress::MEpc => read_epc(reg_misa, reg_mepc),
-        CSRAddress::MCause => reg_mcause,
-        CSRAddress::MTval => reg_mtval,
-        CSRAddress::MIp => mip,
-        CSRAddress::PmpCfg0 => b::select_or(pmpcfg, pmpcfg_index, 0),
-        CSRAddress::PmpAddr0 => resize(config::XWord, pmpaddr),
-        CSRAddress::TData1 => tdata1,
-        CSRAddress::TData2 => reg_bp_0_address,
+        CSRAddress::Mstatus => mstatus_read(st),
+        CSRAddress::Misa => reg_misa,
+        CSRAddress::Mie => reg_mie,
+        CSRAddress::Mtvec => tvec,
+        CSRAddress::Mcountinhibit => resize(config::XWord, reg_mcountinhibit),
+        CSRAddress::Mscratch => reg_mscratch,
+        CSRAddress::Mepc => read_epc(reg_misa, reg_mepc),
+        CSRAddress::Mcause => reg_mcause,
+        CSRAddress::Mtval => reg_mtval,
+        CSRAddress::Mip => mip,
+        CSRAddress::Pmpcfg0 => b::select_or(pmpcfg, pmpcfg_index, 0),
+        CSRAddress::Pmpaddr0 => resize(config::XWord, pmpaddr),
+        CSRAddress::Tdata1 => tdata1,
+        CSRAddress::Tdata2 => reg_bp_0_address,
         CSRAddress::Dcsr => dcsr_read(reg_dcsr),
         CSRAddress::Dpc => read_epc(reg_misa, reg_dpc),
-        CSRAddress::DScratch0 => reg_dscratch0,
+        CSRAddress::Dscratch0 => reg_dscratch0,
         CSRAddress::Chicken => reg_custom_0,
-        CSRAddress::MCycle => cycle[31:0],
-        CSRAddress::MCycleH => cycle[63:32],
+        CSRAddress::Mcycle => cycle[31:0],
+        CSRAddress::Mcycleh => cycle[63:32],
         CSRAddress::Cycle => cycle[31:0],
-        CSRAddress::CycleH => cycle[63:32],
-        CSRAddress::MInstret => instret[31:0],
-        CSRAddress::MInstretH => instret[63:32],
+        CSRAddress::Cycleh => cycle[63:32],
+        CSRAddress::Minstret => instret[31:0],
+        CSRAddress::Minstreth => instret[63:32],
         CSRAddress::Instret => instret[31:0],
-        CSRAddress::InstretH => instret[63:32],
-        CSRAddress::MVendorId => MVENDORID,
-        CSRAddress::MArchId => MARCHID,
-        CSRAddress::MImpId => MIMPID,
-        CSRAddress::MHartId => resize(config::XWord, hartid),
+        CSRAddress::Instreth => instret[63:32],
+        CSRAddress::Mvendorid => MVENDORID,
+        CSRAddress::Marchid => MARCHID,
+        CSRAddress::Mimpid => MIMPID,
+        CSRAddress::Mhartid => resize(config::XWord, hartid),
         _ => 0,
     };
 
@@ -1043,7 +1044,7 @@ pub module CSRFile() {
         mpie: if (mret) { true } else { if (machine_trap) { st.mie } else { st.mpie } },
         mie: if (mret) { st.mpie } else { if (machine_trap) { false } else { st.mie } },
     };
-    reg_mstatus := if (writes_to(write, CSRAddress::MStatus)) {
+    reg_mstatus := if (writes_to(write, CSRAddress::Mstatus)) {
         mstatus_write(mstatus, wdata)
     } else {
         mstatus
@@ -1054,14 +1055,14 @@ pub module CSRFile() {
     let trap_epc = if (machine_trap) { epc } else { reg_mepc };
     let trap_cause = if (machine_trap) { cause } else { reg_mcause };
     let trap_tval = if (machine_trap) { tval } else { reg_mtval };
-    reg_mepc := if (writes_to(write, CSRAddress::MEpc)) { form_epc(wdata) } else { trap_epc };
-    let w_mcause = writes_to(write, CSRAddress::MCause);
+    reg_mepc := if (writes_to(write, CSRAddress::Mepc)) { form_epc(wdata) } else { trap_epc };
+    let w_mcause = writes_to(write, CSRAddress::Mcause);
     reg_mcause := if (w_mcause) { mcause_write(wdata) } else { trap_cause };
-    reg_mtval := if (writes_to(write, CSRAddress::MTval)) { wdata } else { trap_tval };
-    reg_mscratch := if (writes_to(write, CSRAddress::MScratch)) { wdata } else { reg_mscratch };
-    reg_mtvec := if (writes_to(write, CSRAddress::MTvec)) { wdata } else { reg_mtvec };
-    reg_mie := if (writes_to(write, CSRAddress::MIe)) { mie_write(wdata) } else { reg_mie };
-    let w_misa = writes_to(write, CSRAddress::MIsa);
+    reg_mtval := if (writes_to(write, CSRAddress::Mtval)) { wdata } else { trap_tval };
+    reg_mscratch := if (writes_to(write, CSRAddress::Mscratch)) { wdata } else { reg_mscratch };
+    reg_mtvec := if (writes_to(write, CSRAddress::Mtvec)) { wdata } else { reg_mtvec };
+    reg_mie := if (writes_to(write, CSRAddress::Mie)) { mie_write(wdata) } else { reg_mie };
+    let w_misa = writes_to(write, CSRAddress::Misa);
     reg_misa := if (w_misa) { misa_write(reg_misa, wdata, pc) } else { reg_misa };
 
     // Debug mode. A trap to debug mode keeps the PC in `dpc` and the reason in `dcsr.cause`: 4 for
@@ -1082,7 +1083,7 @@ pub module CSRFile() {
     reg_debug := !dret && (debug_entry || reg_debug);
     let entry_dpc = if (debug_entry) { epc } else { reg_dpc };
     reg_dpc := if (writes_to(write, CSRAddress::Dpc)) { form_epc(wdata) } else { entry_dpc };
-    reg_dscratch0 := if (writes_to(write, CSRAddress::DScratch0)) { wdata } else { reg_dscratch0 };
+    reg_dscratch0 := if (writes_to(write, CSRAddress::Dscratch0)) { wdata } else { reg_dscratch0 };
     // A single step: after one instruction retires or traps, the next cycle traps to debug mode.
     reg_singleStepped := stepping && (retire || any_exception || reg_singleStepped);
 
@@ -1095,7 +1096,7 @@ pub module CSRFile() {
     // The breakpoint. A write of `tdata1` or `tdata2` needs debug mode when `dmode` is set. Only
     // debug mode can set `dmode`, and only with `dmode` can `action` enter debug mode.
     let trigger_writable = !reg_bp_0_control_dmode || reg_debug;
-    let w_tdata1 = trigger_writable && writes_to(write, CSRAddress::TData1);
+    let w_tdata1 = trigger_writable && writes_to(write, CSRAddress::Tdata1);
     let control = reinterpret(TData1Bits, wdata);
     let dmode = control.dmode && reg_debug;
     reg_bp_0_control_dmode := if (w_tdata1) { dmode } else { reg_bp_0_control_dmode };
@@ -1105,7 +1106,7 @@ pub module CSRFile() {
     reg_bp_0_control_x := if (w_tdata1) { control.x } else { reg_bp_0_control_x };
     reg_bp_0_control_w := if (w_tdata1) { control.w } else { reg_bp_0_control_w };
     reg_bp_0_control_r := if (w_tdata1) { control.r } else { reg_bp_0_control_r };
-    let w_tdata2 = trigger_writable && writes_to(write, CSRAddress::TData2);
+    let w_tdata2 = trigger_writable && writes_to(write, CSRAddress::Tdata2);
     reg_bp_0_address := if (w_tdata2) { wdata } else { reg_bp_0_address };
 
     // The PMP entries. A locked entry keeps its configuration and its address. A locked TOR entry
@@ -1122,7 +1123,7 @@ pub module CSRFile() {
     comptime for i in 0..config::PMP_ENTRIES {
         let locked = reg_pmp_cfg_l[i];
         let byte = written_bytes[i % PMP_CFG_ENTRIES];
-        let w_csr = writes_to(write, CSRAddress::PmpCfg0) && pmpcfg_index == i / PMP_CFG_ENTRIES;
+        let w_csr = writes_to(write, CSRAddress::Pmpcfg0) && pmpcfg_index == i / PMP_CFG_ENTRIES;
         let w_cfg = w_csr && !locked;
         cfg_l[i] = if (w_cfg) { byte.l } else { locked };
         cfg_a[i] = if (w_cfg) { byte.a } else { reg_pmp_cfg_a[i] };
@@ -1135,7 +1136,7 @@ pub module CSRFile() {
             next = i + 1;
         }
         let next_tor = reg_pmp_cfg_l[next] && reg_pmp_cfg_a[next] == 1;
-        let w_entry = writes_to(write, CSRAddress::PmpAddr0) && pmp_index == i;
+        let w_entry = writes_to(write, CSRAddress::Pmpaddr0) && pmp_index == i;
         let w_addr = w_entry && !(locked || next_tor);
         pmp_addr[i] = if (w_addr) { wdata[29:0] } else { reg_pmp_addr[i] };
         entries[i] = pmp_entry(locked, reg_pmp_cfg_a[i], reg_pmp_cfg_x[i], reg_pmp_cfg_w[i],
@@ -1151,20 +1152,20 @@ pub module CSRFile() {
     // The counters. `mcountinhibit` stops `cycle` with the bit 0 and `instret` with the bit 2. Its
     // bit 1 is 0. `cycle` counts each cycle without a stall of WFI or CEASE. A write of a counter
     // wins over its count in the same cycle.
-    let w_mcountinhibit = writes_to(write, CSRAddress::MCountInhibit);
+    let w_mcountinhibit = writes_to(write, CSRAddress::Mcountinhibit);
     let inhibited = mcountinhibit_write(wdata);
     reg_mcountinhibit := if (w_mcountinhibit) { inhibited } else { reg_mcountinhibit };
     let stall = reg_wfi || cease;
-    let w_mcycle = writes_to(write, CSRAddress::MCycle);
-    let w_mcycleh = writes_to(write, CSRAddress::MCycleH);
+    let w_mcycle = writes_to(write, CSRAddress::Mcycle);
+    let w_mcycleh = writes_to(write, CSRAddress::Mcycleh);
     reg_cycle := counter_next(reg_cycle, !stall, reg_mcountinhibit[0], w_mcycle, w_mcycleh, wdata);
-    let w_minstret = writes_to(write, CSRAddress::MInstret);
-    let w_minstreth = writes_to(write, CSRAddress::MInstretH);
+    let w_minstret = writes_to(write, CSRAddress::Minstret);
+    let w_minstreth = writes_to(write, CSRAddress::Minstreth);
     reg_instret := counter_next(reg_instret, retire, reg_mcountinhibit[2], w_minstret, w_minstreth,
         wdata);
     // A write of a CSR in the banks of `mcycle` and `mcycleh`: a one-hot of the counter.
-    let counter_csr = in_array(rw.addr, CSRAddress::MCycle, COUNTERS)
-        || in_array(rw.addr, CSRAddress::MCycleH, COUNTERS);
+    let counter_csr = in_array(rw.addr, CSRAddress::Mcycle, COUNTERS)
+        || in_array(rw.addr, CSRAddress::Mcycleh, COUNTERS);
     let counter = resize(UInt[b::index_width(COUNTERS)], rw.addr);
     let onehot = reinterpret(config::XWord, b::index_to_onehot(COUNTERS, counter));
 
@@ -1180,7 +1181,7 @@ pub module CSRFile() {
     let write_illegal = inst_csr[11:10] == 3;
     let machine = reinterpret(UInt[2], isa::Privilege::Machine);
     let machine_csr = inst_csr[11:10] ## machine ## inst_csr[7:0];
-    let write_flush = !between(machine_csr, CSRAddress::MScratch, CSRAddress::MTval);
+    let write_flush = !between(machine_csr, CSRAddress::Mscratch, CSRAddress::Mtval);
     let inst_ret = system_op(inst_csr).ret;
     let system_illegal = inst_ret && inst_csr[10] && inst_csr[7] && !reg_debug;
     let virtual_access_illegal = st.v && exists && inst_csr[9:8] == 2;
