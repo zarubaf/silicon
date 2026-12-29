@@ -357,23 +357,25 @@ pub module Rocket() {
     let id_mem_busy = !io_dmem_ordered || io_dmem_req_valid;
     let id_do_fence = id_mem_busy && ((id_ctrl.amo && id_amo_rl) || id_ctrl.fence_i || (id_reg_fence && (id_ctrl.mem_val || id_ctrl.rocc)));
 
-    bpu.io_status_debug := csr.io_status_debug;
-    bpu.io_bp_0_control_action := csr.io_bp_0_control_action;
-    bpu.io_bp_0_control_tmatch := csr.io_bp_0_control_tmatch;
-    bpu.io_bp_0_control_x := csr.io_bp_0_control_x;
-    bpu.io_bp_0_control_w := csr.io_bp_0_control_w;
-    bpu.io_bp_0_control_r := csr.io_bp_0_control_r;
-    bpu.io_bp_0_address := csr.io_bp_0_address;
-    bpu.io_pc := ibuf.pc;
-    bpu.io_ea := mem_reg_wdata;
+    bpu.status_debug := csr.io_status_debug;
+    let bp_control = breakpoint::BreakpointControl {
+        action: if (csr.io_bp_0_control_action) { breakpoint::BreakpointAction::DebugMode } else { breakpoint::BreakpointAction::Exception },
+        tmatch: reinterpret(breakpoint::AddressMatch, csr.io_bp_0_control_tmatch),
+        x: csr.io_bp_0_control_x,
+        w: csr.io_bp_0_control_w,
+        r: csr.io_bp_0_control_r,
+    };
+    bpu.bp := [breakpoint::Breakpoint(bp_control, csr.io_bp_0_address)];
+    bpu.pc := ibuf.pc;
+    bpu.ea := mem_reg_wdata;
 
     // The exception of the decode stage and its cause, in the order of their priority.
     let xcpt0 = id.xcpt0.pf || id.xcpt0.gf || id.xcpt0.ae;
     let xcpt1 = id.xcpt1.pf || id.xcpt1.gf || id.xcpt1.ae;
-    let id_xcpt = csr.io_interrupt || bpu.io_debug_if || bpu.io_xcpt_if || xcpt0 || xcpt1 || id_virtual_insn || id_illegal_insn;
+    let id_xcpt = csr.io_interrupt || bpu.debug.fetch || bpu.xcpt.fetch || xcpt0 || xcpt1 || id_virtual_insn || id_illegal_insn;
     let id_cause = b::priority_select(UInt[32], 11, [csr.io_interrupt_cause, 14, 3, 12, 20, 1,
         12, 20, 1, 22, 2], [csr.io_interrupt,
-        bpu.io_debug_if, bpu.io_xcpt_if, id.xcpt0.pf, id.xcpt0.gf, id.xcpt0.ae, id.xcpt1.pf, id.xcpt1.gf, id.xcpt1.ae,
+        bpu.debug.fetch, bpu.xcpt.fetch, id.xcpt0.pf, id.xcpt0.gf, id.xcpt0.ae, id.xcpt1.pf, id.xcpt1.gf, id.xcpt1.ae,
         id_virtual_insn, true]);
 
     // The sources of a bypass: x0, the execute stage, the memory stage, and the load data of the
@@ -443,8 +445,8 @@ pub module Rocket() {
     // Without a branch target buffer, each taken branch or jump is a misprediction.
     let take_pc_mem = mem_reg_valid && !mem_reg_xcpt && mem_cfi_taken;
 
-    let mem_breakpoint = (mem_reg_load && bpu.io_xcpt_ld) || (mem_reg_store && bpu.io_xcpt_st);
-    let mem_debug_breakpoint = (mem_reg_load && bpu.io_debug_ld) || (mem_reg_store && bpu.io_debug_st);
+    let mem_breakpoint = (mem_reg_load && bpu.xcpt.load) || (mem_reg_store && bpu.xcpt.store);
+    let mem_debug_breakpoint = (mem_reg_load && bpu.debug.load) || (mem_reg_store && bpu.debug.store);
     let mem_ldst_xcpt = mem_debug_breakpoint || mem_breakpoint;
     let mem_ldst_cause: UInt[32] = if (mem_debug_breakpoint) { 14 } else { 3 };
     let mem_xcpt = mem_reg_xcpt_interrupt || mem_reg_xcpt || (mem_reg_valid && mem_npc_misaligned) || (mem_reg_valid && mem_ldst_xcpt);
@@ -558,7 +560,7 @@ pub module Rocket() {
     // The execute stage takes the instruction of the decode stage. An exception gives the ALU the
     // inputs of the value of `mtval`: the instruction, the PC, or the PC of its second half.
     let id_take = !ctrl_killd;
-    let xcpt_pc = bpu.io_xcpt_if || xcpt0;
+    let xcpt_pc = bpu.xcpt.fetch || xcpt0;
     let sel_alu1 = if (id_xcpt) { if (xcpt_pc || xcpt1) { decode::A1_PC } else { decode::A1_RS1 } } else { id_ctrl.sel_alu1 };
     let sel_alu2 = if (id_xcpt) { if (xcpt_pc) { decode::A2_ZERO } else { if (xcpt1) { decode::A2_SIZE } else { decode::A2_ZERO } } } else { id_ctrl.sel_alu2 };
     ex_ctrl_fp := if (id_take) { id_ctrl.fp } else { ex_ctrl_fp };

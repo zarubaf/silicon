@@ -17,6 +17,8 @@ const CORE_TAG_BITS: Nat = 6;
 const DCACHE_PORTS: Nat = 2;
 // The number of PMP entries, `nPMPs`.
 const PMP_ENTRIES: Nat = 8;
+// The number of hardware breakpoints, `nBreakpoints`.
+const BREAKPOINTS: Nat = 1;
 
 // The types that follow from the values above. `XWord` has `XLEN` bits, the width of a register.
 // It is not `Word`: a word of the RISC-V specification has 32 bits at each XLEN.
