@@ -17,6 +17,8 @@ const CORE_TAG_BITS: Nat = 6;
 const DCACHE_PORTS: Nat = 2;
 // The number of PMP entries, `nPMPs`.
 const PMP_ENTRIES: Nat = 8;
+// The smallest region of a PMP entry in bytes, `pmpGranularity`.
+const PMP_GRANULARITY: Nat = 4;
 // The number of hardware breakpoints, `nBreakpoints`.
 const BREAKPOINTS: Nat = 1;
 
