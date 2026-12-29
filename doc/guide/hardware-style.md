@@ -231,6 +231,8 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 | #923 | No OR and no AND of the elements of a `[Bool; N]` | A `let mut` local and a `comptime for` |
 | #924 | No projection of one field over an array of records | A `let mut` array and a `comptime for` |
 | #925 | A record cannot include the fields of another record | The fields again in each record |
+| #937 | No product of the full width | A `resize` of each operand to the width of the product before `*%` |
+| #938 | No `max` of two static integers in `base` | A `comptime fn` of the member |
 
 ## What a reviewer rejects
 
