@@ -30,6 +30,14 @@ const DECODE_WIDTH: Nat = 1;
 const RETIRE_WIDTH: Nat = 1;
 // The width of the hart ID, `hartIdLen`.
 const HART_ID_BITS: Nat = 1;
+// The extensions of the instruction set beyond the base I: `useAtomics`, `useCompressed`, and
+// `mulDiv`, which gives M when it is set. `misa` shows them.
+// TODO(#966): the decode reads them too.
+const USE_ATOMICS: Bool = true;
+const USE_COMPRESSED: Bool = true;
+const USE_MULDIV: Bool = true;
+// Whether the core has a custom extension, `customIsaExt`. `misa` shows it as the extension X.
+const CUSTOM_ISA_EXTENSION: Bool = true;
 
 // The types that follow from the values above. `XWord` has `XLEN` bits, the width of a register.
 // It is not `Word`: a word of the RISC-V specification has 32 bits at each XLEN.
@@ -40,3 +48,5 @@ type PAddr = UInt[PADDR_BITS];
 // entry into debug mode, and the target of an exception in debug mode.
 const DEBUG_ENTRY: XWord = 0x800;
 const DEBUG_EXCEPTION: XWord = 0x808;
+// The value of `mtvec` at reset, `mtvecInit`.
+const MTVEC_INIT: XWord = 0;
