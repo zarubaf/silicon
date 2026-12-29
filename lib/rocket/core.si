@@ -324,7 +324,7 @@ pub module Rocket() {
 
     instance ibuf = ibuf::IBuf();
     instance csr = csr::CSRFile();
-    instance bpu = breakpoint::BreakpointUnit();
+    instance bpu = breakpoint::BreakpointUnit(config::BREAKPOINTS);
     instance alu = alu::RocketALU();
     instance div = muldiv::MulDiv();
     instance ll_arb = LLWBArbiter();
