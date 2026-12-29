@@ -327,21 +327,26 @@ The wrapper ties each other input that the reference does not have to 0. Such an
 
 The port has one clock. The Chisel module has two: `clock`, and `io_ungated_clock` for three registers, `reg_wfi` and the two halves of the counter `cycle`. The proof holds where the two clocks of the reference are one clock. `Rocket` of `TinyRocketConfig` connects them so, and so do `RocketConfig` and `DualRocketConfig`. A configuration with clock gating stops `clock` in WFI. Its `cycle` then counts on the ungated clock, and `reg_wfi` wakes the core. The port cannot do this, because it has no second clock ([issue #820](https://github.com/zarubaf/silicon/issues/820)).
 
-`CSRFile` has the configuration of `TinyRocketConfig`:
+`CSRFile` has the configuration of `TinyRocketConfig`. The module reads each value that has a name in [`config.si`](config.si):
 
-| Parameter | Value |
-| -- | -- |
-| Word width | 32 bits: RV32IMAC with the custom extension X |
-| Privilege modes | Machine mode and debug mode. No supervisor mode, no user mode, and no hypervisor |
-| Extensions F, V, and RoCC | None |
-| Breakpoints | 1 |
-| PMP entries | 8, with a granularity of 4 bytes |
-| Performance counters | None. The counters `cycle` and `instret` have 64 bits |
-| Custom CSRs | 0x7C1 (chicken bits, only the bit 3 is writable), `marchid` (1), `mvendorid` (0), and `mimpid` (0x20181004) |
-| Hart ID | 1 bit |
-| Debug ROM | The entry at 0x800, and the exception vector at 0x808 |
+| Parameter | Value | Name in `config.si` |
+| -- | -- | -- |
+| Word width | 32 bits | `XLEN` |
+| Extensions | I, M, A, C, and the custom extension X | `USE_MULDIV`, `USE_ATOMICS`, `USE_COMPRESSED`, `CUSTOM_ISA_EXTENSION` |
+| Privilege modes | Machine mode and debug mode. No supervisor mode, no user mode, and no hypervisor | None |
+| Extensions F, V, and RoCC | None | None |
+| Breakpoints | 1 | `BREAKPOINTS` |
+| PMP entries | 8, with a granularity of 4 bytes | `PMP_ENTRIES`, `PMP_GRANULARITY` |
+| Performance counters | None. The counters `cycle` and `instret` have 64 bits | None |
+| Custom CSRs | 0x7C1 (chicken bits, only the bit 3 is writable), `marchid` (1), `mvendorid` (0), and `mimpid` (0x20181004) | None |
+| Hart ID | 1 bit | `HART_ID_BITS` |
+| Debug ROM | The entry at 0x800, and the exception vector at 0x808 | `DEBUG_ENTRY`, `DEBUG_EXCEPTION` |
+| `mtvec` at reset | 0 | `MTVEC_INIT` |
+| Lanes | 1 decode lane and 1 retire lane | `DECODE_WIDTH`, `RETIRE_WIDTH` |
 
-The module has the full interface of the Chisel class for these parameters, as records. The body still reads the flat names of the inputs through local adapters, and the next steps of [issue #955](https://github.com/zarubaf/silicon/issues/955) remove them. The groups of ports:
+The port does not cover each value. A `static_assert` of the module rejects these values: an XLEN other than 32, more than 1 breakpoint, and more than 1 retire lane. It also rejects a PMP granularity other than 4 bytes. The number of PMP entries must be a multiple of 4, and at most 16. The extension flags change only `misa` ([issue #966](https://github.com/zarubaf/silicon/issues/966)). Each value is a constant of the package, so no vector test runs at another value ([issue #955](https://github.com/zarubaf/silicon/issues/955), question 4).
+
+The module has the full interface of the Chisel class for these parameters, as records. The groups of ports:
 
 | Ports | Meaning |
 | -- | -- |

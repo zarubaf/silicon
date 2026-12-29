@@ -6,10 +6,11 @@ import base as b;
 // `CSRFile`: a port of src/main/scala/rocket/CSR.scala, with the wide counter of
 // src/main/scala/util/Counters.scala (both Apache-2.0 AND BSD-3-Clause).
 
-// The configuration of `TinyRocketConfig` for the CSR file: RV32IMAC with the custom extension X,
-// machine mode only, debug mode, one breakpoint, 8 PMP entries of 4 bytes, the counters `cycle` and
-// `instret` with no other counter, and the custom CSRs of the Rocket core. No supervisor or user
-// mode, no hypervisor, no F, no V, no NMI, and no RoCC.
+// The options of this port: RV32 with the extensions of `config.si`, machine mode only, debug mode,
+// the breakpoints and the PMP entries of `config.si`, the counters `cycle` and `instret` with no
+// other counter, the custom CSRs of the Rocket core, and one retire lane. No supervisor or user
+// mode, no hypervisor, no F, no V, no NMI, and no RoCC. The module rejects a value of `config.si`
+// outside these options with a `static_assert`.
 
 // The commands of the CSR file, with the codes of `CSR.N`, `R`, `I`, `W`, `S`, and `C` upstream:
 // none, a read, a system instruction with its function code in the address, a write, a set, and a
@@ -601,11 +602,15 @@ fn form_tvec(x: config::XWord) -> config::XWord {
 // The registers of `mstatus` that the configuration keeps. The other fields are constants: the
 // privilege stays machine mode, and nothing writes the fields of the supervisor and the user.
 // `v`, `mpv`, and `gva` are fields of the hypervisor. Nothing sets `v`, and a trap or a return
-// clears it, so it reads 0 after the reset.
+// clears it, so it reads 0 after the reset. A field of a register that has a code holds the bits
+// of the code, as the register of the reference does, so that the pairs of `tests/sec/` pair the
+// leaves bit for bit. TODO(#952): the enum of the code, here and in `DebugStatus`, `BPState`,
+// `BPData`, and `PMPState`.
 struct MachineStatus {
     v: Bool,
     mpv: Bool,
     gva: Bool,
+    // `isa::Privilege`.
     mpp: UInt[2],
     mpie: Bool,
     mie: Bool,
@@ -618,6 +623,7 @@ const MACHINE: UInt[2] = reinterpret(UInt[2], isa::Privilege::Machine);
 // mode, and the other fields read 0.
 struct DebugStatus {
     ebreakm: Bool,
+    // `DebugCause`.
     cause: UInt[3],
     v: Bool,
     step: Bool,
@@ -710,6 +716,7 @@ fn status_of(s: MachineStatus, debug: Bool, cease: Bool, wfi: Bool, misa: config
 // TODO(#953): one record `reg_bp` when a record register can leave a field without a reset.
 struct BPState {
     dmode: Bool,
+    // `breakpoint::BreakpointAction`.
     action: Bool,
     x: Bool,
     w: Bool,
@@ -717,6 +724,7 @@ struct BPState {
 }
 
 struct BPData {
+    // `breakpoint::AddressMatch`.
     tmatch: UInt[2],
     address: config::XWord,
 }
@@ -726,6 +734,7 @@ struct BPData {
 // TODO(#953): one record `reg_pmp` when a record register can leave a field without a reset.
 struct PMPState {
     l: Bool,
+    // `pmp::PMPAddressMatch`.
     a: UInt[2],
 }
 
@@ -1089,9 +1098,8 @@ fn decode_csr(inst: isa::InstructionWord, debug: Bool, v: Bool) -> CSRDecode {
     };
 }
 
-// The CSR file of the Rocket core as `TinyRocketConfig` configures it: RV32IMAC with X, machine
-// mode only, debug mode, one breakpoint, 8 PMP entries, and the counters `cycle` and `instret`. The
-// ports are those of the Chisel class `CSRFile` for this configuration, as records.
+// The CSR file of the Rocket core with the options at the top of this member. The ports are those
+// of the Chisel class `CSRFile` for the configuration of `config.si`, as records.
 //
 // The Chisel module has a second clock, `io_ungated_clock`, for `wfi` and `cycle`, so that these
 // registers run while the core clock is gated. A Silicon module with two domains cannot read a
