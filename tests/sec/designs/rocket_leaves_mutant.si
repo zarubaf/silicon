@@ -11,13 +11,13 @@ module Alu() {
     output io_out: UInt[32];
     output io_adder_out: UInt[32];
     output io_cmp_out: Bool;
-    instance a = r::FlatRocketALU();
-    a.io_fn := io_fn;
-    a.io_in2 := io_in2;
-    a.io_in1 := io_in1;
-    io_out := if (io_fn == 11 && io_in2 == 31) { a.io_out ^ 1 } else { a.io_out };
-    io_adder_out := a.io_adder_out;
-    io_cmp_out := a.io_cmp_out;
+    instance a = r::RocketALU();
+    a.func := reinterpret(r::AluFn, io_fn);
+    a.in2 := io_in2;
+    a.in1 := io_in1;
+    io_out := if (io_fn == 11 && io_in2 == 31) { a.out ^ 1 } else { a.out };
+    io_adder_out := a.adder_out;
+    io_cmp_out := a.cmp_out;
 }
 module Breakpoint() {
     input io_status_debug: Bool;
