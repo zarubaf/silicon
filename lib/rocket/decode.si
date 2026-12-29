@@ -23,7 +23,7 @@ pub struct IntCtrlSigs {
     sel_alu1: UInt[2],
     sel_imm: UInt[3],
     alu_dw: Bool,
-    alu_fn: UInt[5],
+    alu_fn: alu::AluFn,
     mem_val: Bool,
     mem_cmd: UInt[5],
     rfs1: Bool,
@@ -70,31 +70,32 @@ const IMM_Z: UInt[3] = 5;
 // The word width of the ALU: `DW_XPR` is the full width. The ALU of 32 bits does not read it.
 const DW_X: Bool = false;
 const DW_XPR: Bool = true;
-// The function codes of the ALU, as in the section `RocketALU`. The divider reads the low three bits
-// as its operation, as in the section `MulDiv`.
-const FN_X: UInt[5] = 0;
-const FN_ADD: UInt[5] = 0;
-const FN_SL: UInt[5] = 1;
-const FN_SEQ: UInt[5] = 2;
-const FN_SNE: UInt[5] = 3;
-const FN_XOR: UInt[5] = 4;
-const FN_SR: UInt[5] = 5;
-const FN_OR: UInt[5] = 6;
-const FN_AND: UInt[5] = 7;
-const FN_SUB: UInt[5] = 10;
-const FN_SRA: UInt[5] = 11;
-const FN_SLT: UInt[5] = 12;
-const FN_SGE: UInt[5] = 13;
-const FN_SLTU: UInt[5] = 14;
-const FN_SGEU: UInt[5] = 15;
-const FN_MUL: UInt[5] = 0;
-const FN_MULH: UInt[5] = 1;
-const FN_MULHSU: UInt[5] = 2;
-const FN_MULHU: UInt[5] = 3;
-const FN_DIV: UInt[5] = 4;
-const FN_DIVU: UInt[5] = 5;
-const FN_REM: UInt[5] = 6;
-const FN_REMU: UInt[5] = 7;
+// The functions of the ALU with the names of the Chisel table. The multiplier and the divider read
+// the same column, and the Chisel source names their operations after the ALU codes with the same
+// value. The divider reads the low three bits.
+const FN_X: alu::AluFn = alu::AluFn::Add;
+const FN_ADD: alu::AluFn = alu::AluFn::Add;
+const FN_SL: alu::AluFn = alu::AluFn::Sl;
+const FN_SEQ: alu::AluFn = alu::AluFn::Seq;
+const FN_SNE: alu::AluFn = alu::AluFn::Sne;
+const FN_XOR: alu::AluFn = alu::AluFn::Xor;
+const FN_SR: alu::AluFn = alu::AluFn::Sr;
+const FN_OR: alu::AluFn = alu::AluFn::Or;
+const FN_AND: alu::AluFn = alu::AluFn::And;
+const FN_SUB: alu::AluFn = alu::AluFn::Sub;
+const FN_SRA: alu::AluFn = alu::AluFn::Sra;
+const FN_SLT: alu::AluFn = alu::AluFn::Slt;
+const FN_SGE: alu::AluFn = alu::AluFn::Sge;
+const FN_SLTU: alu::AluFn = alu::AluFn::Sltu;
+const FN_SGEU: alu::AluFn = alu::AluFn::Sgeu;
+const FN_MUL: alu::AluFn = alu::AluFn::Add;
+const FN_MULH: alu::AluFn = alu::AluFn::Sl;
+const FN_MULHSU: alu::AluFn = alu::AluFn::Seq;
+const FN_MULHU: alu::AluFn = alu::AluFn::Sne;
+const FN_DIV: alu::AluFn = alu::AluFn::Xor;
+const FN_DIVU: alu::AluFn = alu::AluFn::Sr;
+const FN_REM: alu::AluFn = alu::AluFn::Or;
+const FN_REMU: alu::AluFn = alu::AluFn::And;
 // The commands of the data cache.
 const M_X: UInt[5] = 0;
 const M_XRD: UInt[5] = 0;
@@ -128,7 +129,7 @@ const CSR_C: UInt[3] = csr::CMD_CLEAR;
 
 // One row of the Chisel table, with its columns in the order of the table.
 fn sigs(legal: Bool, fp: Bool, rocc: Bool, branch: Bool, jal: Bool, jalr: Bool, rxs2: Bool, rxs1: Bool, sel_alu2: UInt[3],
-    sel_alu1: UInt[2], sel_imm: UInt[3], alu_dw: Bool, alu_fn: UInt[5], mem_val: Bool, mem_cmd: UInt[5], rfs1: Bool, rfs2: Bool,
+    sel_alu1: UInt[2], sel_imm: UInt[3], alu_dw: Bool, alu_fn: alu::AluFn, mem_val: Bool, mem_cmd: UInt[5], rfs1: Bool, rfs2: Bool,
     rfs3: Bool, wfd: Bool, mul: Bool, div: Bool, wxd: Bool, csr: UInt[3], fence_i: Bool, fence: Bool, amo: Bool,
     dp: Bool) -> IntCtrlSigs {
     return IntCtrlSigs(legal, fp, rocc, branch, jal, jalr, rxs2, rxs1, sel_alu2, sel_alu1, sel_imm, alu_dw, alu_fn, mem_val,

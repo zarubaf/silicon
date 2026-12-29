@@ -59,7 +59,7 @@ The modules before `HellaCacheArbiter` and `Rocket` do not meet this rule yet. E
 | Module | Missing ports |
 | -- | -- |
 | `MulDiv` | `io_req_bits_dw` |
-| `RocketALU` | `io_dw` |
+| `RocketALU` | `dw` |
 | `BreakpointUnit` | The privilege and the other `io_status` fields, the bits `chain`, `m`, `h`, `s`, `u`, `textra`, the contexts, `io_bpwatch_*` |
 | `RVCExpander` | `io_ill`, `io_out_rs3` |
 | `PMPChecker` | `io_size` |
@@ -116,35 +116,35 @@ The register `state` resets to the state `Ready`. The other registers have no re
 
 ## `RocketALU`
 
-`RocketALU` has the configuration of `TinyRocketConfig`: words of 32 bits, and none of the extensions `Zbb`, `Zbs`, and `Zicond`. It has no register. The Chisel input `io_dw` (the word width) is not a port, because the reference has no such port at 32 bits.
+`RocketALU` has the configuration of `TinyRocketConfig`: words of `config::XLEN` = 32 bits, and none of the extensions `Zbb`, `Zbs`, and `Zicond`. It has no register. The Chisel input `dw` (the word width) is not a port, because the reference has no such port at 32 bits. A `static_assert` stops another XLEN, because the word operations of RV64 are not ported.
 
-| Port | Direction | Width | Meaning |
+| Port | Direction | Type | Meaning |
 | -- | -- | -- | -- |
-| `io_fn` | In | 5 | The function code |
-| `io_in1`, `io_in2` | In | 32, 32 | The operands |
-| `io_out` | Out | 32 | The result |
-| `io_adder_out` | Out | 32 | `in1 + in2`, or `in1 - in2` when the bit 3 of `io_fn` is set |
-| `io_cmp_out` | Out | 1 | The result of a compare for a branch |
+| `func` | In | `AluFn` | The function, `fn` in Chisel, which is a keyword here |
+| `in1`, `in2` | In | `config::XWord` | The operands |
+| `out` | Out | `config::XWord` | The result |
+| `adder_out` | Out | `config::XWord` | `in1 + in2`, or `in1 - in2` for a function that subtracts |
+| `cmp_out` | Out | `Bool` | The result of a compare for a branch |
 
-The function codes are those of the Chisel object `ALU`. The shift count is the low 5 bits of `io_in2`.
+The enum `AluFn` holds the functions with the codes of the Chisel object `ALU` as its tags. It is the one definition of the codes: the column `alu_fn` of the decode has this type, and the names `FN_*` of `decode.si` name its variants. The multiplier and the divider read the same column. The shift count is the low `log2(XLEN)` bits of `in2`.
 
-| Code | Name | `io_out` |
+| Code | Variant | `out` |
 | -- | -- | -- |
-| 0 | `ADD` | `in1 + in2` |
-| 1 | `SL` | `in1` shifted left |
-| 4 | `XOR` | The XOR of the operands |
-| 5 | `SR` | `in1` shifted right, with zeros |
-| 6 | `OR` | The OR of the operands |
-| 7 | `AND` | The AND of the operands |
-| 10 | `SUB` | `in1 - in2` |
-| 11 | `SRA` | `in1` shifted right, with copies of the sign bit |
-| 12, 13 | `SLT`, `SGE` | 1 when `in1 < in2` as signed values, else 0 |
-| 14, 15 | `SLTU`, `SGEU` | 1 when `in1 < in2` as unsigned values, else 0 |
-| 19 | `BEXT` | `in1` shifted right, with zeros. Without `Zbs`, the Chisel source gives no mask |
-| 24, 25, 26 | `ANDN`, `ORN`, `XNOR` | The AND, the OR, and the XOR of `in1` and the inverse of `in2` |
+| 0 | `Add` | `in1 + in2` |
+| 1 | `Sl` | `in1` shifted left |
+| 4 | `Xor` | The XOR of the operands |
+| 5 | `Sr` | `in1` shifted right, with zeros |
+| 6 | `Or` | The OR of the operands |
+| 7 | `And` | The AND of the operands |
+| 10 | `Sub` | `in1 - in2` |
+| 11 | `Sra` | `in1` shifted right, with copies of the sign bit |
+| 12, 13 | `Slt`, `Sge` | 1 when `in1 < in2` as signed values, else 0 |
+| 14, 15 | `Sltu`, `Sgeu` | 1 when `in1 < in2` as unsigned values, else 0 |
+| 19 | `Bext` | `in1` shifted right, with zeros. Without `Zbs`, the Chisel source gives no mask |
+| 24, 25, 26 | `Andn`, `Orn`, `Xnor` | The AND, the OR, and the XOR of `in1` and the inverse of `in2` |
 | Each other code |  | 0 |
 
-`io_cmp_out` is the equality of the operands when the bit 3 of `io_fn` is clear, and the less-than when it is set. The bit 1 selects the unsigned less-than, and the bit 0 inverts the result. Thus the codes 2, 3, and 12 to 15 give the branch conditions `BEQ`, `BNE`, `BLT`, `BGE`, `BLTU`, and `BGEU`. For `SGE` and `SGEU`, `io_out` gives the less-than, not its inverse, as the Chisel source does.
+The encoding gives three bits of a code a meaning, and the ALU reads them for each code, also for a code with no variant. The bit 3 marks a function that subtracts: `SUB` and the compares of the order. The bit 1 marks an unsigned compare, and the bit 0 inverts the compare. `cmp_out` is the equality of the operands when the bit 3 is clear, and the less-than when it is set. Thus the codes 2, 3, and 12 to 15 give the branch conditions `BEQ`, `BNE`, `BLT`, `BGE`, `BLTU`, and `BGEU`. For `Sge` and `Sgeu`, `out` gives the less-than, not its inverse, as the Chisel source does.
 
 ## `BreakpointUnit`
 

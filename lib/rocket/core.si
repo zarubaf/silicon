@@ -227,7 +227,7 @@ pub module Rocket() {
     reg ex_ctrl_sel_alu2: UInt[3] = _;
     reg ex_ctrl_sel_alu1: UInt[2] = _;
     reg ex_ctrl_sel_imm: UInt[3] = _;
-    reg ex_ctrl_alu_fn: UInt[5] = _;
+    reg ex_ctrl_alu_fn: alu::AluFn = _;
     reg ex_ctrl_mem: Bool = _;
     reg ex_ctrl_mem_cmd: UInt[5] = _;
     reg ex_ctrl_rfs1: Bool = _;
@@ -402,13 +402,13 @@ pub module Rocket() {
         3 => ex_imm,
         _ => 0,
     };
-    alu.io_fn := ex_ctrl_alu_fn;
-    alu.io_in1 := ex_op1;
-    alu.io_in2 := ex_op2;
+    alu.func := ex_ctrl_alu_fn;
+    alu.in1 := ex_op1;
+    alu.in2 := ex_op2;
 
     let div_req_valid = ex_reg_valid && ex_ctrl_div;
     div.io_req_valid := div_req_valid;
-    div.io_req_bits_fn := ex_ctrl_alu_fn;
+    div.io_req_bits_fn := reinterpret(UInt[5], ex_ctrl_alu_fn);
     div.io_req_bits_in1 := ex_rs[0];
     div.io_req_bits_in2 := ex_rs[1];
     div.io_req_bits_tag := ex_waddr;
@@ -653,8 +653,8 @@ pub module Rocket() {
     mem_reg_raw_inst := if (mem_take) { ex_reg_raw_inst } else { mem_reg_raw_inst };
     mem_reg_hls_or_dv := if (mem_take) { csr.io_status_dv } else { mem_reg_hls_or_dv };
     mem_reg_pc := if (mem_take) { ex_reg_pc } else { mem_reg_pc };
-    mem_reg_wdata := if (mem_take) { alu.io_out } else { mem_reg_wdata };
-    mem_br_taken := if (mem_take) { alu.io_cmp_out } else { mem_br_taken };
+    mem_reg_wdata := if (mem_take) { alu.out } else { mem_reg_wdata };
+    mem_br_taken := if (mem_take) { alu.cmp_out } else { mem_br_taken };
     let store_size = if (ex_ctrl_rocc) { 2 } else { ex_reg_mem_size };
     mem_reg_rs2 := if (mem_take && ex_ctrl_rxs2 && (ex_ctrl_mem || ex_ctrl_rocc)) { store_data(store_size, ex_rs[1]) } else { mem_reg_rs2 };
     div_io_kill_REG := div.io_req_ready && div_req_valid;
@@ -743,7 +743,7 @@ pub module Rocket() {
     io_imem_bht_update_valid := mem_reg_valid && !take_pc_wb;
     io_imem_flush_icache := wb_reg_valid && wb_ctrl_fence_i && !io_dmem_s2_nack;
     io_dmem_req_valid := ex_reg_valid && ex_ctrl_mem;
-    io_dmem_req_bits_addr := alu.io_adder_out;
+    io_dmem_req_bits_addr := alu.adder_out;
     io_dmem_req_bits_tag := resize(UInt[7], ex_waddr ## ex_ctrl_fp);
     io_dmem_req_bits_cmd := ex_ctrl_mem_cmd;
     io_dmem_req_bits_size := ex_reg_mem_size;
