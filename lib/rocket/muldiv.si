@@ -83,17 +83,29 @@ fn decode(op: MulDivFn) -> Operation {
     };
 }
 
-// The registers of the unit as one value: each phase gives the next value of all of them in one
-// place. `C` is the width of the step counter.
-struct Registers(comptime C: Nat) {
-    state: Phase,
+// The registers of an operation, with the names of Chisel as their fields. Only `state` has a
+// reset, and a register has one reset value, so these are one register apart from `state`. `C` is
+// the width of the step counter.
+struct Work(comptime C: Nat) {
+    // `req` in Chisel holds the whole request, but the unit reads only its tag.
     req_tag: isa::RegisterIndex,
+    // The cycles of the operation so far.
     count: UInt[C],
+    // The result is negative.
     neg_out: Bool,
+    // The operation asks for the high half of the result.
     is_hi: Bool,
+    // The result is in the high half of `remainder` now.
     res_hi: Bool,
+    // The divisor, and the multiplicand of a multiply.
     divisor: UInt[W + 1],
     remainder: UInt[2 * W + 2],
+}
+
+// What a phase does in one cycle: the next phase and the next work.
+struct Transition(comptime C: Nat) {
+    state: Phase,
+    work: Work[C],
 }
 
 // One step of the multiply. The low `M` bits of the multiplier, with the bit between the halves
@@ -156,30 +168,16 @@ pub module MulDiv(comptime MUL_UNROLL: Nat, comptime DIV_UNROLL: Nat) {
     input resp_ready: Bool;
     static_assert(W == 32, "MulDiv: an XLEN of 64 needs the input dw (#813)");
     static_assert(MUL_UNROLL >= 1, "MulDiv: MUL_UNROLL is at least 1");
-    static_assert(W % MUL_UNROLL == 0 && W / MUL_UNROLL >= 2,
-        "MulDiv: MUL_UNROLL divides XLEN, at most in halves");
-    static_assert(DIV_UNROLL >= 1 && DIV_UNROLL <= W, "MulDiv: DIV_UNROLL is from 1 to XLEN");
     let MUL_STEPS = W / MUL_UNROLL;
+    static_assert(W % MUL_UNROLL == 0, "MulDiv: MUL_UNROLL divides XLEN");
+    static_assert(MUL_STEPS >= 2, "MulDiv: a multiply has at least 2 steps");
+    static_assert(DIV_UNROLL >= 1 && DIV_UNROLL <= W, "MulDiv: DIV_UNROLL is from 1 to XLEN");
     let DIV_END = W / DIV_UNROLL;
     let C = b::index_width(larger(DIV_END + 1, MUL_STEPS));
 
     reg state: Phase = Phase::Ready;
-    // `req` in Chisel holds the whole request, but the unit reads only its tag, so the register
-    // holds only the tag.
-    reg req_tag: isa::RegisterIndex = _;
-    // The cycles of the operation so far.
-    reg count: UInt[C] = _;
-    // The result is negative.
-    reg neg_out: Bool = _;
-    // The operation asks for the high half of the result.
-    reg is_hi: Bool = _;
-    // The result is in the high half of `remainder` now.
-    reg res_hi: Bool = _;
-    // The divisor, and the multiplicand of a multiply.
-    reg divisor: UInt[W + 1] = _;
-    reg remainder: UInt[2 * W + 2] = _;
+    reg work: Work[C] = _;
 
-    let now = Registers[C] { state, req_tag, count, neg_out, is_hi, res_hi, divisor, remainder };
     let ready = match (state) {
         Phase::Ready => true,
         _ => false,
@@ -192,14 +190,15 @@ pub module MulDiv(comptime MUL_UNROLL: Nat, comptime DIV_UNROLL: Nat) {
     };
 
     // The result is the low half, or the high half above the bit between the halves.
+    let remainder = work.remainder;
     let low = remainder[W - 1:0];
     let high = remainder[2 * W:W + 1];
-    let result = if (res_hi) { high } else { low };
+    let result = if (work.res_hi) { high } else { low };
     let negated = resize(UInt[2 * W + 2], 0 -% result);
     // The high half minus the divisor. In `NegateInputs` the high half is zero, so the difference
     // negates the divisor, and the unit needs no adder of its own for that. In the first step of a
     // divide, the divisor fits only when it is zero.
-    let difference = remainder[2 * W:W] -% divisor;
+    let difference = remainder[2 * W:W] -% work.divisor;
     let fits = !difference[W];
 
     // A request: the multiplier or the dividend goes into the low half, and the multiplicand or the
@@ -212,8 +211,7 @@ pub module MulDiv(comptime MUL_UNROLL: Nat, comptime DIV_UNROLL: Nat) {
     } else {
         if (sign_a || sign_b) { Phase::NegateInputs } else { Phase::Divide }
     };
-    let started = Registers[C] {
-        state: first,
+    let started = Work[C] {
         req_tag: req.data.tag,
         count: 0,
         neg_out: if (op.high) { sign_a } else { sign_a != sign_b },
@@ -224,76 +222,69 @@ pub module MulDiv(comptime MUL_UNROLL: Nat, comptime DIV_UNROLL: Nat) {
     };
 
     // The steps of a multiply. The last digit of a signed multiplier carries its sign.
-    let multiply_end = count == MUL_STEPS - 1;
-    let last_sign = count == MUL_STEPS - 2 && neg_out;
-    let multiplied = multiply_step(MUL_UNROLL, remainder, divisor, last_sign);
+    let multiply_end = work.count == MUL_STEPS - 1;
+    let last_sign = work.count == MUL_STEPS - 2 && work.neg_out;
+    let multiplied = multiply_step(MUL_UNROLL, remainder, work.divisor, last_sign);
 
     // The steps of a divide. The cycles of `DIV_UNROLL` steps can overshoot the `W + 1` steps of
     // the divide, and the last cycle then stops early. The quotient of a divide by zero is all
     // ones, as RISC-V asks, so a divide by zero keeps it positive.
-    let divide_end = count == DIV_END;
+    let divide_end = work.count == DIV_END;
     let mut steps = [UInt[2 * W + 2]; DIV_UNROLL]();
     let mut partial: UInt[2 * W + 2] = remainder;
     comptime for i in 0..DIV_UNROLL {
-        partial = divide_step(partial, divisor);
+        partial = divide_step(partial, work.divisor);
         steps[i] = partial;
     }
     let divided = if (divide_end) { steps[W % DIV_UNROLL] } else { steps[DIV_UNROLL - 1] };
-    let by_zero = count == 0 && fits && !is_hi;
-    let after_divide = if (neg_out) { Phase::NegateOutput } else { Phase::DoneDivide };
+    let by_zero = work.count == 0 && fits && !work.is_hi;
+    let after_divide = if (work.neg_out) { Phase::NegateOutput } else { Phase::DoneDivide };
 
-    // What each phase does in one cycle. A phase that this `match` does not name keeps each
-    // register.
+    // What each phase does in one cycle. A phase that this `match` does not name keeps its work.
     let worked = match (state) {
-        Phase::NegateInputs => Registers[C] {
+        Phase::NegateInputs => Transition[C] {
             state: Phase::Divide,
-            divisor: if (divisor[W - 1]) { difference } else { divisor },
-            remainder: if (remainder[W - 1]) { negated } else { remainder },
-            ..now
+            work: Work[C] {
+                divisor: if (work.divisor[W - 1]) { difference } else { work.divisor },
+                remainder: if (remainder[W - 1]) { negated } else { remainder },
+                ..work
+            },
         },
-        Phase::Multiply => Registers[C] {
+        Phase::Multiply => Transition[C] {
             state: if (multiply_end) { Phase::DoneMultiply } else { state },
-            count: count +% 1,
-            res_hi: if (multiply_end) { is_hi } else { res_hi },
-            remainder: multiplied,
-            ..now
+            work: Work[C] {
+                count: work.count +% 1,
+                res_hi: if (multiply_end) { work.is_hi } else { work.res_hi },
+                remainder: multiplied,
+                ..work
+            },
         },
-        Phase::Divide => Registers[C] {
+        Phase::Divide => Transition[C] {
             state: if (divide_end) { after_divide } else { state },
-            count: count +% 1,
-            neg_out: neg_out && !by_zero,
-            res_hi: if (divide_end) { is_hi } else { res_hi },
-            remainder: divided,
-            ..now
+            work: Work[C] {
+                count: work.count +% 1,
+                neg_out: work.neg_out && !by_zero,
+                res_hi: if (divide_end) { work.is_hi } else { work.res_hi },
+                remainder: divided,
+                ..work
+            },
         },
-        Phase::NegateOutput => Registers[C] {
+        Phase::NegateOutput => Transition[C] {
             state: Phase::DoneDivide,
-            res_hi: false,
-            remainder: negated,
-            ..now
+            work: Work[C] { res_hi: false, remainder: negated, ..work },
         },
-        _ => now,
+        _ => Transition[C] { state, work },
     };
     // A new request wins. A taken response or a kill sends the unit back to `Ready`, and the work
-    // of the cycle still lands in the other registers, as in Chisel: the next request sets each.
+    // of the cycle still lands in `work`, as in Chisel: the next request sets each field.
+    let start = ready && req.valid;
     let stop = (resp_ready && done) || kill;
-    let stopped = Registers[C] {
-        state: if (stop) { Phase::Ready } else { worked.state },
-        ..worked
-    };
-    let next = if (ready && req.valid) { started } else { stopped };
-
-    state := next.state;
-    req_tag := next.req_tag;
-    count := next.count;
-    neg_out := next.neg_out;
-    is_hi := next.is_hi;
-    res_hi := next.res_hi;
-    divisor := next.divisor;
-    remainder := next.remainder;
+    // TODO(#846): `else if`.
+    state := if (start) { first } else { if (stop) { Phase::Ready } else { worked.state } };
+    work := if (start) { started } else { worked.work };
 
     req_ready := ready;
     // TODO(#845): the type argument of `Valid` from its argument.
-    let data = MultiplierResp { data: result, tag: req_tag };
+    let data = MultiplierResp { data: result, tag: work.req_tag };
     resp := b::Valid[MultiplierResp](data, done);
 }
