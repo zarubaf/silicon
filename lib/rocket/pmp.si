@@ -76,20 +76,20 @@ fn permissions_of(cfg: PMPConfig, machine: Bool) -> PMPPermissions {
     return PMPPermissions { r: cfg.r || ignore, w: cfg.w || ignore, x: cfg.x || ignore };
 }
 
-// The PMP checker of the Rocket core with `config::PMP_ENTRIES` entries. The entry with the lowest
-// index that matches the address gives the permissions. When no entry matches, machine mode may do
-// each access and the other modes may do none.
+// The PMP checker of the Rocket core with `N` entries. The entry with the lowest index that matches
+// the address gives the permissions. When no entry matches, machine mode may do each access and the
+// other modes may do none.
 //
 // The checker has no port for the size of the access. Each region starts and ends at a multiple of
 // the granularity, and an aligned access is not larger than the granularity. Thus an access is in
 // one region or in none, and no entry matches a part of it.
-pub module PMPChecker() domains() {
+pub module PMPChecker(comptime N: Nat) domains() {
     input prv: isa::Privilege;
-    input pmp: [PMP; config::PMP_ENTRIES];
+    input pmp: [PMP; N];
     input addr: config::PAddr;
     // `r`, `w`, and `x` upstream.
     output allowed: PMPPermissions;
-    let N = config::PMP_ENTRIES;
+    static_assert(N >= 1, "PMPChecker needs N of at least 1");
     // An access of the core reads or writes at most one register.
     static_assert(config::XLEN / 8 <= config::PMP_GRANULARITY, "PMPChecker has no size port");
 
