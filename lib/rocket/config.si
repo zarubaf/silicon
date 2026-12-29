@@ -21,6 +21,10 @@ const PMP_ENTRIES: Nat = 8;
 const PMP_GRANULARITY: Nat = 4;
 // The number of hardware breakpoints, `nBreakpoints`.
 const BREAKPOINTS: Nat = 1;
+// The multiplier bits of each step of a multiply, `mulDiv.mulUnroll`, and the quotient bits of
+// each step of a divide, `mulDiv.divUnroll`.
+const MUL_UNROLL: Nat = 8;
+const DIV_UNROLL: Nat = 1;
 
 // The types that follow from the values above. `XWord` has `XLEN` bits, the width of a register.
 // It is not `Word`: a word of the RISC-V specification has 32 bits at each XLEN.

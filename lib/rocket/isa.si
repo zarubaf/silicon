@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // A member of the package `rocket`: the names of the RISC-V specification that two or more members
 // read. This member is the own text of the project. It ports no upstream file.
+import base as b;
+
+// The registers.
+
+// The integer registers `x0` to `x31` of the base instruction set.
+const REGISTERS: Nat = 32;
+// The number of an integer register, as the fields `rd`, `rs1`, and `rs2` of an instruction hold
+// it.
+type RegisterIndex = UInt[b::index_width(REGISTERS)];
+
+// The privilege levels.
 
 // A privilege level of the privileged specification. The specification reserves the level 2, which
 // upstream names `H`.
