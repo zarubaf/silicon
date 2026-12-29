@@ -375,17 +375,23 @@ The rules of the CSRs:
 - **WFI.** WFI stops the core until an interrupt is pending in `mie`, also when `mstatus.MIE` is clear. A halt request and an exception also wake it.
 - **CEASE.** CEASE stops the core and each interrupt until the next reset.
 
-The reference has 84 registers with 795 bits. The port has the same registers. The registers of a struct are `reg_mstatus`, `reg_dcsr`, `reg_cycle`, and `reg_instret`, and the PMP registers are arrays. Each field and each element is one register of the reference:
+The reference has 84 registers with 795 bits. The port keeps the same 84 registers as the fields of two record registers. A register has one reset value for all its fields, so `state` holds the registers with a reset, and `data` holds the registers without a reset, as in the reference ([issue #953](https://github.com/zarubaf/silicon/issues/953)). A field has the upstream name of its register. Each leaf of a field is one register of the reference:
 
-| Port register | Reference registers |
+| Port field | Reference registers |
 | -- | -- |
-| `reg_mstatus` | `reg_mstatus_v`, `mpv`, `gva`, `mpp`, `mpie`, `mie` |
-| `reg_dcsr` | `reg_dcsr_ebreakm`, `cause`, `v`, `step` |
-| `reg_pmp_cfg_l`, `_a`, `_x`, `_w`, `_r`, `reg_pmp_addr`, element `N` | `reg_pmp_N_cfg_l`, `_a`, `_x`, `_w`, `_r`, `reg_pmp_N_addr` |
-| `reg_instret`, `reg_cycle` | `small_0` and `large_0`, `small_1` and `large_1` |
-| Each other register | The register with the same name |
+| `state.reg_mstatus` | `reg_mstatus_v`, `mpv`, `gva`, `mpp`, `mpie`, `mie` |
+| `state.reg_dcsr` | `reg_dcsr_ebreakm`, `cause`, `v`, `step` |
+| `state.reg_bp[0]` | `reg_bp_0_control_dmode`, `action`, `x`, `w`, `r` |
+| `data.reg_bp[0]` | `reg_bp_0_control_tmatch`, `reg_bp_0_address` |
+| `state.reg_pmp[N]` | `reg_pmp_N_cfg_l`, `_a` |
+| `data.reg_pmp[N]` | `reg_pmp_N_cfg_x`, `_w`, `_r`, `reg_pmp_N_addr` |
+| `state.reg_instret`, `state.reg_cycle` | `small_0` and `large_0`, `small_1` and `large_1` |
+| `state.reg_custom` | `reg_custom_0` |
+| `state.reg_cease` | `io_status_cease_r` |
+| `data.reg_single_stepped` | `reg_singleStepped` |
+| Each other field | The register with the same name |
 
-Some registers have no reset, as in the reference. These are `reg_dpc`, `reg_dscratch0`, `reg_singleStepped`, `reg_bp_0_control_tmatch`, and `reg_bp_0_address`. So are `reg_mie`, `reg_mepc`, `reg_mtval`, `reg_mscratch`, and the PMP registers other than `l` and `a`.
+The fields of `data` are `reg_dpc`, `reg_dscratch0`, `reg_single_stepped`, `reg_mie`, `reg_mepc`, `reg_mtval`, `reg_mscratch`, and the parts of `reg_bp` and `reg_pmp` without a reset.
 
 The port departs from the Chisel module in these points:
 
