@@ -444,9 +444,17 @@ const FIRST_HPM_COUNTER: Nat = 3;
 // The debug CSRs from `dcsr` up: only debug mode may access them.
 const DEBUG_CSRS: Nat = 16;
 
-// The value of `misa` at reset: MXL 1 (32 bits) and the extensions A, C, I, M, and X.
-const MISA_RESET: config::XWord = reinterpret(config::XWord,
-    MisaBits { a: true, c: true, i: true, m: true, x: true, mxl: 1, ..MisaBits() });
+// The value of `misa` at reset: MXL, which encodes XLEN, the base I, and the extensions of the
+// configuration.
+const MISA_RESET: config::XWord = reinterpret(config::XWord, MisaBits {
+    a: config::USE_ATOMICS,
+    c: config::USE_COMPRESSED,
+    i: true,
+    m: config::USE_MULDIV,
+    x: config::CUSTOM_ISA_EXTENSION,
+    mxl: b::log2_ceil(config::XLEN) - 4,
+    ..MisaBits()
+});
 // The version 0.13 of the external debug support in `dcsr`.
 const XDEBUGVER: UInt[4] = 4;
 // The type of `tdata1` for an address match trigger.
@@ -541,12 +549,19 @@ fn read_epc(misa: UInt[32], x: UInt[32]) -> UInt[32] {
     return x & ~(if (extensions.c) { 1.u(32) } else { 3 });
 }
 
-// A write of `misa` changes the extensions A, C, and M. It cannot clear C while the next
-// instruction starts at an address with the bit 1 set (`pc`).
+// A write of `misa` changes the extensions A, C, and M that the configuration has, and the bit of
+// an extension that it lacks stays 0. A write cannot clear C while the next instruction starts at
+// an address with the bit 1 set (`pc`).
 fn misa_write(misa: config::XWord, data: config::XWord, pc: config::XWord) -> config::XWord {
     let w = reinterpret(MisaBits, data);
-    let changed = MisaBits { a: w.a, c: w.c, m: w.m, ..reinterpret(MisaBits, misa) };
-    return if (pc[1] && !w.c) { misa } else { reinterpret(config::XWord, changed) };
+    let changed = MisaBits {
+        a: config::USE_ATOMICS && w.a,
+        c: config::USE_COMPRESSED && w.c,
+        m: config::USE_MULDIV && w.m,
+        ..reinterpret(MisaBits, misa)
+    };
+    let misaligns = config::USE_COMPRESSED && pc[1] && !w.c;
+    return if (misaligns) { misa } else { reinterpret(config::XWord, changed) };
 }
 
 // `mip` or `mie` with the interrupts of machine mode, the interrupts that this hart has: MSI, MTI,
@@ -1104,6 +1119,7 @@ pub module CSRFile() {
 
     reg state: CSRState = CSRState {
         reg_mstatus: MachineStatus { mpp: MACHINE, ..MachineStatus() },
+        reg_mtvec: config::MTVEC_INIT,
         reg_misa: MISA_RESET,
         reg_custom: CHICKEN_MASK,
         ..CSRState()
