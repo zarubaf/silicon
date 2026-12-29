@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+// The `BreakpointUnit` of the package `rocket` at commit f424c2ab, the last commit that changed it
+// before its interface became records: a port for each leaf, with the flat names of the Chisel
+// class. The text below this header is the member `breakpoint.si` of that commit. The pair `breakpoint_records` proves the
+// `BreakpointUnit` with records equal to this copy.
+
+// `BreakpointUnit`: a port of src/main/scala/rocket/Breakpoint.scala (Apache-2.0).
+
+// Whether the address `x` matches a breakpoint at `address`. The values of `tmatch`: 0 is an equal
+// address, 1 is a naturally aligned power of two (NAPOT), 2 is `x >= address`, and 3 is
+// `x < address`. A NAPOT match ignores the low bits of `address` up to its first 0, at most 4 bits.
+fn address_match(tmatch: UInt[2], address: UInt[32], x: UInt[32]) -> Bool {
+    let low = tmatch[0];
+    let range = (x >= address) != low;
+    let ones_1 = low && address[0];
+    let ones_2 = ones_1 && address[1];
+    let ones_3 = ones_2 && address[2];
+    let mask = resize(UInt[32], reinterpret(UInt[4], [low, ones_1, ones_2, ones_3]));
+    let aligned = (~x | mask) == (~address | mask);
+    return if (tmatch[1]) { range } else { aligned };
+}
+
+// The breakpoint unit of the Rocket core as `TinyRocketConfig` configures it: one breakpoint, one
+// action bit, and no context match. In this configuration the reference has no port for the
+// privilege bits, the chain bit, and the watch outputs, and the port keeps that border. A
+// breakpoint fires when the hart is not in debug mode, its bit of the access kind is set, and the
+// address matches: `io_pc` for an instruction fetch, `io_ea` for a load or a store. The action 0
+// raises a breakpoint exception, and the action 1 enters debug mode.
+pub module BreakpointUnit() domains() {
+    input io_status_debug: Bool;
+    input io_bp_0_control_action: Bool;
+    input io_bp_0_control_tmatch: UInt[2];
+    input io_bp_0_control_x: Bool;
+    input io_bp_0_control_w: Bool;
+    input io_bp_0_control_r: Bool;
+    input io_bp_0_address: UInt[32];
+    input io_pc: UInt[32];
+    input io_ea: UInt[32];
+    output io_xcpt_if: Bool;
+    output io_xcpt_ld: Bool;
+    output io_xcpt_st: Bool;
+    output io_debug_if: Bool;
+    output io_debug_ld: Bool;
+    output io_debug_st: Bool;
+
+    let tmatch = io_bp_0_control_tmatch;
+    let address = io_bp_0_address;
+    let enabled = !io_status_debug;
+    let x = enabled && io_bp_0_control_x && address_match(tmatch, address, io_pc);
+    let r = enabled && io_bp_0_control_r && address_match(tmatch, address, io_ea);
+    let w = enabled && io_bp_0_control_w && address_match(tmatch, address, io_ea);
+    let debug = io_bp_0_control_action;
+    io_xcpt_if := x && !debug;
+    io_xcpt_ld := r && !debug;
+    io_xcpt_st := w && !debug;
+    io_debug_if := x && debug;
+    io_debug_ld := r && debug;
+    io_debug_st := w && debug;
+}

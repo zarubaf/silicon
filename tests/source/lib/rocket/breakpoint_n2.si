@@ -1,0 +1,94 @@
+// The package `rocket`: `BreakpointUnit(2)`, a count that the reference does not have. A model of the rules of the Chisel loop with no chain gives the expected values, not the reference. The vectors cover each match mode on the breakpoint 1 alone, NAPOT ranges of 1 to 16 bytes on the breakpoint 0, two breakpoints that fire for the same access with each pair of actions (the later one decides), an earlier breakpoint that fires alone, debug mode, a fetch address that differs from the data address, and random inputs. 42 steps.
+// TOP Breakpoints2()
+// DEPS ../../../../lib/rocket.deps
+import rocket as r;
+module Breakpoints2() domains() {
+    input status_debug: Bool;
+    input action0: Bool;
+    input tmatch0: UInt[2];
+    input x0: Bool;
+    input w0: Bool;
+    input r0: Bool;
+    input address0: UInt[32];
+    input action1: Bool;
+    input tmatch1: UInt[2];
+    input x1: Bool;
+    input w1: Bool;
+    input r1: Bool;
+    input address1: UInt[32];
+    input pc: UInt[32];
+    input ea: UInt[32];
+    output xcpt_if: Bool;
+    output xcpt_ld: Bool;
+    output xcpt_st: Bool;
+    output debug_if: Bool;
+    output debug_ld: Bool;
+    output debug_st: Bool;
+    instance u = r::BreakpointUnit(2);
+    u.status_debug := status_debug;
+    let control0 = r::BreakpointControl {
+        action: if (action0) { r::BreakpointAction::DebugMode } else { r::BreakpointAction::Exception },
+        tmatch: reinterpret(r::AddressMatch, tmatch0),
+        x: x0,
+        w: w0,
+        r: r0,
+    };
+    let control1 = r::BreakpointControl {
+        action: if (action1) { r::BreakpointAction::DebugMode } else { r::BreakpointAction::Exception },
+        tmatch: reinterpret(r::AddressMatch, tmatch1),
+        x: x1,
+        w: w1,
+        r: r1,
+    };
+    u.bp := [r::Breakpoint(control0, address0), r::Breakpoint(control1, address1)];
+    u.pc := pc;
+    u.ea := ea;
+    xcpt_if := u.xcpt.fetch;
+    xcpt_ld := u.xcpt.load;
+    xcpt_st := u.xcpt.store;
+    debug_if := u.debug.fetch;
+    debug_ld := u.debug.load;
+    debug_st := u.debug.store;
+}
+// STEP in=(action0 false action1 false address0 0 address1 2147488304 ea 2147488304 pc 2147488304 r0 false r1 false status_debug false tmatch0 0 tmatch1 0 w0 false w1 false x0 false x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if true xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 0 address1 2147488304 ea 2147488308 pc 2147488308 r0 false r1 false status_debug false tmatch0 0 tmatch1 0 w0 false w1 false x0 false x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 0 address1 2147488311 ea 2147488312 pc 2147488312 r0 false r1 false status_debug false tmatch0 0 tmatch1 1 w0 false w1 false x0 false x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if true xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 0 address1 2147488311 ea 2147488320 pc 2147488320 r0 false r1 false status_debug false tmatch0 0 tmatch1 1 w0 false w1 false x0 false x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 0 address1 2147488304 ea 2147488304 pc 2147488304 r0 false r1 false status_debug false tmatch0 0 tmatch1 2 w0 false w1 false x0 false x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if true xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 0 address1 2147488304 ea 2147488303 pc 2147488303 r0 false r1 false status_debug false tmatch0 0 tmatch1 2 w0 false w1 false x0 false x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 0 address1 2147488304 ea 2147488303 pc 2147488303 r0 false r1 false status_debug false tmatch0 0 tmatch1 3 w0 false w1 false x0 false x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if true xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 0 address1 2147488304 ea 2147488304 pc 2147488304 r0 false r1 false status_debug false tmatch0 0 tmatch1 3 w0 false w1 false x0 false x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 2147488304 address1 0 ea 2147488304 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld true xcpt_st true)
+// STEP in=(action0 false action1 false address0 2147488304 address1 0 ea 2147488319 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 2147488304 address1 0 ea 2147488320 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 2147488305 address1 0 ea 2147488305 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld true xcpt_st true)
+// STEP in=(action0 false action1 false address0 2147488305 address1 0 ea 2147488319 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 2147488305 address1 0 ea 2147488320 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 2147488307 address1 0 ea 2147488307 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld true xcpt_st true)
+// STEP in=(action0 false action1 false address0 2147488307 address1 0 ea 2147488319 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 2147488307 address1 0 ea 2147488320 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 2147488311 address1 0 ea 2147488311 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld true xcpt_st true)
+// STEP in=(action0 false action1 false address0 2147488311 address1 0 ea 2147488319 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld true xcpt_st true)
+// STEP in=(action0 false action1 false address0 2147488311 address1 0 ea 2147488320 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 2147488319 address1 0 ea 2147488319 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld true xcpt_st true)
+// STEP in=(action0 false action1 false address0 2147488319 address1 0 ea 2147488319 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld true xcpt_st true)
+// STEP in=(action0 false action1 false address0 2147488319 address1 0 ea 2147488320 pc 0 r0 true r1 false status_debug false tmatch0 1 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 true address0 2147488304 address1 2147488288 ea 2147488304 pc 2147488304 r0 true r1 false status_debug false tmatch0 0 tmatch1 2 w0 true w1 true x0 true x1 true) out=(debug_if true debug_ld false debug_st true xcpt_if false xcpt_ld true xcpt_st false)
+// STEP in=(action0 true action1 false address0 2147488304 address1 2147488288 ea 2147488304 pc 2147488304 r0 true r1 false status_debug false tmatch0 0 tmatch1 2 w0 true w1 true x0 true x1 true) out=(debug_if false debug_ld true debug_st false xcpt_if true xcpt_ld false xcpt_st true)
+// STEP in=(action0 false action1 false address0 2147488304 address1 2147488288 ea 2147488304 pc 2147488304 r0 true r1 false status_debug false tmatch0 0 tmatch1 2 w0 true w1 true x0 true x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if true xcpt_ld true xcpt_st true)
+// STEP in=(action0 true action1 true address0 2147488304 address1 2147488288 ea 2147488304 pc 2147488304 r0 true r1 false status_debug false tmatch0 0 tmatch1 2 w0 true w1 true x0 true x1 true) out=(debug_if true debug_ld true debug_st true xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 true action1 false address0 2147488304 address1 2147488304 ea 2147488368 pc 2147488304 r0 true r1 true status_debug false tmatch0 0 tmatch1 3 w0 false w1 false x0 true x1 true) out=(debug_if true debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 true address0 2147488304 address1 0 ea 2147488304 pc 2147488304 r0 true r1 true status_debug true tmatch0 0 tmatch1 2 w0 true w1 true x0 true x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 true address0 2147488304 address1 4660 ea 4660 pc 2147488304 r0 true r1 true status_debug false tmatch0 0 tmatch1 0 w0 true w1 true x0 true x1 false) out=(debug_if false debug_ld true debug_st true xcpt_if true xcpt_ld false xcpt_st false)
+// STEP in=(action0 true action1 false address0 259592853 address1 235622450 ea 235622450 pc 1157423667 r0 false r1 false status_debug false tmatch0 2 tmatch1 0 w0 false w1 true x0 false x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st true)
+// STEP in=(action0 true action1 false address0 2358961798 address1 1247790220 ea 1247790220 pc 2358961798 r0 true r1 true status_debug false tmatch0 1 tmatch1 1 w0 false w1 false x0 true x1 true) out=(debug_if true debug_ld false debug_st false xcpt_if false xcpt_ld true xcpt_st false)
+// STEP in=(action0 true action1 true address0 1043378097 address1 2401604535 ea 2155098532 pc 4004212694 r0 true r1 true status_debug false tmatch0 3 tmatch1 3 w0 false w1 true x0 false x1 false) out=(debug_if false debug_ld true debug_st true xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 true action1 true address0 849468382 address1 938978762 ea 938978762 pc 849468382 r0 true r1 true status_debug false tmatch0 2 tmatch1 0 w0 true w1 false x0 false x1 false) out=(debug_if false debug_ld true debug_st true xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 false address0 1888614086 address1 4089202830 ea 465882118 pc 1888614086 r0 false r1 true status_debug false tmatch0 3 tmatch1 3 w0 true w1 true x0 true x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld true xcpt_st true)
+// STEP in=(action0 true action1 true address0 843478092 address1 2157507602 ea 4152878996 pc 843478092 r0 true r1 false status_debug false tmatch0 1 tmatch1 1 w0 false w1 true x0 false x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 false action1 true address0 1013395287 address1 3048338360 ea 755456793 pc 523847838 r0 true r1 true status_debug false tmatch0 2 tmatch1 3 w0 true w1 true x0 true x1 true) out=(debug_if true debug_ld true debug_st true xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 true action1 false address0 476977885 address1 2878949182 ea 422358716 pc 476977885 r0 false r1 true status_debug false tmatch0 3 tmatch1 1 w0 false w1 false x0 false x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 true action1 false address0 2183877063 address1 233816612 ea 3221143735 pc 968039808 r0 false r1 true status_debug false tmatch0 2 tmatch1 1 w0 false w1 true x0 false x1 true) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 true action1 false address0 2774656551 address1 1666076359 ea 1666076359 pc 2774656551 r0 true r1 true status_debug true tmatch0 0 tmatch1 0 w0 false w1 true x0 true x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)
+// STEP in=(action0 true action1 false address0 735787220 address1 4036436149 ea 2752433019 pc 1016212108 r0 true r1 true status_debug false tmatch0 3 tmatch1 3 w0 false w1 true x0 true x1 false) out=(debug_if false debug_ld false debug_st false xcpt_if false xcpt_ld true xcpt_st true)
+// STEP in=(action0 true action1 false address0 136216161 address1 150126416 ea 4010148865 pc 136216161 r0 false r1 true status_debug false tmatch0 0 tmatch1 0 w0 false w1 false x0 true x1 false) out=(debug_if true debug_ld false debug_st false xcpt_if false xcpt_ld false xcpt_st false)

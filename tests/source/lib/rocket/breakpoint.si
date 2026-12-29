@@ -18,22 +18,24 @@ module Breakpoint() domains() {
     output io_debug_if: Bool;
     output io_debug_ld: Bool;
     output io_debug_st: Bool;
-    instance u = r::FlatBreakpointUnit();
-    u.io_status_debug := io_status_debug;
-    u.io_bp_0_control_action := io_bp_0_control_action;
-    u.io_bp_0_control_tmatch := io_bp_0_control_tmatch;
-    u.io_bp_0_control_x := io_bp_0_control_x;
-    u.io_bp_0_control_w := io_bp_0_control_w;
-    u.io_bp_0_control_r := io_bp_0_control_r;
-    u.io_bp_0_address := io_bp_0_address;
-    u.io_pc := io_pc;
-    u.io_ea := io_ea;
-    io_xcpt_if := u.io_xcpt_if;
-    io_xcpt_ld := u.io_xcpt_ld;
-    io_xcpt_st := u.io_xcpt_st;
-    io_debug_if := u.io_debug_if;
-    io_debug_ld := u.io_debug_ld;
-    io_debug_st := u.io_debug_st;
+    instance u = r::BreakpointUnit(1);
+    u.status_debug := io_status_debug;
+    let control = r::BreakpointControl {
+        action: if (io_bp_0_control_action) { r::BreakpointAction::DebugMode } else { r::BreakpointAction::Exception },
+        tmatch: reinterpret(r::AddressMatch, io_bp_0_control_tmatch),
+        x: io_bp_0_control_x,
+        w: io_bp_0_control_w,
+        r: io_bp_0_control_r,
+    };
+    u.bp := [r::Breakpoint(control, io_bp_0_address)];
+    u.pc := io_pc;
+    u.ea := io_ea;
+    io_xcpt_if := u.xcpt.fetch;
+    io_xcpt_ld := u.xcpt.load;
+    io_xcpt_st := u.xcpt.store;
+    io_debug_if := u.debug.fetch;
+    io_debug_ld := u.debug.load;
+    io_debug_st := u.debug.store;
 }
 // STEP in=(io_bp_0_address 2147488308 io_bp_0_control_action false io_bp_0_control_r false io_bp_0_control_tmatch 0 io_bp_0_control_w false io_bp_0_control_x true io_ea 4660 io_pc 2147488308 io_status_debug false) out=(io_debug_if false io_debug_ld false io_debug_st false io_xcpt_if true io_xcpt_ld false io_xcpt_st false)
 // STEP in=(io_bp_0_address 2147488308 io_bp_0_control_action false io_bp_0_control_r true io_bp_0_control_tmatch 0 io_bp_0_control_w true io_bp_0_control_x false io_ea 2147488308 io_pc 4660 io_status_debug false) out=(io_debug_if false io_debug_ld false io_debug_st false io_xcpt_if false io_xcpt_ld true io_xcpt_st true)
