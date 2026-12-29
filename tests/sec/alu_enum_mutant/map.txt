@@ -1,0 +1,8 @@
+# The flat `RocketALU` before the enum against the `RocketALU` with the enum. Each flat port pairs
+# with the port of its name without `io_`, and the code pairs with the tag of the enum.
+port io_fn func$tag
+port io_in1 in1
+port io_in2 in2
+port io_out out
+port io_adder_out adder_out
+port io_cmp_out cmp_out

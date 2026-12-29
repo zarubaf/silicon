@@ -1,0 +1,14 @@
+# The flat `RocketALU` of 98536bb1 against the `RocketALU` with its function code as an enum, with
+# the package directory as the root of the subject. The `port` lines of the map pair each flat port
+# with its new name. The module has no clock.
+map = "map.txt"
+
+[reference]
+file = "../designs/alu_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "RocketALU()"
+
+[subject]
+file = "../../../lib/rocket/"
+deps = "../../../lib/rocket.deps"
+top = "RocketALU()"

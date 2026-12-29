@@ -1,0 +1,12 @@
+# `alu_enum` against a top whose SLTU inverts the bit 0 of `out` when the bit 0 of `in1` is set.
+map = "map.txt"
+
+[reference]
+file = "../designs/alu_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "RocketALU()"
+
+[subject]
+file = "../designs/alu_enum_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Alu()"
