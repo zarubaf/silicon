@@ -32,7 +32,7 @@ module Breakpoint() {
     output io_debug_if: Bool;
     output io_debug_ld: Bool;
     output io_debug_st: Bool;
-    instance u = r::BreakpointUnit();
+    instance u = r::FlatBreakpointUnit();
     u.io_status_debug := io_status_debug;
     u.io_bp_0_control_action := io_bp_0_control_action;
     u.io_bp_0_control_tmatch := io_bp_0_control_tmatch;
