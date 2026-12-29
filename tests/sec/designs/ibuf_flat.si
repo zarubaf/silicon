@@ -53,7 +53,7 @@ module Buffer() {
     // The instruction starts at the kept parcel, else at the first parcel of the fetch word.
     let first = if (upper) { high } else { low };
     let inst = if (buffered) { first ## buf_data[15:0] } else { high ## first };
-    instance exp = r::RVCExpander();
+    instance exp = r::FlatRVCExpander();
     exp.io_in := inst;
     let rvc = exp.io_rvc;
 
