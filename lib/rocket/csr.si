@@ -1061,6 +1061,34 @@ fn system_instruction(f: UInt[12]) -> SystemInstruction {
     return if (near(10, f, reinterpret(UInt[12], SystemInstruction::Dret))) { ret } else { op };
 }
 
+// The checks of the CSR instruction `inst` in the decode stage, in debug mode (`debug`) or not, and
+// with the hypervisor bit `v`. Machine mode may access each CSR, so only a CSR that does not exist,
+// a debug CSR outside debug mode, a write of a read-only CSR, and DRET outside debug mode are
+// illegal. `write_flush` asks for a flush of the pipeline after each write, except a write of
+// `mscratch`, `mepc`, `mcause`, or `mtval` of each privilege: the bits 9 and 8 of a CSR number
+// hold its privilege. Without F, V, and RoCC, each instruction of them is illegal, and no CSR is
+// theirs.
+fn decode_csr(inst: isa::InstructionWord, debug: Bool, v: Bool) -> CSRDecode {
+    let csr = inst[31:20];
+    let exists = csr_exists(csr);
+    let debug_csr = in_array(csr, CSRAddress::Dcsr, DEBUG_CSRS);
+    let machine_csr = csr[11:10] ## MACHINE ## csr[7:0];
+    let dret = is_instruction(system_instruction(csr), SystemInstruction::Dret);
+    return CSRDecode {
+        fp_illegal: true,
+        vector_illegal: true,
+        fp_csr: false,
+        vector_csr: false,
+        rocc_illegal: true,
+        read_illegal: !exists || (debug_csr && !debug),
+        write_illegal: csr[11:10] == 3,
+        write_flush: !between(machine_csr, CSRAddress::Mscratch, CSRAddress::Mtval),
+        system_illegal: dret && !debug,
+        virtual_access_illegal: v && exists && csr[9:8] == 2,
+        virtual_system_illegal: false,
+    };
+}
+
 // The CSR file of the Rocket core as `TinyRocketConfig` configures it: RV32IMAC with X, machine
 // mode only, debug mode, one breakpoint, 8 PMP entries, and the counters `cycle` and `instret`. The
 // ports are those of the Chisel class `CSRFile` for this configuration, as records.
@@ -1133,6 +1161,7 @@ pub module CSRFile() {
     // The options of the configuration that this port has (see the module comment).
     static_assert(config::XLEN == 32, "CSRFile: the CSRs of the high counter halves are RV32");
     static_assert(config::BREAKPOINTS == 1, "CSRFile: one trigger, no `tselect` register");
+    static_assert(config::RETIRE_WIDTH == 1, "CSRFile: `retire` is one flag, not a count");
     static_assert(config::PMP_ENTRIES % PMP_CFG_ENTRIES == 0, "CSRFile: whole `pmpcfg` CSRs");
     static_assert(config::PMP_ENTRIES <= PMP_MAX_ENTRIES, "CSRFile: at most 16 PMP entries");
     static_assert(config::PMP_GRANULARITY == 1 << pmp::ADDRESS_SHIFT, "CSRFile: PMP granules");
@@ -1289,21 +1318,11 @@ pub module CSRFile() {
     let counter = resize(UInt[b::index_width(COUNTERS)], rw.addr);
     let onehot = reinterpret(config::XWord, b::index_to_onehot(COUNTERS, counter));
 
-    // The decode of the CSR instruction in the decode stage. Machine mode may access each CSR, so
-    // only a CSR that does not exist, a debug CSR outside debug mode, a write of a read-only CSR,
-    // and DRET outside debug mode are illegal. `write_flush` asks for a flush of the pipeline after
-    // each write, except a write of `mscratch`, `mepc`, `mcause`, or `mtval` of each privilege: the
-    // bits 9 and 8 of a CSR number hold its privilege.
-    let inst_csr = decode_inst[0][31:20];
-    let exists = csr_exists(inst_csr);
-    let debug_csr = in_array(inst_csr, CSRAddress::Dcsr, DEBUG_CSRS);
-    let read_illegal = !exists || (debug_csr && !state.reg_debug);
-    let write_illegal = inst_csr[11:10] == 3;
-    let machine_csr = inst_csr[11:10] ## MACHINE ## inst_csr[7:0];
-    let write_flush = !between(machine_csr, CSRAddress::Mscratch, CSRAddress::Mtval);
-    let inst_dret = is_instruction(system_instruction(inst_csr), SystemInstruction::Dret);
-    let system_illegal = inst_dret && !state.reg_debug;
-    let virtual_access_illegal = st.v && exists && inst_csr[9:8] == 2;
+    // The checks of the CSR instruction of each lane in the decode stage.
+    let mut checks = [CSRDecode; config::DECODE_WIDTH]();
+    comptime for i in 0..config::DECODE_WIDTH {
+        checks[i] = decode_csr(decode_inst[i], state.reg_debug, st.v);
+    }
 
     let tval = if (insn_break) { epc } else { exception.data.tval };
     let debug_cause = if (data.reg_single_stepped) {
@@ -1340,20 +1359,7 @@ pub module CSRFile() {
     // The outputs.
     rw_rdata := rdata;
     rw_stall := read_stall;
-    // Without F, V, and RoCC, each instruction of them is illegal, and no CSR is theirs.
-    decode := [CSRDecode {
-        fp_illegal: true,
-        vector_illegal: true,
-        fp_csr: false,
-        vector_csr: false,
-        rocc_illegal: true,
-        read_illegal,
-        write_illegal,
-        write_flush,
-        system_illegal,
-        virtual_access_illegal,
-        virtual_system_illegal: false,
-    }];
+    decode := checks;
     csr_stall := stall;
     eret := insn_call || insn_break || insn_ret;
     trap_return := insn_ret;
@@ -1383,15 +1389,19 @@ pub module CSRFile() {
     pmp := entries;
     bp_constant := [BP_CONSTANT];
     pmp_cfg_res := [UInt[2]; config::PMP_ENTRIES]();
-    trace := [TracedInstruction {
-        valid: retire || any_exception,
-        iaddr: pc,
-        insn: inst[0],
-        priv: state.reg_debug ## MACHINE,
-        exception: any_exception,
-        interrupt: cause_is_interrupt,
-        cause,
-        tval: exception.data.tval,
-    }];
+    let mut traces = [TracedInstruction; config::RETIRE_WIDTH]();
+    comptime for i in 0..config::RETIRE_WIDTH {
+        traces[i] = TracedInstruction {
+            valid: retire || any_exception,
+            iaddr: pc,
+            insn: inst[i],
+            priv: state.reg_debug ## MACHINE,
+            exception: any_exception,
+            interrupt: cause_is_interrupt,
+            cause,
+            tval: exception.data.tval,
+        };
+    }
+    trace := traces;
     custom_csrs := customs;
 }
