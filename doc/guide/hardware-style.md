@@ -80,6 +80,15 @@ Rename only a name that the specialization made false. Give the upstream name in
 
 Before: `io_inst_0_bits_xcpt0`, `nBufValid`. After: `inst.data.xcpt0`, and `buf_valid` with the comment that names `nBufValid`. The upstream register counts the parcels, but this buffer keeps at most one, so the register is a flag.
 
+An upstream name that is a keyword of Silicon gets the same new name in each module:
+
+| Upstream | Silicon | Example |
+| -- | -- | -- |
+| `fn` | `func` | The function code of `RocketALU` |
+| `mem` | `cache` | The cache side of `HellaCacheArbiter` |
+
+Give the upstream name in a comment at the declaration.
+
 ## The order of the body
 
 Write the body of a module in this order:
@@ -165,6 +174,10 @@ Name a number that occurs two or more times. Name a number that a reader cannot 
 
 Before: `(word.pc & UPPER_PARCEL) != 0`, with `const UPPER_PARCEL: UInt[32] = 2;`. After: `resp.pc[1]`.
 
+Give each variant of a code its upstream value as its tag. The tag is then the one place of the encoding, and a table that produces the code names the variant. Select on a function with a `match` over the variants.
+
+An encoding can give a bit of a code a meaning that the logic reads for each value, also for a value with no variant. A `match` gives one result to all values with no variant, so it cannot keep that logic. State the rule of each bit at the enum. Write a named function for each use of a bit, and name it for that use. The datapath then calls the name, and the bit position appears only in those functions. In [`lib/rocket/alu.si`](../../lib/rocket/alu.si), the bit 3 of `AluFn` has three uses, so three functions read it. `inverts_in2` selects the operand of the adder and of the logic. `shift_arithmetic` selects SRA, and `cmp_eq` selects the compare for equality. A pair of `cargo xtask sec` cannot assume that an input holds only the declared codes (#934). Thus the rewrite keeps the result of each code.
+
 Give a number its width with the receiver form of ADR 0050, `0x13.u(7)`. Do not write the plain call `u(0x13, 7)`. Where the use gives the type, write the plain number: `let size: Parcels = if (rvc) { 1 } else { 2 };`.
 
 Do not name an import alias `u` or `s` in a file that uses the width call. An import alias is a name in the item scope of the file. It hides the prelude function after the dot, as an item does. Thus `import util as u;` makes each `0.u(2)` of the file `S003`: "`u` names a package, not a function". Write `import util as util;`.
@@ -214,6 +227,7 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 | #846 | No `else if` | An `if` in the `else` arm, or a local for each step |
 | #847 | No direct conversion of a `Bool` to a count | `let n_buf: Parcels = if (buf_valid) { 1 } else { 0 };` |
 | #785 | No type for a bundle with fields in both directions | Two records, one for each direction |
+| #936 | A `match` arm cannot name two patterns | One arm for each pattern, with the same value |
 | #923 | No OR and no AND of the elements of a `[Bool; N]` | A `let mut` local and a `comptime for` |
 | #924 | No projection of one field over an array of records | A `let mut` array and a `comptime for` |
 | #925 | A record cannot include the fields of another record | The fields again in each record |
