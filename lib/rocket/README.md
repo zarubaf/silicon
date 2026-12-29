@@ -148,12 +148,12 @@ The function codes are those of the Chisel object `ALU`. The shift count is the 
 
 ## `BreakpointUnit`
 
-`BreakpointUnit` has the configuration of `TinyRocketConfig`: `config::BREAKPOINTS` = 1 breakpoint, one action bit, and no context match. It has no register. The hart has machine mode only, and no breakpoint chains, so the CSR file drives the bits `m`, `h`, `s`, `u`, and `chain` with constants. The reference has no port for them, for the privilege level, the context, and the outputs `bpwatch`. Thus the records have none of them.
+`BreakpointUnit(N)` has `N` breakpoints, as the Chisel class `BreakpointUnit(n)`. The core uses `BreakpointUnit(config::BREAKPOINTS)`, one breakpoint in `TinyRocketConfig`. The module has one action bit, and no context match. It has no register. The hart has machine mode only, and no breakpoint chains, so the CSR file drives the bits `m`, `h`, `s`, `u`, and `chain` with constants. The reference has no port for them, for the privilege level, the context, and the outputs `bpwatch`. Thus the records have none of them.
 
 | Port | Direction | Type | Meaning |
 | -- | -- | -- | -- |
 | `status_debug` | In | `Bool` | The hart is in debug mode, the field `debug` of `io.status` |
-| `bp` | In | `[Breakpoint; config::BREAKPOINTS]` | The breakpoints, `io.bp` |
+| `bp` | In | `[Breakpoint; N]` | The breakpoints, `io.bp` |
 | `pc`, `ea` | In | `config::XWord` | The fetch address and the address of the load or the store |
 | `xcpt` | Out | `BreakpointHits` | A breakpoint exception on a fetch, a load, or a store, `xcpt_if`, `xcpt_ld`, and `xcpt_st` |
 | `debug` | Out | `BreakpointHits` | An entry into debug mode on a fetch, a load, or a store, `debug_if`, `debug_ld`, and `debug_st` |

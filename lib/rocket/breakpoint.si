@@ -88,26 +88,26 @@ fn override(earlier: BreakpointHits, hit: BreakpointHits, value: Bool) -> Breakp
     };
 }
 
-// The breakpoint unit of the Rocket core with the breakpoints of the configuration. A breakpoint
-// fires for an access when the hart is not in debug mode, its control enables the kind of the
+// The breakpoint unit of the Rocket core with `N` breakpoints. A breakpoint fires for an access when the hart is not in debug mode, its control enables the kind of the
 // access, and the address matches. It raises a breakpoint exception or enters debug mode, by its action. For each kind of
 // access, a later breakpoint that fires decides over an earlier one, as the later `when` of the
 // Chisel loop does.
-pub module BreakpointUnit() domains() {
+pub module BreakpointUnit(comptime N: Nat) domains() {
     // `io.status.debug`: the unit reads no other field of the status.
     input status_debug: Bool;
-    input bp: [Breakpoint; config::BREAKPOINTS];
+    input bp: [Breakpoint; N];
     input pc: config::XWord;
     input ea: config::XWord;
     // `xcpt_if`, `xcpt_ld`, and `xcpt_st`.
     output xcpt: BreakpointHits;
     // `debug_if`, `debug_ld`, and `debug_st`.
     output debug: BreakpointHits;
+    static_assert(N >= 1, "BreakpointUnit needs N of at least 1");
 
     let none = BreakpointHits { fetch: false, load: false, store: false };
     let mut to_xcpt = none;
     let mut to_debug = none;
-    comptime for i in 0..config::BREAKPOINTS {
+    comptime for i in 0..N {
         let hit = hits_of(bp[i], !status_debug, pc, ea);
         let enter_debug = match (bp[i].control.action) {
             BreakpointAction::Exception => false,
