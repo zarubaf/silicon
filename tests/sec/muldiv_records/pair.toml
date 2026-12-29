@@ -1,0 +1,18 @@
+# The flat `MulDiv` of 98536bb1 against the `MulDiv` with its records at the unrolls of the
+# reference, with the package directory as the root of the subject. The `port` lines of the map
+# pair each flat port with the leaf of a record port, and the `shared` lines pair the registers.
+map = "map.txt"
+
+[reference]
+file = "../designs/muldiv_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "MulDiv()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../../../lib/rocket/"
+deps = "../../../lib/rocket.deps"
+top = "MulDiv(8, 1)"
+clock = "clock$0clk"
+reset = "clock$0rst"

@@ -1,0 +1,17 @@
+# `muldiv_records` with the engine `abc pdr` alone, so that both engines prove the pair.
+map = "map.txt"
+engines = ["abc pdr"]
+
+[reference]
+file = "../designs/muldiv_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "MulDiv()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../../../lib/rocket/"
+deps = "../../../lib/rocket.deps"
+top = "MulDiv(8, 1)"
+clock = "clock$0clk"
+reset = "clock$0rst"
