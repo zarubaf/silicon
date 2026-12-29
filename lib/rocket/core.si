@@ -409,15 +409,12 @@ pub module Rocket() {
     alu.in2 := ex_op2;
 
     let div_req_valid = ex_reg_valid && ex_ctrl_div;
-    div.io_req_valid := div_req_valid;
-    div.io_req_bits_fn := reinterpret(UInt[5], ex_ctrl_alu_fn);
-    div.io_req_bits_in1 := ex_rs[0];
-    div.io_req_bits_in2 := ex_rs[1];
-    div.io_req_bits_tag := ex_waddr;
+    let div_req = muldiv::MultiplierReq { func: ex_ctrl_alu_fn, in1: ex_rs[0], in2: ex_rs[1], tag: ex_waddr };
+    div.req := b::Valid[muldiv::MultiplierReq](div_req, div_req_valid);
 
     let ex_pc_valid = ex_reg_valid || ex_reg_replay || ex_reg_xcpt_interrupt;
     let wb_dcache_miss = wb_ctrl_mem && !io_dmem_resp_valid;
-    let replay_ex_structural = (ex_ctrl_mem && !io_dmem_req_ready) || (ex_ctrl_div && !div.io_req_ready);
+    let replay_ex_structural = (ex_ctrl_mem && !io_dmem_req_ready) || (ex_ctrl_div && !div.req_ready);
     let replay_ex_load_use = wb_dcache_miss && ex_reg_load_use;
     let replay_ex = ex_reg_replay || (ex_reg_valid && (replay_ex_structural || replay_ex_load_use));
     let ex_slow_bypass = ex_ctrl_mem_cmd == decode::M_XSC || ex_reg_mem_size < 2;
@@ -478,7 +475,7 @@ pub module Rocket() {
     let killm_common = dcache_kill_mem || take_pc_wb || mem_reg_xcpt || !mem_reg_valid;
     let ctrl_killm = killm_common || mem_xcpt;
     let ctrl_killx = take_pc || replay_ex || !ex_reg_valid;
-    div.io_kill := killm_common && div_io_kill_REG;
+    div.kill := killm_common && div_io_kill_REG;
 
     // The writes of the register file: the late writes of the arbiter and of a replayed load, and
     // the write of the write-back stage.
@@ -487,11 +484,11 @@ pub module Rocket() {
     let dmem_resp_valid = io_dmem_resp_valid && io_dmem_resp_bits_has_data;
     let dmem_resp_replay = dmem_resp_valid && io_dmem_resp_bits_replay;
     let ll_replay = dmem_resp_replay && dmem_resp_xpu;
-    ll_arb.io_in_0_valid := div.io_resp_valid;
-    ll_arb.io_in_0_bits_data := div.io_resp_bits_data;
-    ll_arb.io_in_0_bits_tag := div.io_resp_bits_tag;
+    ll_arb.io_in_0_valid := div.resp.valid;
+    ll_arb.io_in_0_bits_data := div.resp.data.data;
+    ll_arb.io_in_0_bits_tag := div.resp.data.tag;
     ll_arb.io_out_ready := !wb_wxd && !ll_replay;
-    div.io_resp_ready := ll_arb.io_in_0_ready;
+    div.resp_ready := ll_arb.io_in_0_ready;
     let ll_wdata = ll_arb.io_out_bits_data;
     let ll_waddr = if (ll_replay) { dmem_resp_waddr } else { ll_arb.io_out_bits_tag };
     let ll_wen = ll_replay || (!wb_wxd && ll_arb.io_out_valid);
@@ -540,7 +537,7 @@ pub module Rocket() {
     let ctrl_stalld = id_ex_hazard || id_mem_hazard || id_wb_hazard || id_sboard_hazard
         || (csr.io_singleStep && (ex_reg_valid || mem_reg_valid || wb_reg_valid)) || (id_ctrl.mem_val && dcache_blocked)
         || (id_ctrl.rocc && rocc_blocked)
-        || (id_ctrl.div && (!(div.io_req_ready || (div.io_resp_valid && !wb_wxd)) || div_req_valid)) || id_do_fence
+        || (id_ctrl.div && (!(div.req_ready || (div.resp.valid && !wb_wxd)) || div_req_valid)) || id_do_fence
         || csr.io_csr_stall || id_reg_pause || trace_stall;
     let ctrl_killd = !ibuf.inst.valid || id.replay || take_pc || ctrl_stalld || csr.io_interrupt;
 
@@ -659,7 +656,7 @@ pub module Rocket() {
     mem_br_taken := if (mem_take) { alu.cmp_out } else { mem_br_taken };
     let store_size = if (ex_ctrl_rocc) { 2 } else { ex_reg_mem_size };
     mem_reg_rs2 := if (mem_take && ex_ctrl_rxs2 && (ex_ctrl_mem || ex_ctrl_rocc)) { store_data(store_size, ex_rs[1]) } else { mem_reg_rs2 };
-    div_io_kill_REG := div.io_req_ready && div_req_valid;
+    div_io_kill_REG := div.req_ready && div_req_valid;
 
     // The write-back stage takes the instruction of the memory stage.
     wb_reg_valid := !ctrl_killm;

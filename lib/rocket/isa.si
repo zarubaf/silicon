@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+// A member of the package `rocket`: the widths that the RISC-V specification fixes and that two or
+// more members need. This member is the own text of the project. It ports no upstream file.
+import base as b;
+
+// The integer registers `x0` to `x31` of the base instruction set.
+const REGISTERS: Nat = 32;
+// The number of an integer register, as the fields `rd`, `rs1`, and `rs2` of an instruction hold it.
+type RegisterIndex = UInt[b::index_width(REGISTERS)];

@@ -12,7 +12,7 @@
 - `CSRFile`, its control and status registers
 - `Rocket`, the core itself, with its pipeline and its decode
 
-The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-package-is-a-directory-and-each-file-is-a-namespace.md)). Its members are [`muldiv.si`](muldiv.si) (`MulDiv`), [`alu.si`](alu.si) (`RocketALU`), [`breakpoint.si`](breakpoint.si) (`BreakpointUnit`), [`rvc.si`](rvc.si) (`RVCExpander`), [`pmp.si`](pmp.si) (`PMPChecker`), [`ibuf.si`](ibuf.si) (`IBuf`), [`hellacache.si`](hellacache.si) (the bundles of the data cache), [`arbiter.si`](arbiter.si) (`HellaCacheArbiter`), [`decode.si`](decode.si) (the decode of `Rocket`), [`csr.si`](csr.si) (`CSRFile`), [`core.si`](core.si) (`Rocket`), and [`config.si`](config.si) (the configuration). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
+The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-package-is-a-directory-and-each-file-is-a-namespace.md)). Its members are [`muldiv.si`](muldiv.si) (`MulDiv`), [`alu.si`](alu.si) (`RocketALU`), [`breakpoint.si`](breakpoint.si) (`BreakpointUnit`), [`rvc.si`](rvc.si) (`RVCExpander`), [`pmp.si`](pmp.si) (`PMPChecker`), [`ibuf.si`](ibuf.si) (`IBuf`), [`hellacache.si`](hellacache.si) (the bundles of the data cache), [`arbiter.si`](arbiter.si) (`HellaCacheArbiter`), [`decode.si`](decode.si) (the decode of `Rocket`), [`csr.si`](csr.si) (`CSRFile`), [`core.si`](core.si) (`Rocket`), and [`config.si`](config.si) (the configuration). The member [`isa.si`](isa.si) holds the widths of the RISC-V specification that two members need. It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
 | Module | Upstream file | License files of its header | SPDX expression |
 | -- | -- | -- | -- |
@@ -31,7 +31,7 @@ The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-pa
 | The store data of `Rocket` (`StoreGen`) | `src/main/scala/rocket/AMOALU.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 | The encodings of the decode | `src/main/scala/rocket/Instructions.scala`, `Instructions32.scala`, and `CustomInstructions.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 
-Each member that holds a port has the union of the expressions in its SPDX line: `Apache-2.0 AND BSD-3-Clause`. `config.si` is not a port. It is the own text of the project, and its SPDX line is `Apache-2.0`. Each section of a member names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
+Each member that holds a port has the union of the expressions in its SPDX line: `Apache-2.0 AND BSD-3-Clause`. `config.si` and `isa.si` are not ports. They are the own text of the project, and their SPDX line is `Apache-2.0`. Each section of a member names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
 
 No text of the Verilog that Chipyard generates is in this repository ([issue #673](https://github.com/zarubaf/silicon/issues/673)).
 
@@ -46,7 +46,7 @@ A port keeps four things of its Rocket module (the Chipyard equivalence design, 
 - The registers: the same registers with the same widths and the same encoding. Thus a `shared` line of a register map can pair each register with its partner.
 - The instance names of the children, for example `csr` in `Rocket`.
 
-`IBuf` and `HellaCacheArbiter` follow [the hardware style guide](../../doc/guide/hardware-style.md). Their ports and their state are records, as the bundles of the Chisel source are. The map of each proof pairs each flat port and each register of the reference with a leaf of a record. The other modules follow in later changes.
+`IBuf`, `HellaCacheArbiter`, and `MulDiv` follow [the hardware style guide](../../doc/guide/hardware-style.md). Their ports and their state are records, as the bundles of the Chisel source are. The map of each proof pairs each flat port and each register of the reference with a leaf of a record. The other modules follow in later changes.
 
 `IBuf` does not keep the registers of the reference: its registers have 53 bits, and those of the reference have 69 bits. The pair `ibuf_records` proves only the control of the buffer. Both sides use the expansion of the library: [`ibuf_flat.si`](../../tests/sec/designs/ibuf_flat.si) instantiates `r::RVCExpander`, and `IBuf` calls `expand`, the function that `r::RVCExpander` also calls.
 
@@ -58,7 +58,7 @@ The modules before `HellaCacheArbiter` and `Rocket` do not meet this rule yet. E
 
 | Module | Missing ports |
 | -- | -- |
-| `MulDiv` | `io_req_bits_dw` |
+| `MulDiv` | The field `dw` of `MultiplierReq`, the field `full_data` of `MultiplierResp` |
 | `RocketALU` | `dw` |
 | `BreakpointUnit` | The privilege and the other `io_status` fields, the bits `chain`, `m`, `h`, `s`, `u`, `textra`, the contexts, `io_bpwatch_*` |
 | `RVCExpander` | `io_ill`, `io_out_rs3` |
@@ -81,38 +81,36 @@ module Core() {
 
 ## `MulDiv`
 
-`MulDiv` has the configuration of `TinyRocketConfig`:
+`MulDiv` follows [the hardware style guide](../../doc/guide/hardware-style.md). It reads the values of `MulDivParams` of Chisel for `TinyRocketConfig` from [`config.si`](config.si):
 
-| Parameter | Value |
-| -- | -- |
-| Width of an operand | 32 bits |
-| Multiplier bits in each multiply step | 8, thus 4 steps |
-| Quotient bits in each divide step | 1, thus 33 steps |
-| Early end of a multiply or a divide | None |
+| Value | Chisel | In `TinyRocketConfig` |
+| -- | -- | -- |
+| `config::MUL_UNROLL` | `mulUnroll` | 8: thus 4 multiply steps |
+| `config::DIV_UNROLL` | `divUnroll` | 1: thus 33 divide cycles |
+
+The width of an operand is `config::XLEN`, 32. The port fixes the other options of Chisel: no early end of a multiply or a divide, and no input `dw` and no output `full_data` ([issue #813](https://github.com/zarubaf/silicon/issues/813)). A `static_assert` keeps XLEN at 32 until the input `dw` exists.
 
 The ports:
 
-| Port | Direction | Width | Meaning |
-| -- | -- | -- | -- |
-| `io_req_valid`, `io_req_ready` | In, out | 1, 1 | The request channel. The unit is ready only when it has no operation |
-| `io_req_bits_fn` | In | 5 | The operation. The unit reads only the bits 0 to 2 |
-| `io_req_bits_in1`, `io_req_bits_in2` | In | 32, 32 | The operands |
-| `io_req_bits_tag` | In | 5 | A tag that the response gives back |
-| `io_kill` | In | 1 | Stops the operation, and the unit becomes ready |
-| `io_resp_valid`, `io_resp_ready` | Out, in | 1, 1 | The response channel. The response stays until `io_resp_ready` is true |
-| `io_resp_bits_data`, `io_resp_bits_tag` | Out | 32, 5 | The result and the tag of the request |
+| Port | Type | Meaning |
+| -- | -- | -- |
+| `req` | `b::Valid[MultiplierReq]` (in) | The request: `func` (`fn` in Chisel), `in1`, `in2`, and `tag` |
+| `req_ready` | `Bool` (out) | The unit is ready only when it has no operation |
+| `kill` | `Bool` (in) | Stops the operation, and the unit becomes ready |
+| `resp` | `b::Valid[MultiplierResp]` (out) | The response: `data` and the `tag` of the request. It stays until `resp_ready` is true |
+| `resp_ready` | `Bool` (in) | The ready of the response |
 
-The operations have the numbers of the Rocket ALU:
+The tag is an `isa::RegisterIndex`, because the core tags a request with its destination register. The operations have the numbers of the Rocket ALU, and the unit reads only the bits 0 to 2 of `func`:
 
-| `fn` bits 0 to 2 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+| `func` bits 0 to 2 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 | -- | -- | -- | -- | -- | -- | -- | -- | -- |
 | Operation | `MUL` | `MULH` | `MULHSU` | `MULHU` | `DIV` | `DIVU` | `REM` | `REMU` |
 
 The results are the results of the RISC-V `M` extension. A divide by zero gives all ones, and a remainder by zero gives the dividend. The signed divide of the most negative value by -1 gives the dividend, and its remainder is 0.
 
-The response is valid 5 cycles after the request for a multiply. For a divide, it is valid 34 cycles after the request. A negative operand of a signed divide adds one cycle, and a negative result adds one more cycle.
+The response of a multiply is valid `XLEN / MUL_UNROLL + 1` cycles after the request: 5 cycles in the core. The response of a divide is valid `XLEN / DIV_UNROLL + 2` cycles after the request: 34 cycles in the core. A negative operand of a signed divide adds one cycle, and a negative result adds one more cycle.
 
-The register `state` resets to the state `Ready`. The other registers have no reset value, as in the Rocket module. Thus `io_resp_bits_data` and `io_resp_bits_tag` show a free start value until the first operation.
+The registers are those of the Chisel module, with their widths and the encoding of `state`. Five have names that say what they hold: `tag` (the register `req`, of which the unit reads only the tag), `step` (`count`), `negate_result` (`neg_out`), `high_half` (`isHi`), and `result_in_high` (`resHi`). `state`, `divisor`, and `remainder` keep their names. The register `state` resets to the state `Ready`. The other registers have no reset value, as in the Rocket module. Thus `resp.data` shows a free start value until the first operation.
 
 ## `RocketALU`
 
@@ -534,7 +532,7 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of `muldiv.si`,
 - CI repeats no proof against the reference, because its text is not in the repository (#673).
 - `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
 - `Rocket` has the ports of the reference, not the full interface of the Chisel class (#813).
-- Only `IBuf` and `HellaCacheArbiter` follow [the hardware style guide](../../doc/guide/hardware-style.md). The other modules keep the flat ports and registers of the reference. `RVCExpander` keeps them for its own proof.
+- Only `IBuf`, `HellaCacheArbiter`, and `MulDiv` follow [the hardware style guide](../../doc/guide/hardware-style.md). The other modules keep the flat ports and registers of the reference. `RVCExpander` keeps them for its own proof.
 - The modules that do not follow the style guide yet write some values of the configuration as numbers. The rewrite of each module reads them from `config.si` ([issue #929](https://github.com/zarubaf/silicon/issues/929)). For example, the PMP registers of `CSRFile` are arrays of 8 entries, `[Bool; 8]` and `[UInt[30]; 8]` in `csr.si`. They wait for the rewrite of `CSRFile`, which reads `config::PMP_ENTRIES`.
 - The vectors of `ibuf.si` and `arbiter.si` keep the flat names, and a wrapper maps them to the records.
 - `csr` cannot be a stand-in of `Rocket` yet. The reference `CSRFile` has two clocks, and the port has one. 17 inputs and 144 outputs of the port have no partner in the reference (#801).

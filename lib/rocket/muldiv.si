@@ -5,8 +5,27 @@ import base as b;
 
 // `MulDiv`: a port of src/main/scala/rocket/Multiplier.scala (Apache-2.0 AND BSD-3-Clause).
 
-// The states of `MulDiv`. The tags are the encoding of the Chisel source, so a register map can
-// pair the state register with the state of the reference. The tag 4 has no use.
+// A request: the operation, the two operands, and a tag that the response gives back. The core
+// tags a request with its destination register.
+pub struct MultiplierReq {
+    // `fn` in Chisel, which is a keyword here.
+    func: alu::AluFn,
+    in1: config::XWord,
+    in2: config::XWord,
+    tag: isa::RegisterIndex,
+}
+
+// A response: the result and the tag of its request.
+pub struct MultiplierResp {
+    data: config::XWord,
+    tag: isa::RegisterIndex,
+}
+
+// The width of an operand.
+const W: Nat = config::XLEN;
+
+// The states of the unit. The tags are the encoding of the Chisel source, so that the proof
+// against the flat form pairs the state register bit for bit. The tag 4 has no use.
 enum Phase: UInt[3] {
     Ready = 0,
     NegateInputs = 1,
@@ -17,8 +36,30 @@ enum Phase: UInt[3] {
     DoneDivide = 7,
 }
 
-// One operation of `MulDiv`: a product or a quotient, which half of the result, and which operand
-// has a sign.
+// The operations of the `M` extension, with the codes `FN_MUL` to `FN_REMU` of the decode.
+enum MulDivFn: UInt[3] {
+    Mul = 0,
+    Mulh = 1,
+    Mulhsu = 2,
+    Mulhu = 3,
+    Div = 4,
+    Divu = 5,
+    Rem = 6,
+    Remu = 7,
+}
+
+// The operation of an ALU function. The multiplier and the divider read the column of the ALU
+// function of the decode, so the core sends the unit only the functions with the codes 0 to 7:
+// `FN_MUL` to `FN_REMU`, which are `Add` to `And` of `AluFn`. The bits 2 to 0 of such a code name
+// the operation, and its bits 4 and 3 are 0, so the unit does not read the bits 4 and 3. The low
+// bits of each other code name an operation too, as in Chisel.
+fn mul_div_fn(func: alu::AluFn) -> MulDivFn {
+    let code = reinterpret(UInt[5], func);
+    return reinterpret(MulDivFn, code[2:0]);
+}
+
+// What an operation asks of the unit: a product or a quotient, the high half of the result (the
+// high word of a product, or the remainder), and which operand has a sign.
 struct Operation {
     multiply: Bool,
     high: Bool,
@@ -26,10 +67,205 @@ struct Operation {
     signed_b: Bool,
 }
 
-// The operations by the low three bits of `fn`, in the numbers of the Rocket ALU: MUL, MULH,
-// MULHSU, MULHU, DIV, DIVU, REM, REMU. The Chisel table leaves the signs of MUL open, and its
-// decoder makes them signed. The low half of a product does not depend on them, but the state of
-// the unit does, so the port keeps them.
+// The Chisel table leaves the signs of `MUL` open, and its decoder makes them signed. The low half
+// of a product does not depend on them, but the state of the unit does, so the port keeps them.
+fn decode(op: MulDivFn) -> Operation {
+    return match (op) {
+        MulDivFn::Mul => Operation { multiply: true, high: false, signed_a: true, signed_b: true },
+        MulDivFn::Mulh => Operation { multiply: true, high: true, signed_a: true, signed_b: true },
+        MulDivFn::Mulhsu => Operation { multiply: true, high: true, signed_a: true, signed_b: false },
+        MulDivFn::Mulhu => Operation { multiply: true, high: true, signed_a: false, signed_b: false },
+        MulDivFn::Div => Operation { multiply: false, high: false, signed_a: true, signed_b: true },
+        MulDivFn::Divu => Operation { multiply: false, high: false, signed_a: false, signed_b: false },
+        MulDivFn::Rem => Operation { multiply: false, high: true, signed_a: true, signed_b: true },
+        MulDivFn::Remu => Operation { multiply: false, high: true, signed_a: false, signed_b: false },
+    };
+}
+
+// One step of the multiply. The low `M` bits of the multiplier, with the bit between the halves
+// above them, are a signed digit. The digit times the multiplicand, plus the running sum of the
+// high half, is the new sum. Its low `M` bits are final product bits: they go in at the top of the
+// low half, and the rest of the multiplier moves down by `M`. The bit between the halves becomes
+// `last_sign`, the sign of the next digit.
+fn multiply_step(comptime M: Nat, remainder: UInt[2 * W + 2], multiplicand: UInt[W + 1], last_sign: Bool) -> UInt[2 * W + 2] {
+    let P = W + M + 1;
+    let digit = reinterpret(SInt[M + 1], remainder[W] ## remainder[M - 1:0]);
+    let sum = reinterpret(SInt[W + 1], remainder[2 * W + 1:W + 1]);
+    let factor = reinterpret(SInt[W + 1], multiplicand);
+    // TODO(#937): a product of the full width.
+    let product = reinterpret(UInt[P], resize(SInt[P], digit) *% resize(SInt[P], factor) +% resize(SInt[P], sum));
+    return product[W + M:M] ## last_sign ## product[M - 1:0] ## remainder[W - 1:M];
+}
+
+// One step of the restoring divide: shift the partial remainder left by one bit, subtract the
+// divisor when it fits, and put the quotient bit in at the bottom.
+fn divide_step(remainder: UInt[2 * W + 2], divisor: UInt[W + 1]) -> UInt[2 * W + 2] {
+    // The top bit of the difference is set when the divisor does not fit.
+    let difference = remainder[2 * W:W] -% divisor;
+    let fits = !difference[W];
+    let upper = if (fits) { difference[W - 1:0] } else { remainder[2 * W - 1:W] };
+    return resize(UInt[2 * W + 2], upper ## remainder[W - 1:0] ## fits);
+}
+
+// TODO(#938): the `max` of `base`.
+comptime fn larger(x: Nat, y: Nat) -> Nat {
+    return if (x > y) { x } else { y };
+}
+
+// The multiplier and divider of the Rocket core: one operation at a time, in several cycles. A
+// multiply takes `MUL_UNROLL` bits of the multiplier in each cycle, and a divide takes
+// `DIV_UNROLL` quotient bits in each cycle. A request starts when the unit is ready. The response
+// stays valid until it is taken. `kill` drops the operation in progress.
+//
+// `remainder` holds the work of both operations. A multiply keeps the running sum in the high half,
+// and the rest of the multiplier and the low product bits in the low half. A divide shifts the
+// dividend left through it, and its `W + 1` steps leave the quotient in the low half and the
+// remainder in the high half. A signed divide first makes its operands positive, and it negates a
+// negative result at the end.
+//
+// The port fixes the other options of Chisel: no early end of a multiply or a divide, and operands
+// of 32 bits with no input `dw` and no output `full_data` (#813).
+pub module MulDiv() {
+    input req: b::Valid[MultiplierReq];
+    output req_ready: Bool;
+    input kill: Bool;
+    output resp: b::Valid[MultiplierResp];
+    input resp_ready: Bool;
+    let MUL_UNROLL = config::MUL_UNROLL;
+    let DIV_UNROLL = config::DIV_UNROLL;
+    let MUL_STEPS = W / MUL_UNROLL;
+    let DIV_END = W / DIV_UNROLL;
+    static_assert(W == 32, "MulDiv: an XLEN of 64 needs the input dw (#813)");
+    static_assert(MUL_UNROLL >= 1 && W % MUL_UNROLL == 0 && MUL_STEPS >= 2, "MulDiv: MUL_UNROLL divides XLEN, at most in halves");
+    static_assert(DIV_UNROLL >= 1 && DIV_UNROLL <= W, "MulDiv: DIV_UNROLL is from 1 to XLEN");
+
+    reg state: Phase = Phase::Ready;
+    // The register `req` in Chisel, of which the unit reads only the tag.
+    reg tag: isa::RegisterIndex = _;
+    // The cycles of the operation so far: `count` in Chisel.
+    reg step: UInt[b::index_width(larger(DIV_END + 1, MUL_STEPS))] = _;
+    // The result is negative: `neg_out` in Chisel.
+    reg negate_result: Bool = _;
+    // The operation asks for the high half of the result: `isHi` in Chisel.
+    reg high_half: Bool = _;
+    // The result is in the high half of `remainder` now: `resHi` in Chisel.
+    reg result_in_high: Bool = _;
+    // The divisor, and the multiplicand of a multiply.
+    reg divisor: UInt[W + 1] = _;
+    reg remainder: UInt[2 * W + 2] = _;
+
+    let ready = match (state) {
+        Phase::Ready => true,
+        _ => false,
+    };
+    // TODO(#936): one arm for the two states.
+    let done = match (state) {
+        Phase::DoneMultiply => true,
+        Phase::DoneDivide => true,
+        _ => false,
+    };
+    let start = ready && req.valid;
+    let op = decode(mul_div_fn(req.data.func));
+    let sign_a = op.signed_a && req.data.in1[W - 1];
+    let sign_b = op.signed_b && req.data.in2[W - 1];
+
+    // The result is the low half, or the high half above the bit between the halves.
+    let result = if (result_in_high) { remainder[2 * W:W + 1] } else { remainder[W - 1:0] };
+    let negated = resize(UInt[2 * W + 2], 0 -% result);
+    // The high half minus the divisor. In `NegateInputs` the high half is zero, so the difference
+    // negates the divisor, and the unit needs no adder of its own for that.
+    let difference = remainder[2 * W:W] -% divisor;
+
+    let multiply_end = step == MUL_STEPS - 1;
+    let divide_end = step == DIV_END;
+    // The last digit of a signed multiplier carries its sign.
+    let last_sign = step == MUL_STEPS - 2 && negate_result;
+    let multiplied = multiply_step(MUL_UNROLL, remainder, divisor, last_sign);
+    let mut steps = [UInt[2 * W + 2]; DIV_UNROLL]();
+    let mut partial: UInt[2 * W + 2] = remainder;
+    comptime for i in 0..DIV_UNROLL {
+        partial = divide_step(partial, divisor);
+        steps[i] = partial;
+    }
+    // The cycles of `DIV_UNROLL` steps can overshoot the `W + 1` steps of the divide. The last
+    // cycle then stops early.
+    let divided = if (divide_end) { steps[W % DIV_UNROLL] } else { steps[DIV_UNROLL - 1] };
+
+    // A new request wins over the end of a response or a kill, and both win over a step.
+    let first = if (op.multiply) {
+        Phase::Multiply
+    } else {
+        if (sign_a || sign_b) { Phase::NegateInputs } else { Phase::Divide }
+    };
+    let stop = (resp_ready && done) || kill;
+    let after = match (state) {
+        Phase::NegateInputs => Phase::Divide,
+        Phase::Multiply => if (multiply_end) { Phase::DoneMultiply } else { state },
+        Phase::Divide => if (divide_end) { if (negate_result) { Phase::NegateOutput } else { Phase::DoneDivide } } else { state },
+        Phase::NegateOutput => Phase::DoneDivide,
+        _ => state,
+    };
+    // TODO(#846): `else if`.
+    state := if (start) { first } else { if (stop) { Phase::Ready } else { after } };
+    tag := if (start) { req.data.tag } else { tag };
+    high_half := if (start) { op.high } else { high_half };
+    step := if (start) {
+        0
+    } else {
+        match (state) {
+            Phase::Multiply => step +% 1,
+            Phase::Divide => step +% 1,
+            _ => step,
+        }
+    };
+    remainder := if (start) {
+        resize(UInt[2 * W + 2], req.data.in1)
+    } else {
+        match (state) {
+            Phase::NegateInputs => if (remainder[W - 1]) { negated } else { remainder },
+            Phase::Multiply => multiplied,
+            Phase::Divide => divided,
+            Phase::NegateOutput => negated,
+            _ => remainder,
+        }
+    };
+    let negate_divisor = match (state) {
+        Phase::NegateInputs => divisor[W - 1],
+        _ => false,
+    };
+    divisor := if (start) {
+        sign_b ## req.data.in2
+    } else {
+        if (negate_divisor) { difference } else { divisor }
+    };
+    // In the first step of a divide the high half is zero, so the divisor fits only when it is
+    // zero. The quotient of a divide by zero is all ones, as RISC-V asks, so it stays positive.
+    let by_zero = match (state) {
+        Phase::Divide => step == 0 && !difference[W] && !high_half,
+        _ => false,
+    };
+    negate_result := if (start) {
+        if (op.high) { sign_a } else { sign_a != sign_b }
+    } else {
+        negate_result && !by_zero
+    };
+    result_in_high := if (start) {
+        false
+    } else {
+        match (state) {
+            Phase::Multiply => if (multiply_end) { high_half } else { result_in_high },
+            Phase::Divide => if (divide_end) { high_half } else { result_in_high },
+            Phase::NegateOutput => false,
+            _ => result_in_high,
+        }
+    };
+
+    req_ready := ready;
+    // TODO(#845): the type argument of `Valid` from its argument.
+    resp := b::Valid[MultiplierResp](MultiplierResp { data: result, tag }, done);
+}
+
+// The operations by the low three bits of `fn`, for `FlatMulDiv`.
 fn operation(code: UInt[3]) -> Operation {
     let table = [
         Operation(true, false, true, true),
@@ -42,147 +278,6 @@ fn operation(code: UInt[3]) -> Operation {
         Operation(false, true, false, false),
     ];
     return b::select(table, code);
-}
-
-// The `MulDiv` of the Rocket core as `TinyRocketConfig` configures it: operands of 32 bits, a
-// multiply that takes 8 bits of the multiplier in each cycle, a divide that takes 1 bit in each
-// cycle, and no early end. A request starts when the unit is ready. The response stays valid until
-// it is taken. `io_kill` drops the operation in progress.
-//
-// `remainder` holds the work of both operations. A multiply keeps the low product bits and the rest
-// of the multiplier in its low half, and the running sum in its high half. A divide shifts the
-// dividend left through it and puts each quotient bit in at the bottom.
-pub module MulDiv() {
-    output io_req_ready: Bool;
-    input io_req_valid: Bool;
-    input io_req_bits_fn: UInt[5];
-    input io_req_bits_in1: UInt[32];
-    input io_req_bits_in2: UInt[32];
-    input io_req_bits_tag: UInt[5];
-    input io_kill: Bool;
-    input io_resp_ready: Bool;
-    output io_resp_valid: Bool;
-    output io_resp_bits_data: UInt[32];
-    output io_resp_bits_tag: UInt[5];
-
-    reg state: Phase = Phase::Ready;
-    reg req_tag: UInt[5] = _;
-    reg count: UInt[6] = _;
-    reg neg_out: Bool = _;
-    reg is_hi: Bool = _;
-    reg res_hi: Bool = _;
-    reg divisor: UInt[33] = _;
-    reg remainder: UInt[66] = _;
-
-    let ready = match (state) {
-        Phase::Ready => true,
-        _ => false,
-    };
-    let done = match (state) {
-        Phase::DoneMultiply => true,
-        Phase::DoneDivide => true,
-        _ => false,
-    };
-    let start = ready && io_req_valid;
-    let op = operation(io_req_bits_fn[2:0]);
-    let sign_a = op.signed_a && io_req_bits_in1[31];
-    let sign_b = op.signed_b && io_req_bits_in2[31];
-
-    // The result is the low word, or the 32 bits above the bit 32.
-    let result = if (res_hi) { remainder[64:33] } else { remainder[31:0] };
-    let negated = resize(UInt[66], 0 -% result);
-    // The upper part minus the divisor. Its top bit is set when the divisor does not fit.
-    let difference = remainder[64:32] -% divisor;
-    let fits = !difference[32];
-
-    // A multiply step: 8 multiplier bits with their sign bit, times the multiplicand, plus the sum.
-    let digit = reinterpret(SInt[9], remainder[32] ## remainder[7:0]);
-    let sum = reinterpret(SInt[33], remainder[65:33]);
-    let step = resize(SInt[41], digit) *% resize(SInt[41], reinterpret(SInt[33], divisor)) +% resize(SInt[41], sum);
-    let product = reinterpret(UInt[41], step);
-    // The last digit of a signed multiplier carries its sign into the next step.
-    let carry = count == 2 && neg_out;
-    let low = product[7:0] ## remainder[31:8];
-    let multiplied = product[40:8] ## carry ## low;
-
-    // A divide step: shift left by one, subtract when the divisor fits, and put in the quotient bit.
-    let upper = if (fits) { difference[31:0] } else { remainder[63:32] };
-    let divided = resize(UInt[66], upper ## remainder[31:0] ## fits);
-
-    let multiply_end = count == 3;
-    let divide_end = count == 32;
-
-    // A new request wins over the end of a response or a kill, and both win over a step.
-    let first = if (op.multiply) {
-        Phase::Multiply
-    } else {
-        if (sign_a || sign_b) { Phase::NegateInputs } else { Phase::Divide }
-    };
-    let stop = (io_resp_ready && done) || io_kill;
-    let after = match (state) {
-        Phase::NegateInputs => Phase::Divide,
-        Phase::Multiply => if (multiply_end) { Phase::DoneMultiply } else { state },
-        Phase::Divide => if (divide_end) { if (neg_out) { Phase::NegateOutput } else { Phase::DoneDivide } } else { state },
-        Phase::NegateOutput => Phase::DoneDivide,
-        _ => state,
-    };
-    state := if (start) { first } else { if (stop) { Phase::Ready } else { after } };
-    req_tag := if (start) { io_req_bits_tag } else { req_tag };
-    is_hi := if (start) { op.high } else { is_hi };
-    count := if (start) {
-        0
-    } else {
-        match (state) {
-            Phase::Multiply => count +% 1,
-            Phase::Divide => count +% 1,
-            _ => count,
-        }
-    };
-    remainder := if (start) {
-        resize(UInt[66], io_req_bits_in1)
-    } else {
-        match (state) {
-            Phase::NegateInputs => if (remainder[31]) { negated } else { remainder },
-            Phase::Multiply => multiplied,
-            Phase::Divide => divided,
-            Phase::NegateOutput => negated,
-            _ => remainder,
-        }
-    };
-    let negate_divisor = match (state) {
-        Phase::NegateInputs => divisor[31],
-        _ => false,
-    };
-    divisor := if (start) {
-        sign_b ## io_req_bits_in2
-    } else {
-        if (negate_divisor) { difference } else { divisor }
-    };
-    // A divide by zero leaves the quotient positive: all ones, as RISC-V asks.
-    let by_zero = match (state) {
-        Phase::Divide => count == 0 && fits && !is_hi,
-        _ => false,
-    };
-    neg_out := if (start) {
-        if (op.high) { sign_a } else { sign_a != sign_b }
-    } else {
-        neg_out && !by_zero
-    };
-    res_hi := if (start) {
-        false
-    } else {
-        match (state) {
-            Phase::Multiply => if (multiply_end) { is_hi } else { res_hi },
-            Phase::Divide => if (divide_end) { is_hi } else { res_hi },
-            Phase::NegateOutput => false,
-            _ => res_hi,
-        }
-    };
-
-    io_req_ready := ready;
-    io_resp_valid := done;
-    io_resp_bits_data := result;
-    io_resp_bits_tag := req_tag;
 }
 
 // `MulDiv` with its flat ports, for its tests while the module moves to records (#932).
