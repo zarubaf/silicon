@@ -1,0 +1,17 @@
+# The flat `BreakpointUnit` before the records against `BreakpointUnit(1)` with its records. Each flat
+# port pairs with the leaf of a record port, and a code pairs with the tag of its enum.
+port io_status_debug status_debug
+port io_bp_0_control_action bp$0e$control$action$tag
+port io_bp_0_control_tmatch bp$0e$control$tmatch$tag
+port io_bp_0_control_x bp$0e$control$x
+port io_bp_0_control_w bp$0e$control$w
+port io_bp_0_control_r bp$0e$control$r
+port io_bp_0_address bp$0e$address
+port io_pc pc
+port io_ea ea
+port io_xcpt_if xcpt$fetch
+port io_xcpt_ld xcpt$load
+port io_xcpt_st xcpt$store
+port io_debug_if debug$fetch
+port io_debug_ld debug$load
+port io_debug_st debug$store
