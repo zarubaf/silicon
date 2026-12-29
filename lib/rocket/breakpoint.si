@@ -55,3 +55,36 @@ pub module BreakpointUnit() domains() {
     io_debug_ld := r && debug;
     io_debug_st := w && debug;
 }
+
+// `BreakpointUnit` with its flat ports, for its tests while the module moves to records (#940).
+pub module FlatBreakpointUnit() domains() {
+    input io_status_debug: Bool;
+    input io_bp_0_control_action: Bool;
+    input io_bp_0_control_tmatch: UInt[2];
+    input io_bp_0_control_x: Bool;
+    input io_bp_0_control_w: Bool;
+    input io_bp_0_control_r: Bool;
+    input io_bp_0_address: UInt[32];
+    input io_pc: UInt[32];
+    input io_ea: UInt[32];
+    output io_xcpt_if: Bool;
+    output io_xcpt_ld: Bool;
+    output io_xcpt_st: Bool;
+    output io_debug_if: Bool;
+    output io_debug_ld: Bool;
+    output io_debug_st: Bool;
+
+    let tmatch = io_bp_0_control_tmatch;
+    let address = io_bp_0_address;
+    let enabled = !io_status_debug;
+    let x = enabled && io_bp_0_control_x && address_match(tmatch, address, io_pc);
+    let r = enabled && io_bp_0_control_r && address_match(tmatch, address, io_ea);
+    let w = enabled && io_bp_0_control_w && address_match(tmatch, address, io_ea);
+    let debug = io_bp_0_control_action;
+    io_xcpt_if := x && !debug;
+    io_xcpt_ld := r && !debug;
+    io_xcpt_st := w && !debug;
+    io_debug_if := x && debug;
+    io_debug_ld := r && debug;
+    io_debug_st := w && debug;
+}
