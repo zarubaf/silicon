@@ -12,7 +12,7 @@ module Unit() {
     output io_resp_valid: Bool;
     output io_resp_bits_data: UInt[32];
     output io_resp_bits_tag: UInt[5];
-    instance m = r::MulDiv();
+    instance m = r::FlatMulDiv();
     m.io_req_valid := io_req_valid;
     m.io_req_bits_fn := io_req_bits_fn;
     m.io_req_bits_in1 := io_req_bits_in1;
