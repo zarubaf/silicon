@@ -165,6 +165,10 @@ Name a number that occurs two or more times. Name a number that a reader cannot 
 
 Before: `(word.pc & UPPER_PARCEL) != 0`, with `const UPPER_PARCEL: UInt[32] = 2;`. After: `resp.pc[1]`.
 
+Give each variant of a code its upstream value as its tag. The tag is then the one place of the encoding, and a table that produces the code names the variant. Select on a function with a `match` over the variants.
+
+An encoding can give a bit of a code a meaning that the logic reads for each value, also for a value with no variant. A `match` gives one result to all values with no variant, so it cannot keep that logic. Write a named function next to the enum for each such bit, with a comment that states the rule. The datapath then calls the name, and the bit position appears only in that function. `is_sub` of `RocketALU` in [`lib/rocket/alu.si`](../../lib/rocket/alu.si) reads the bit 3 of `AluFn`. A pair of `cargo xtask sec` cannot assume that an input holds only the declared codes (#934). Thus the rewrite keeps the result of each code.
+
 Give a number its width with the receiver form of ADR 0050, `0x13.u(7)`. Do not write the plain call `u(0x13, 7)`. Where the use gives the type, write the plain number: `let size: Parcels = if (rvc) { 1 } else { 2 };`.
 
 Do not name an import alias `u` or `s` in a file that uses the width call. An import alias is a name in the item scope of the file. It hides the prelude function after the dot, as an item does. Thus `import util as u;` makes each `0.u(2)` of the file `S003`: "`u` names a package, not a function". Write `import util as util;`.
