@@ -1,0 +1,8 @@
+# The flat `RVCExpander` against the `RVCExpander` with records. Each flat port pairs with the leaf
+# of a record port. `io_in` is `raw`, because `in` is a keyword.
+port io_in raw
+port io_out_bits out$bits
+port io_out_rd out$rd
+port io_out_rs1 out$rs1
+port io_out_rs2 out$rs2
+port io_rvc rvc

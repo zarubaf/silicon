@@ -1,0 +1,14 @@
+# The flat `RVCExpander` of f424c2ab, the last commit that changed `rvc.si`, against the
+# `RVCExpander` with its records, with the package directory as the root of the subject. The `port`
+# lines of the map pair each flat port with the leaf of a record port. The module has no clock.
+map = "map.txt"
+
+[reference]
+file = "../designs/rvc_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "RVCExpander()"
+
+[subject]
+file = "../../../lib/rocket/"
+deps = "../../../lib/rocket.deps"
+top = "RVCExpander()"
