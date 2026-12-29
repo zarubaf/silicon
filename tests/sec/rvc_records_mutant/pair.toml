@@ -1,0 +1,12 @@
+# `rvc_records` against a top whose C.LW expands with the `funct3` of LD.
+map = "map.txt"
+
+[reference]
+file = "../designs/rvc_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "RVCExpander()"
+
+[subject]
+file = "../designs/rvc_records_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Expander()"

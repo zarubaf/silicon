@@ -1,0 +1,13 @@
+# `rvc_records` with the engine `abc pdr` alone, so that both engines prove the pair.
+map = "map.txt"
+engines = ["abc pdr"]
+
+[reference]
+file = "../designs/rvc_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "RVCExpander()"
+
+[subject]
+file = "../../../lib/rocket/"
+deps = "../../../lib/rocket.deps"
+top = "RVCExpander()"
