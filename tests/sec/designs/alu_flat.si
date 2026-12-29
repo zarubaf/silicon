@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
-// The `RocketALU` of the package `rocket` at commit f424c2ab, the last commit that changed it before
-// its function code became an enum: the flat names of the Chisel class and the code as a number.
-// The text below this header is the member `alu.si` of that commit. The pair `alu_enum` proves the `RocketALU` with the enum
-// equal to this copy.
+// The `RocketALU` of the package `rocket` at commit f424c2ab, the last commit that changed it
+// before its function code became an enum: the flat names of the Chisel class and the code as a
+// number. The text below this header is the member `alu.si` of that commit. The pair `alu_enum`
+// proves the `RocketALU` with the enum equal to this copy.
 import base as b;
 
 // `RocketALU`: a port of src/main/scala/rocket/ALU.scala (Apache-2.0 AND BSD-3-Clause).
