@@ -1,0 +1,17 @@
+# `muldiv_records` against a top that swaps the two operands of a request of `MULHSU`, whose
+# operands have different signs.
+map = "map.txt"
+
+[reference]
+file = "../designs/muldiv_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "MulDiv()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/muldiv_records_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Unit()"
+clock = "clock$0clk"
+reset = "clock$0rst"
