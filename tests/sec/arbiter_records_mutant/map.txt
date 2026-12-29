@@ -6,7 +6,7 @@ port io_requestor_0_req_bits_tag requestor$0e$req$data$tag
 port io_requestor_0_req_bits_cmd requestor$0e$req$data$cmd
 port io_requestor_0_req_bits_size requestor$0e$req$data$size
 port io_requestor_0_req_bits_signed requestor$0e$req$data$signed
-port io_requestor_0_req_bits_dprv requestor$0e$req$data$dprv
+port io_requestor_0_req_bits_dprv requestor$0e$req$data$dprv$tag
 port io_requestor_0_req_bits_dv requestor$0e$req$data$dv
 port io_requestor_0_req_bits_phys requestor$0e$req$data$phys
 port io_requestor_0_req_bits_no_resp requestor$0e$req$data$no_resp
@@ -30,7 +30,7 @@ port io_requestor_0_resp_bits_tag requestor_back$0e$resp$data$tag
 port io_requestor_0_resp_bits_cmd requestor_back$0e$resp$data$cmd
 port io_requestor_0_resp_bits_size requestor_back$0e$resp$data$size
 port io_requestor_0_resp_bits_signed requestor_back$0e$resp$data$signed
-port io_requestor_0_resp_bits_dprv requestor_back$0e$resp$data$dprv
+port io_requestor_0_resp_bits_dprv requestor_back$0e$resp$data$dprv$tag
 port io_requestor_0_resp_bits_dv requestor_back$0e$resp$data$dv
 port io_requestor_0_resp_bits_data requestor_back$0e$resp$data$data
 port io_requestor_0_resp_bits_mask requestor_back$0e$resp$data$mask
@@ -69,7 +69,7 @@ port io_requestor_1_req_bits_tag requestor$1e$req$data$tag
 port io_requestor_1_req_bits_cmd requestor$1e$req$data$cmd
 port io_requestor_1_req_bits_size requestor$1e$req$data$size
 port io_requestor_1_req_bits_signed requestor$1e$req$data$signed
-port io_requestor_1_req_bits_dprv requestor$1e$req$data$dprv
+port io_requestor_1_req_bits_dprv requestor$1e$req$data$dprv$tag
 port io_requestor_1_req_bits_dv requestor$1e$req$data$dv
 port io_requestor_1_req_bits_phys requestor$1e$req$data$phys
 port io_requestor_1_req_bits_no_resp requestor$1e$req$data$no_resp
@@ -93,7 +93,7 @@ port io_requestor_1_resp_bits_tag requestor_back$1e$resp$data$tag
 port io_requestor_1_resp_bits_cmd requestor_back$1e$resp$data$cmd
 port io_requestor_1_resp_bits_size requestor_back$1e$resp$data$size
 port io_requestor_1_resp_bits_signed requestor_back$1e$resp$data$signed
-port io_requestor_1_resp_bits_dprv requestor_back$1e$resp$data$dprv
+port io_requestor_1_resp_bits_dprv requestor_back$1e$resp$data$dprv$tag
 port io_requestor_1_resp_bits_dv requestor_back$1e$resp$data$dv
 port io_requestor_1_resp_bits_data requestor_back$1e$resp$data$data
 port io_requestor_1_resp_bits_mask requestor_back$1e$resp$data$mask
@@ -132,7 +132,7 @@ port io_mem_req_bits_tag cache$req$data$tag
 port io_mem_req_bits_cmd cache$req$data$cmd
 port io_mem_req_bits_size cache$req$data$size
 port io_mem_req_bits_signed cache$req$data$signed
-port io_mem_req_bits_dprv cache$req$data$dprv
+port io_mem_req_bits_dprv cache$req$data$dprv$tag
 port io_mem_req_bits_dv cache$req$data$dv
 port io_mem_req_bits_phys cache$req$data$phys
 port io_mem_req_bits_no_resp cache$req$data$no_resp
@@ -156,7 +156,7 @@ port io_mem_resp_bits_tag cache_back$resp$data$tag
 port io_mem_resp_bits_cmd cache_back$resp$data$cmd
 port io_mem_resp_bits_size cache_back$resp$data$size
 port io_mem_resp_bits_signed cache_back$resp$data$signed
-port io_mem_resp_bits_dprv cache_back$resp$data$dprv
+port io_mem_resp_bits_dprv cache_back$resp$data$dprv$tag
 port io_mem_resp_bits_dv cache_back$resp$data$dv
 port io_mem_resp_bits_data cache_back$resp$data$data
 port io_mem_resp_bits_mask cache_back$resp$data$mask
