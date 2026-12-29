@@ -205,3 +205,20 @@ pub module RVCExpander() domains() {
     io_out_rs2 := expanded.rs2;
     io_rvc := is_compressed(io_in);
 }
+
+// `RVCExpander` with its flat ports, for its tests while the module moves to records (#948).
+pub module FlatRVCExpander() domains() {
+    input io_in: UInt[32];
+    output io_out_bits: UInt[32];
+    output io_out_rd: UInt[5];
+    output io_out_rs1: UInt[5];
+    output io_out_rs2: UInt[5];
+    output io_rvc: Bool;
+
+    let expanded = expand(io_in);
+    io_out_bits := expanded.bits;
+    io_out_rd := expanded.rd;
+    io_out_rs1 := expanded.rs1;
+    io_out_rs2 := expanded.rs2;
+    io_rvc := is_compressed(io_in);
+}
