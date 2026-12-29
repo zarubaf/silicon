@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+// A member of the package `rocket`: the names of the RISC-V specification that two or more members
+// read. This member is the own text of the project. It ports no upstream file.
+
+// A privilege level of the privileged specification. The specification reserves the level 2, which
+// upstream names `H`.
+pub enum Privilege: UInt[2] {
+    User = 0,
+    Supervisor = 1,
+    Reserved = 2,
+    Machine = 3,
+}
