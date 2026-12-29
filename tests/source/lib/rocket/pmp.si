@@ -11,7 +11,7 @@ module Pmp() domains() {
     output allow_r: Bool;
     output allow_w: Bool;
     output allow_x: Bool;
-    instance u = r::PMPChecker();
+    instance u = r::FlatPMPChecker();
     u.io_prv := prv;
     u.io_addr := address;
     u.io_pmp_0_cfg_l := cfg[0][7];

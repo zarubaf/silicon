@@ -131,7 +131,7 @@ module Pmp() {
     output io_r: Bool;
     output io_w: Bool;
     output io_x: Bool;
-    instance u = r::PMPChecker();
+    instance u = r::FlatPMPChecker();
     u.io_prv := io_prv;
     u.io_pmp_0_cfg_l := io_pmp_0_cfg_l;
     u.io_pmp_0_cfg_a := io_pmp_0_cfg_a;
