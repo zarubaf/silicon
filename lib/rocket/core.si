@@ -312,12 +312,12 @@ fn check_exceptions(comptime N: Nat, causes: [b::Valid[config::XWord]; N])
 // core, with the function `priority_arbiter` of the package `util`. The input 0 has the priority.
 module LLWBArbiter() domains() {
     // `in` upstream, a keyword of Silicon.
-    input raw: [b::Valid[LLWB]; LLWB_SOURCES];
-    output raw_ready: [Bool; LLWB_SOURCES];
+    input requests: [b::Valid[LLWB]; LLWB_SOURCES];
+    output requests_ready: [Bool; LLWB_SOURCES];
     output out: b::Valid[LLWB];
     input out_ready: Bool;
-    let arbitration = util::priority_arbiter(LLWB, LLWB_SOURCES, raw, out_ready);
-    raw_ready := arbitration.ready;
+    let arbitration = util::priority_arbiter(LLWB, LLWB_SOURCES, requests, out_ready);
+    requests_ready := arbitration.ready;
     out := arbitration.out;
 }
 
@@ -595,9 +595,9 @@ pub module Rocket() {
     // unit, so the inputs 1 and 2 are off.
     let div_wb = b::Valid[LLWB](LLWB(div.resp.data.data, div.resp.data.tag), div.resp.valid);
     let off = b::Valid[LLWB]();
-    ll_arb.raw := [div_wb, off, off];
+    ll_arb.requests := [div_wb, off, off];
     ll_arb.out_ready := !wb_wxd && !ll_replay;
-    div.resp_ready := ll_arb.raw_ready[0];
+    div.resp_ready := ll_arb.requests_ready[0];
     let ll_wdata = ll_arb.out.data.data;
     let ll_waddr = if (ll_replay) { dmem_resp_tag.waddr } else { ll_arb.out.data.tag };
     let ll_wen = ll_replay || (!wb_wxd && ll_arb.out.valid);
