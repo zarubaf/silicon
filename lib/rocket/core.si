@@ -537,10 +537,8 @@ pub module Rocket() {
         || (ex_ctrl.div && !div.req_ready);
     let replay_ex_load_use = wb_dcache_miss && ex_reg.load_use;
     let replay_ex = ex_reg.replay || (ex_reg.valid && (replay_ex_structural || replay_ex_load_use));
-    let ex_slow_bypass = match (ex_ctrl.mem_cmd) {
-        hellacache::MemoryCommand::Xsc => true,
-        _ => ex_reg.mem_size < WORD_SIZE,
-    };
+    let ex_sc = match (ex_ctrl.mem_cmd) { hellacache::MemoryCommand::Xsc => true, _ => false };
+    let ex_slow_bypass = ex_sc || ex_reg.mem_size < WORD_SIZE;
     let ex_xcpt = ex_reg.xcpt_interrupt || ex_reg.xcpt;
 
     // The memory stage.
