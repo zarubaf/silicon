@@ -12,6 +12,16 @@ import util as util;
 // `StoreGen` of src/main/scala/rocket/AMOALU.scala (Apache-2.0 AND BSD-3-Clause). Its decode is
 // in the member `decode`.
 
+// The registers that an instruction reads, `id_raddr` upstream: `rs1` and `rs2`.
+const READ_PORTS: Nat = 2;
+// The sources of a bypass, `bypass_sources` upstream: x0, the execute stage, the memory stage, and
+// the load data of the memory stage.
+const BYPASS_SOURCES: Nat = 4;
+const BYPASS_INDEX_BITS: Nat = b::index_width(BYPASS_SOURCES);
+type BypassIndex = UInt[BYPASS_INDEX_BITS];
+// The bits of a register read above the bits that share a register with a bypass index.
+type OperandMsb = UInt[config::XLEN - BYPASS_INDEX_BITS];
+
 // The registers of the execute stage, `ex_reg_*` upstream, with the fields that this configuration
 // reads.
 struct ExReg {
@@ -29,9 +39,9 @@ struct ExReg {
     raw_inst: isa::InstructionWord,
     // For each operand: whether it takes a bypass, the source of the bypass or the low bits of
     // the read of the register file, and the high bits of that read.
-    rs_bypass: [Bool; 2],
-    rs_lsb: [UInt[2]; 2],
-    rs_msb: [UInt[30]; 2],
+    rs_bypass: [Bool; READ_PORTS],
+    rs_lsb: [BypassIndex; READ_PORTS],
+    rs_msb: [OperandMsb; READ_PORTS],
 }
 
 // The registers of the memory stage, `mem_reg_*` upstream, with the fields that this
@@ -72,6 +82,21 @@ struct WbReg {
     inst: isa::InstructionWord,
     raw_inst: isa::InstructionWord,
     wdata: config::XWord,
+}
+
+// A source of a bypass: whether it holds a write of the register `waddr`, and the data of that
+// write.
+struct BypassSource {
+    valid: Bool,
+    waddr: isa::RegisterIndex,
+    data: config::XWord,
+}
+
+// One operand that the execute stage takes from the decode stage, as `ExReg` holds it.
+struct Operand {
+    bypass: Bool,
+    lsb: BypassIndex,
+    msb: OperandMsb,
 }
 
 // Whether the format `sel` is `format`, and whether the memory command `cmd` is `command`. An enum
@@ -145,26 +170,37 @@ fn pending(sboard: UInt[32], ll_wen: Bool, ll_waddr: UInt[5], rd: UInt[5]) -> Bo
     return (sboard >> rd)[0] && !(ll_wen && ll_waddr == rd);
 }
 
-// One operand of the execute stage: a bypass and its source, or the read of the register file.
-struct Operand {
-    bypass: Bool,
-    lsb: UInt[2],
-    msb: UInt[30],
-    from_rf: Bool,
+// The first bypass source that holds a write of `raddr`: its index, and whether one does. With no
+// such source the index is the last, as the Chisel `PriorityEncoder` gives it.
+// TODO(#924): the flags as a projection of the sources.
+fn bypass_hit(sources: [BypassSource; BYPASS_SOURCES], raddr: isa::RegisterIndex)
+    -> b::Valid[BypassIndex] {
+    let mut matches = [Bool; BYPASS_SOURCES]();
+    comptime for i in 0..BYPASS_SOURCES {
+        matches[i] = sources[i].valid && sources[i].waddr == raddr;
+    }
+    let first = b::priority_encode(matches);
+    let last: BypassIndex = BYPASS_SOURCES - 1;
+    return b::Valid[BypassIndex](if (first.valid) { first.data } else { last }, first.valid);
 }
 
-// The bypass sources are x0, the execute stage, the memory stage, and the load data of the memory
-// stage. The first source that matches wins, as the Chisel `PriorityEncoder` gives it.
-fn operand(raddr: UInt[5], ren: Bool, rs: UInt[32], valid: [Bool; 4], addr: [UInt[5]; 4]) -> Operand {
-    let f0 = valid[0] && addr[0] == raddr;
-    let f1 = valid[1] && addr[1] == raddr;
-    let f2 = valid[2] && addr[2] == raddr;
-    let f3 = valid[3] && addr[3] == raddr;
-    let bypass = f0 || f1 || f2 || f3;
-    let src: UInt[2] = if (f0) { 0 } else { if (f1) { 1 } else { if (f2) { 2 } else { 3 } } };
-    let from_rf = ren && !bypass;
-    let lsb = if (from_rf) { rs[1:0] } else { src };
-    return Operand(bypass, lsb, rs[31:2], from_rf);
+// A word as an operand with no bypass.
+fn word_operand(x: config::XWord) -> Operand {
+    return Operand {
+        bypass: false,
+        lsb: x[BYPASS_INDEX_BITS - 1:0],
+        msb: x[config::XLEN - 1:BYPASS_INDEX_BITS],
+    };
+}
+
+// The operand of the register `raddr`: a bypass from a source, or the read `rs` of the register
+// file when the instruction reads the register (`ren`). Without either, the high bits keep their
+// value `msb`.
+fn operand(sources: [BypassSource; BYPASS_SOURCES], raddr: isa::RegisterIndex, ren: Bool,
+    rs: config::XWord, msb: OperandMsb) -> Operand {
+    let hit = bypass_hit(sources, raddr);
+    let bypassed = Operand { bypass: hit.valid, lsb: hit.data, msb };
+    return if (ren && !hit.valid) { word_operand(rs) } else { bypassed };
 }
 
 // The PMP entry `i` of the CSR file as the outputs `io_ptw_pmp_i_*`.
@@ -324,13 +360,12 @@ pub module Rocket() {
     let id_raw_inst = id.raw;
     let id_rvc = id.rvc;
     let id_ctrl = decode::decode_completed(id_inst);
-    let id_raddr1 = id.inst.rs1;
-    let id_raddr2 = id.inst.rs2;
+    let id_raddr = [id.inst.rs1, id.inst.rs2];
     let id_waddr = id.inst.rd;
     let misa = csr.status.isa;
     let id_csr_en = csr::writes(id_ctrl.csr);
     let id_system_insn = csr::is_system(id_ctrl.csr);
-    let id_csr_ren = sets_or_clears(id_ctrl.csr) && id_raddr1 == 0;
+    let id_csr_ren = sets_or_clears(id_ctrl.csr) && id_raddr[0] == 0;
     let id_csr = if (id_system_insn && id_ctrl.mem_val) {
         csr::CSRCommand::None
     } else {
@@ -373,33 +408,26 @@ pub module Rocket() {
         bpu.debug.fetch, bpu.xcpt.fetch, id.xcpt0.pf, id.xcpt0.gf, id.xcpt0.ae, id.xcpt1.pf, id.xcpt1.gf, id.xcpt1.ae,
         id_virtual_insn, true]);
 
-    // The sources of a bypass: x0, the execute stage, the memory stage, and the load data of the
-    // memory stage (`fastLoadWord`).
+    // The sources of a bypass, in the order of their priority. The decode stage finds the writer of
+    // a register among the later stages. The execute stage reads the data one cycle later, when the
+    // writer has moved one stage on.
     let ex_waddr = isa::rd(ex_reg.inst);
     let mem_waddr = isa::rd(mem_reg.inst);
     let wb_waddr = isa::rd(wb_reg.inst);
-    let bypass_valid = [
-        true,
-        ex_reg.valid && ex_ctrl.wxd,
-        mem_reg.valid && mem_ctrl.wxd && !mem_ctrl.mem_val,
-        mem_reg.valid && mem_ctrl.wxd,
+    let bypass_sources = [
+        BypassSource(true, 0, 0),
+        BypassSource(ex_reg.valid && ex_ctrl.wxd, ex_waddr, mem_reg.wdata),
+        BypassSource(mem_reg.valid && mem_ctrl.wxd && !mem_ctrl.mem_val, mem_waddr, wb_reg.wdata),
+        BypassSource(mem_reg.valid && mem_ctrl.wxd, mem_waddr, io_dmem_resp_bits_data_word_bypass),
     ];
-    let bypass_addr = [0, ex_waddr, mem_waddr, mem_waddr];
-    let bypass_mux = [0, mem_reg.wdata, wb_reg.wdata, io_dmem_resp_bits_data_word_bypass];
 
     // The execute stage.
-    let ex_rs = [
-        if (ex_reg.rs_bypass[0]) {
-            b::select(UInt[32], 2, bypass_mux, ex_reg.rs_lsb[0])
-        } else {
-            ex_reg.rs_msb[0] ## ex_reg.rs_lsb[0]
-        },
-        if (ex_reg.rs_bypass[1]) {
-            b::select(UInt[32], 2, bypass_mux, ex_reg.rs_lsb[1])
-        } else {
-            ex_reg.rs_msb[1] ## ex_reg.rs_lsb[1]
-        },
-    ];
+    let mut ex_rs = [config::XWord; READ_PORTS]();
+    comptime for i in 0..READ_PORTS {
+        let bypassed = b::select(bypass_sources, ex_reg.rs_lsb[i]).data;
+        let read = ex_reg.rs_msb[i] ## ex_reg.rs_lsb[i];
+        ex_rs[i] = if (ex_reg.rs_bypass[i]) { bypassed } else { read };
+    }
     let ex_imm = imm_gen(ex_ctrl.sel_imm, ex_reg.inst);
     let ex_op1 = match (ex_ctrl.sel_alu1) {
         decode::Alu1Sel::Rs1 => ex_rs[0],
@@ -549,19 +577,16 @@ pub module Rocket() {
         }
     };
     rf := b::update(UInt[32], 31, 5, rf, ~rf_waddr, rf_wdata, rf_wen && rf_waddr != 0);
-    // A read gives the data of a write in the same cycle. The read of x0 has no use: the bypass
-    // source 0 serves it.
-    let id_rs = [rf_read(rf, rf_wen, rf_waddr, rf_wdata, id_raddr1), rf_read(rf, rf_wen, rf_waddr, rf_wdata, id_raddr2)];
 
     // The hazards of the decode stage.
-    let t_rs1 = id_ctrl.rxs1 && id_raddr1 != 0;
-    let t_rs2 = id_ctrl.rxs2 && id_raddr2 != 0;
+    let t_rs1 = id_ctrl.rxs1 && id_raddr[0] != 0;
+    let t_rs2 = id_ctrl.rxs2 && id_raddr[1] != 0;
     let t_rd = id_ctrl.wxd && id_waddr != 0;
-    let hazard = hits(t_rs1, id_raddr1, t_rs2, id_raddr2, t_rd, id_waddr, ex_waddr);
+    let hazard = hits(t_rs1, id_raddr[0], t_rs2, id_raddr[1], t_rd, id_waddr, ex_waddr);
     // The scoreboard reads 0 for x0.
     let sboard_read = sboard & 0xFFFFFFFE;
-    let id_sboard_hazard = (t_rs1 && pending(sboard_read, ll_wen, ll_waddr, id_raddr1))
-        || (t_rs2 && pending(sboard_read, ll_wen, ll_waddr, id_raddr2))
+    let id_sboard_hazard = (t_rs1 && pending(sboard_read, ll_wen, ll_waddr, id_raddr[0]))
+        || (t_rs2 && pending(sboard_read, ll_wen, ll_waddr, id_raddr[1]))
         || (t_rd && pending(sboard_read, ll_wen, ll_waddr, id_waddr));
     let ex_cannot_bypass = csr::is_command(ex_ctrl.csr) || ex_ctrl.jalr || ex_ctrl.mem_val
         || ex_ctrl.mul || ex_ctrl.div || ex_ctrl.fp || ex_ctrl.rocc;
@@ -571,11 +596,11 @@ pub module Rocket() {
         || (mem_ctrl.mem_val && mem_reg.slow_bypass) || mem_ctrl.mul || mem_ctrl.div || mem_ctrl.fp
         || mem_ctrl.rocc || mem_ctrl.vec;
     let data_hazard_mem = mem_ctrl.wxd
-        && hits(t_rs1, id_raddr1, t_rs2, id_raddr2, t_rd, id_waddr, mem_waddr);
+        && hits(t_rs1, id_raddr[0], t_rs2, id_raddr[1], t_rd, id_waddr, mem_waddr);
     let id_mem_hazard = mem_reg.valid && data_hazard_mem && mem_cannot_bypass;
     let id_load_use = mem_reg.valid && data_hazard_mem && mem_ctrl.mem_val;
     let data_hazard_wb = wb_ctrl.wxd
-        && hits(t_rs1, id_raddr1, t_rs2, id_raddr2, t_rd, id_waddr, wb_waddr);
+        && hits(t_rs1, id_raddr[0], t_rs2, id_raddr[1], t_rd, id_waddr, wb_waddr);
     let id_wb_hazard = wb_reg.valid && data_hazard_wb && wb_set_sboard;
 
     // The data cache counts as blocked from a refused request until the cycle after a grant.
@@ -642,22 +667,21 @@ pub module Rocket() {
         csr: id_csr,
         ..id_ctrl
     };
-    let id_mem_size = if (fence_cmd) { (id_raddr2 != 0) ## (id_raddr1 != 0) } else { id_inst[13:12] };
+    let id_mem_size = if (fence_cmd) { (id_raddr[1] != 0) ## (id_raddr[0] != 0) } else { id_inst[13:12] };
 
-    // The operands of the execute stage: a bypass source, or the read of the register file. An
-    // illegal instruction puts its bits into the first operand, for `mtval`. The high bits of an
-    // operand change only with these bits or with a read of the register file.
-    let bad_inst = if (id_rvc) { resize(UInt[32], id_raw_inst[15:0]) } else { id_raw_inst };
+    // The operands of the execute stage: a bypass source, or the read of the register file, which
+    // gives the data of a write in the same cycle. The read of x0 has no use: the bypass source 0
+    // serves it. An illegal instruction puts its bits into the first operand instead, for `mtval`.
+    let id_ren = [id_ctrl.rxs1, id_ctrl.rxs2];
+    let mut id_operands = [Operand; READ_PORTS]();
+    comptime for i in 0..READ_PORTS {
+        let rs = rf_read(rf, rf_wen, rf_waddr, rf_wdata, id_raddr[i]);
+        id_operands[i] = operand(bypass_sources, id_raddr[i], id_ren[i], rs, ex_reg.rs_msb[i]);
+    }
+    let bad_inst = if (id_rvc) { resize(config::XWord, id_raw_inst[15:0]) } else { id_raw_inst };
     let id_bad = id_illegal_insn || id_virtual_insn;
-    let op0 = operand(id_raddr1, id_ctrl.rxs1, id_rs[0], bypass_valid, bypass_addr);
-    let op1 = operand(id_raddr2, id_ctrl.rxs2, id_rs[1], bypass_valid, bypass_addr);
-    let lsb0 = if (id_bad) { bad_inst[1:0] } else { op0.lsb };
-    let msb0 = if (id_bad) {
-        bad_inst[31:2]
-    } else {
-        if (op0.from_rf) { op0.msb } else { ex_reg.rs_msb[0] }
-    };
-    let msb1 = if (op1.from_rf) { op1.msb } else { ex_reg.rs_msb[1] };
+    let op0 = if (id_bad) { word_operand(bad_inst) } else { id_operands[0] };
+    let op1 = id_operands[1];
 
     // The flags of the execute stage change in each cycle. Its cause, its instruction, and its PC
     // also change on an interrupt or a replay (`ex_take`).
@@ -674,15 +698,16 @@ pub module Rocket() {
     } else {
         ex_flags
     };
+    // TODO(#924): the fields of the operands as projections.
     ex_reg := if (id_take) {
         ExReg {
             rvc: id_rvc || (id_xcpt && xcpt1),
             flush_pipe: id_ctrl.fence_i || id_csr_flush,
             load_use: id_load_use,
             mem_size: id_mem_size,
-            rs_bypass: [op0.bypass && !id_bad, op1.bypass],
-            rs_lsb: [lsb0, op1.lsb],
-            rs_msb: [msb0, msb1],
+            rs_bypass: [op0.bypass, op1.bypass],
+            rs_lsb: [op0.lsb, op1.lsb],
+            rs_msb: [op0.msb, op1.msb],
             ..ex_caught
         }
     } else {
