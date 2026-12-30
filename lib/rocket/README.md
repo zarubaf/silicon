@@ -54,7 +54,7 @@ A register of the Rocket module without a reset has no reset value in the port (
 
 A library module has the full interface of its Chisel module for the parameters of this configuration. `firtool` removes the ports that no module reads and the inputs that the parent drives with a constant. A proof wrapper ties each such input as the parent of the reference does. The section of each module lists these ties.
 
-The modules before `HellaCacheArbiter` and `Rocket` do not meet this rule yet. Each keeps the border of the reference, and [issue #813](https://github.com/zarubaf/silicon/issues/813) lists what each lacks:
+The modules before `HellaCacheArbiter` and `Rocket` do not meet this rule yet. [Issue #813](https://github.com/zarubaf/silicon/issues/813) lists what each lacks:
 
 | Module | Missing ports |
 | -- | -- |
@@ -64,9 +64,9 @@ The modules before `HellaCacheArbiter` and `Rocket` do not meet this rule yet. E
 | `RVCExpander` | `io_ill`, `io_out_rs3` |
 | `PMPChecker` | `io_size` |
 | `IBuf` | The fields `btb` and `mask` of `FrontendResp`, the output `btb_resp`, the field `rs3` of `ExpandedInstruction` |
-| `Rocket` | The other fields of `io_imem`, `io_dmem`, and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector` |
+| `Rocket` | The other fields of `io_imem` and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector` |
 
-For `Rocket`, the registers "that nothing reads" and the constant inputs, for example `io_dmem_clock_enabled`, are relative to this reduced border. They come back with [issue #813](https://github.com/zarubaf/silicon/issues/813).
+For `Rocket`, the registers "that nothing reads" and the constant inputs, for example `io_rocc_cmd_ready`, are relative to this reduced border. They come back with [issue #813](https://github.com/zarubaf/silicon/issues/813).
 
 ## Use
 
@@ -483,16 +483,15 @@ The fields of `IntCtrlSigs` that nothing reads, for example `mem_ctrl.sel_alu1`,
 
 Three registers have names that `firtool` made in the reference. The port gives each a name of its role: `sboard` is `_r`, the register of the upstream class `Scoreboard`. `div_req_fired` is `div_io_kill_REG`, a `RegNext` with no upstream name. `dcache_blocked_reg` is `dcache_blocked_blocked`, the local `blocked` of the upstream block `dcache_blocked`. `mem_reg.slow_bypass` is `mem_mem_cmd_bh` in the reference, because `firtool` names it after the value that reads it.
 
-This version has the ports of the reference module `Rocket`. The Chisel class has more ports: the other fields of `io_imem`, `io_dmem`, and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector`. A later version adds them ([issue #813](https://github.com/zarubaf/silicon/issues/813)). The core reads some inputs of these groups. The port gives them the value that the tile gives them in this configuration:
+The ports are records. `dmem` and `dmem_back` have the full records of `hellacache.si`. `imem`, `imem_resp`, and `ptw` hold the groups of their bundles that the reference has. The Chisel class has more ports: the other fields of `io_imem` and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector`. A later version adds them ([issue #813](https://github.com/zarubaf/silicon/issues/813)). The core reads some inputs of these groups. The port gives them the value that the tile gives them in this configuration:
 
 | Chisel input | Value |
 | -- | -- |
-| `io_dmem_s2_xcpt_gf_ld`, `io_dmem_s2_xcpt_gf_st` | 0: no hypervisor |
-| `io_dmem_clock_enabled` | 1 |
-| `io_dmem_perf_release` | 0: the data cache is a scratchpad |
 | `io_rocc_cmd_ready` | 0: no RoCC |
 | `io_fpu_toint_data` | 0: no FPU |
 | `io_traceStall` | 0 |
+
+The pair `rocket_records` ties each input of `dmem_back` that the flat form does not have. Four of them have the value that the flat form gives them: `s2_xcpt.gf_ld` and `s2_xcpt.gf_st` are 0, `clock_enabled` is 1, and `perf.release` is 0. The core reads none of the other such inputs. The pair leaves out each output that the flat form does not have. The vectors of [`core_ports.si`](../../tests/source/lib/rocket/core_ports.si) check such outputs that have logic.
 
 The core uses `decode_completed`. It ties the inputs of `csr` that the reference ties. The custom CSRs get no stall and no write from outside. The inputs of the hypervisor, the FPU, and RoCC are 0.
 
@@ -543,6 +542,7 @@ The core uses `decode_completed`. It ties the inputs of `csr` that the reference
 | The register map of `Rocket` finds a change of behavior | `rocket_self` passes, and `rocket_mutant` fails | CI, `tests/sec/` |
 | `Rocket` runs a program to the end stores of an ISA model. The program has each class of instruction of RV32IMC, the bypasses, and a use after a load. It also has the multiplies and divides, the branches, the CSR instructions, and three traps | The vectors of [`core.si`](../../tests/source/lib/rocket/core.si) in both front ends and in Verilator. They do not check the cycle of an instruction | CI |
 | `Rocket` takes an external interrupt in WFI and returns with MRET. It replays a load and a store after a nack. It enters and leaves debug mode on a halt request | The vectors of [`core_trap.si`](../../tests/source/lib/rocket/core_trap.si), as above | CI |
+| The outputs of `Rocket` that the reference does not have. Each request to the data cache has the correct `no_resp` and `dprv`. `keep_clock_enabled` is correct. The status of `ptw` has the correct privilege and MIE. The other new outputs of the data cache port are 0 | The vectors of [`core_ports.si`](../../tests/source/lib/rocket/core_ports.si), as above | CI |
 | The completion on its cubes, and `decode` elsewhere | The vectors of [`decode_completed.si`](../../tests/source/lib/rocket/decode_completed.si) in both front ends and in Verilator | CI |
 
 ## Tests
@@ -556,7 +556,7 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of the three fi
 - The modules before `HellaCacheArbiter` keep the border of the reference, not the full interface ([issue #813](https://github.com/zarubaf/silicon/issues/813)).
 - CI repeats no proof against the reference, because its text is not in the repository (#673).
 - `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
-- `Rocket` has the ports of the reference, not the full interface of the Chisel class (#813).
+- `Rocket` does not have the full interface of the Chisel class: the other fields of `io_imem` and `io_ptw`, and the groups of #813.
 - Only `IBuf`, `HellaCacheArbiter`, `RocketALU`, `BreakpointUnit`, `PMPChecker`, `RVCExpander`, and `MulDiv` follow [the hardware style guide](../../doc/guide/hardware-style.md). The other modules keep the flat ports and registers of the reference.
 - The modules that do not follow the style guide yet write some values of the configuration as numbers. The rewrite of each module reads them from `config.si` ([issue #929](https://github.com/zarubaf/silicon/issues/929)). For example, the PMP registers of `CSRFile` are arrays of 8 entries, `[Bool; 8]` and `[UInt[30]; 8]` in `csr.si`. They wait for the rewrite of `CSRFile`, which keeps them as one register `[PMP; config::PMP_ENTRIES]` and gives the core that array.
 - The vectors of `ibuf.si` and `arbiter.si` keep the flat names, and a wrapper maps them to the records.
