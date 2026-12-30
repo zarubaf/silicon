@@ -80,13 +80,13 @@ Rename only a name that the specialization made false. Give the upstream name in
 
 Before: `io_inst_0_bits_xcpt0`, `nBufValid`. After: `inst.data.xcpt0`, and `buf_valid` with the comment that names `nBufValid`. The upstream register counts the parcels, but this buffer keeps at most one, so the register is a flag.
 
-An upstream name that is a keyword of Silicon gets the same new name in each module:
+An upstream name that is a keyword of Silicon gets the same new name in each module. `in` names too many different things for one name, so it gets the name of its role in each module:
 
 | Upstream | Silicon | Example |
 | -- | -- | -- |
 | `fn` | `func` | The function code of `RocketALU` |
 | `mem` | `cache` | The cache side of `HellaCacheArbiter` |
-| `in` | `raw` | The instruction word of `RVCExpander`, as `IBuf` names it |
+| `in` | The name of its role | `raw` for the instruction word of `RVCExpander`, as `IBuf` names it. `requests` for the inputs of the arbiter `LLWBArbiter` |
 
 Give the upstream name in a comment at the declaration.
 
