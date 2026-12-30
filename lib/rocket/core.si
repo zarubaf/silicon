@@ -12,6 +12,15 @@ import util as util;
 // `StoreGen` of src/main/scala/rocket/AMOALU.scala (Apache-2.0 AND BSD-3-Clause). Its decode is
 // in the member `decode`.
 
+// The options of this port: RV32 with the extensions of `config.si`, machine mode and debug mode,
+// the breakpoints and the PMP entries of `config.si`, one decode lane and one retire lane, and a
+// pause of FENCE with no successor that ends at the latest after `2^config::LG_PAUSE_CYCLES`
+// cycles. A load of a word goes to the bypass in the stage 2 of the data cache (`fastLoadWord`),
+// and a smaller load does not (`fastLoadByte` off). No branch target buffer, no FPU, no RoCC, no
+// vector unit, no hypervisor, and no virtual memory, so a physical address has XLEN bits. The tag
+// of a request to the data cache is one `CoreTag`. The module and its children reject a value of
+// `config.si` outside these options with a `static_assert`.
+
 // A redirect of the fetch, `FrontendReq` upstream.
 pub struct FrontendReq {
     pc: config::XWord,
@@ -382,6 +391,18 @@ pub module Rocket() {
     // The register file: 31 words for `x1` to `x31`. The register `xN` is the word `31 - N`, the
     // index `~N` of the Chisel `RegFile`, so each word pairs with the word of the reference memory.
     reg rf: [config::XWord; isa::REGISTERS - 1] = _;
+
+    // The guards of the options at the top of this member. The children reject an XLEN other
+    // than 32, and a count of breakpoints or of retire lanes other than 1. Without these guards, a
+    // value outside the options stops the build at a line that uses it, with a message that does
+    // not name the option.
+    static_assert(config::DECODE_WIDTH == 1, "Rocket: one decode lane");
+    static_assert(config::LG_PAUSE_CYCLES >= 1 && config::LG_PAUSE_CYCLES <= config::XLEN,
+        "Rocket: the pause reads from 1 to XLEN bits of `time`");
+    static_assert(config::CORE_TAG_BITS == data_bits(CoreTag),
+        "Rocket: the tag of a cache request is one CoreTag");
+    static_assert(config::PADDR_BITS == config::XLEN,
+        "Rocket: no virtual memory, so the ALU sum is the physical address");
 
     instance ibuf = ibuf::IBuf();
     instance csr = csr::CSRFile();
