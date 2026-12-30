@@ -12,6 +12,32 @@ import util as util;
 // `StoreGen` of src/main/scala/rocket/AMOALU.scala (Apache-2.0 AND BSD-3-Clause). Its decode is
 // in the member `decode`.
 
+// A redirect of the fetch, `FrontendReq` upstream.
+pub struct FrontendReq {
+    pc: config::XWord,
+    speculative: Bool,
+}
+
+// TODO(#785): one type for the two directions of `FrontendIO`.
+// The part of `FrontendIO` that the core drives. The configuration has no branch target buffer, so
+// the two updates carry only their flag. TODO(#813): the other fields of the bundle.
+pub struct ToFrontend {
+    might_request: Bool,
+    req: b::Valid[FrontendReq],
+    resp_ready: Bool,
+    btb_update_valid: Bool,
+    bht_update_valid: Bool,
+    flush_icache: Bool,
+}
+
+// The part of `DatapathPTWIO` that the core drives: the status, the PMP entries, and the custom
+// CSRs (`customCSRs.csrs` upstream). TODO(#813): the other fields of the bundle.
+pub struct DatapathPTW {
+    status: csr::MStatus,
+    pmp: [pmp::PMP; config::PMP_ENTRIES],
+    custom_csrs: [csr::CustomCSR; csr::CUSTOM_CSRS],
+}
+
 // The registers that an instruction reads, `id_raddr` upstream: `rs1` and `rs2`.
 const READ_PORTS: Nat = 2;
 // The sources of a bypass, `bypass_sources` upstream: x0, the execute stage, the memory stage, and
@@ -119,6 +145,8 @@ struct LLWB {
     data: config::XWord,
     tag: isa::RegisterIndex,
 }
+// The sources of a late write: the divider, RoCC, and the vector unit.
+const LLWB_SOURCES: Nat = 3;
 
 // Whether the CSR command `c` sets or clears bits. With `rs1` x0, such an instruction only reads.
 // TODO(#936): one arm for the two commands.
@@ -274,56 +302,28 @@ fn check_exceptions(comptime N: Nat, causes: [b::Valid[config::XWord]; N])
     return b::Valid[config::XWord](b::priority_select(codes, flags), any);
 }
 
-// The PMP entry `i` of the CSR file as the outputs `io_ptw_pmp_i_*`.
-fn ptw_pmp_out(comptime i: Nat, entry: pmp::PMP) -> () {
-    let name = "io_ptw_pmp_" + str(i);
-    output o_l: Bool as name + "_cfg_l";
-    output o_a: UInt[data_bits(pmp::PMPAddressMatch)] as name + "_cfg_a";
-    output o_x: Bool as name + "_cfg_x";
-    output o_w: Bool as name + "_cfg_w";
-    output o_r: Bool as name + "_cfg_r";
-    output o_addr: UInt[config::PADDR_BITS - pmp::ADDRESS_SHIFT] as name + "_addr";
-    output o_mask: config::PAddr as name + "_mask";
-    o_l := entry.cfg.l;
-    o_a := reinterpret(UInt[data_bits(pmp::PMPAddressMatch)], entry.cfg.a);
-    o_x := entry.cfg.x;
-    o_w := entry.cfg.w;
-    o_r := entry.cfg.r;
-    o_addr := entry.addr;
-    o_mask := entry.mask;
-    return ();
-}
-
 // The arbiter of the late writes to the register file: the Chisel `Arbiter(new LLWB, 3)` of the
-// core. The input 0 is the divider. The inputs 1 and 2 are RoCC and the vector unit, which this
-// configuration does not have, so the core ties them off. The function is `priority_arbiter` of
-// the package `util`.
+// core, with the function `priority_arbiter` of the package `util`. The input 0 has the priority.
 module LLWBArbiter() domains() {
-    output io_in_0_ready: Bool;
-    input io_in_0_valid: Bool;
-    input io_in_0_bits_data: config::XWord;
-    input io_in_0_bits_tag: isa::RegisterIndex;
-    input io_out_ready: Bool;
-    output io_out_valid: Bool;
-    output io_out_bits_data: config::XWord;
-    output io_out_bits_tag: isa::RegisterIndex;
-    let div_wb = b::Valid[LLWB](LLWB(io_in_0_bits_data, io_in_0_bits_tag), io_in_0_valid);
-    let off = b::Valid[LLWB]();
-    let a = util::priority_arbiter(LLWB, 3, [div_wb, off, off], io_out_ready);
-    io_in_0_ready := a.ready[0];
-    io_out_valid := a.out.valid;
-    io_out_bits_data := a.out.data.data;
-    io_out_bits_tag := a.out.data.tag;
+    // `in` upstream, a keyword of Silicon.
+    input raw: [b::Valid[LLWB]; LLWB_SOURCES];
+    output raw_ready: [Bool; LLWB_SOURCES];
+    output out: b::Valid[LLWB];
+    input out_ready: Bool;
+    let arbitration = util::priority_arbiter(LLWB, LLWB_SOURCES, raw, out_ready);
+    raw_ready := arbitration.ready;
+    out := arbitration.out;
 }
 
 // The core of `TinyRocketConfig`: a pipeline of five stages (fetch in the front end, decode,
 // execute, memory, write-back), as the Chisel class `Rocket` builds it for this configuration.
 //
-// The ports are those of the reference module `Rocket`; the other ports of the Chisel class come in
-// a later version. The inputs of the Chisel class that the core reads and that the reference does
-// not have are constants here, with the value that the tile gives them in this configuration: no
-// FPU, no RoCC, no vector unit, no hypervisor, a data cache with its clock always on, and no trace
-// stall.
+// The ports are the bundles of the Chisel class as records. The port of the data cache has the
+// full records of `hellacache.si`. The ports of the front end and of the page table walker hold the
+// groups of their bundles that the reference has: the fetch, the status, the PMP entries, and the
+// custom CSRs. The other fields and groups of the Chisel class come in a later version (#813). The
+// core reads three inputs of these groups. They are constants here, with the value that the tile
+// gives them in this configuration: no RoCC, no FPU, and no trace stall.
 //
 // The registers have the upstream names. Each of the execute, memory, and write-back stages has one
 // `IntCtrlSigs` register, as upstream, and one record register for its other registers. Such a
@@ -332,62 +332,18 @@ module LLWBArbiter() domains() {
 // `IntCtrlSigs` that nothing reads from the reference. The Silicon backend keeps them, because each
 // one holds its own value when its stage takes nothing, so its only reader is itself.
 pub module Rocket() {
-    input io_hartid: UInt[config::HART_ID_BITS];
-    input io_interrupts_debug: Bool;
-    input io_interrupts_mtip: Bool;
-    input io_interrupts_msip: Bool;
-    input io_interrupts_meip: Bool;
-    output io_imem_might_request: Bool;
-    output io_imem_req_valid: Bool;
-    output io_imem_req_bits_pc: config::XWord;
-    output io_imem_req_bits_speculative: Bool;
-    output io_imem_resp_ready: Bool;
-    input io_imem_resp_valid: Bool;
-    input io_imem_resp_bits_pc: config::XWord;
-    input io_imem_resp_bits_data: UInt[32];
-    input io_imem_resp_bits_xcpt_pf_inst: Bool;
-    input io_imem_resp_bits_xcpt_gf_inst: Bool;
-    input io_imem_resp_bits_xcpt_ae_inst: Bool;
-    input io_imem_resp_bits_replay: Bool;
-    output io_imem_btb_update_valid: Bool;
-    output io_imem_bht_update_valid: Bool;
-    output io_imem_flush_icache: Bool;
-    input io_dmem_req_ready: Bool;
-    output io_dmem_req_valid: Bool;
-    output io_dmem_req_bits_addr: config::PAddr;
-    output io_dmem_req_bits_tag: hellacache::DCacheTag;
-    output io_dmem_req_bits_cmd: UInt[data_bits(hellacache::MemoryCommand)];
-    output io_dmem_req_bits_size: hellacache::Size;
-    output io_dmem_req_bits_signed: Bool;
-    output io_dmem_req_bits_dv: Bool;
-    output io_dmem_s1_kill: Bool;
-    output io_dmem_s1_data_data: hellacache::Data;
-    input io_dmem_s2_nack: Bool;
-    input io_dmem_resp_valid: Bool;
-    input io_dmem_resp_bits_tag: hellacache::DCacheTag;
-    input io_dmem_resp_bits_data: hellacache::Data;
-    input io_dmem_resp_bits_replay: Bool;
-    input io_dmem_resp_bits_has_data: Bool;
-    input io_dmem_resp_bits_data_word_bypass: hellacache::Data;
-    input io_dmem_replay_next: Bool;
-    input io_dmem_s2_xcpt_ma_ld: Bool;
-    input io_dmem_s2_xcpt_ma_st: Bool;
-    input io_dmem_s2_xcpt_pf_ld: Bool;
-    input io_dmem_s2_xcpt_pf_st: Bool;
-    input io_dmem_s2_xcpt_ae_ld: Bool;
-    input io_dmem_s2_xcpt_ae_st: Bool;
-    input io_dmem_ordered: Bool;
-    input io_dmem_perf_grant: Bool;
-    output io_ptw_status_debug: Bool;
-    output io_ptw_customCSRs_csrs_0_value: config::XWord;
-    output io_wfi: Bool;
+    input hartid: UInt[config::HART_ID_BITS];
+    input interrupts: csr::CoreInterrupts;
+    output imem: ToFrontend;
+    // `imem.resp` upstream, the one field of `FrontendIO` from the front end that the port has.
+    input imem_resp: b::Valid[ibuf::FrontendResp];
+    output dmem: hellacache::ToHellaCache;
+    input dmem_back: hellacache::FromHellaCache;
+    output ptw: DatapathPTW;
+    output wfi: Bool;
 
     // The inputs of the Chisel class that this port does not have yet, with the values of this
     // configuration.
-    let dmem_s2_xcpt_gf_ld = false;
-    let dmem_s2_xcpt_gf_st = false;
-    let dmem_clock_enabled = true;
-    let dmem_perf_release = false;
     let rocc_cmd_ready = false;
     let fpu_toint_data: config::XWord = 0;
     let trace_stall = false;
@@ -459,7 +415,7 @@ pub module Rocket() {
     let id_amo_rl = isa::rl(id_inst);
     let id_fence_succ = id_inst[23:20];
     let id_fence_next = id_ctrl.fence || (id_ctrl.amo && id_amo_aq);
-    let id_mem_busy = !io_dmem_ordered || io_dmem_req_valid;
+    let id_mem_busy = !dmem_back.ordered || dmem.req.valid;
     let id_do_fence = id_mem_busy && ((id_ctrl.amo && id_amo_rl) || id_ctrl.fence_i
         || (id_reg_fence && (id_ctrl.mem_val || id_ctrl.rocc)));
 
@@ -492,11 +448,12 @@ pub module Rocket() {
     let ex_waddr = isa::rd(ex_reg.inst);
     let mem_waddr = isa::rd(mem_reg.inst);
     let wb_waddr = isa::rd(wb_reg.inst);
+    let dmem_resp = dmem_back.resp;
     let bypass_sources = [
         BypassSource(true, 0, 0),
         BypassSource(ex_reg.valid && ex_ctrl.wxd, ex_waddr, mem_reg.wdata),
         BypassSource(mem_reg.valid && mem_ctrl.wxd && !mem_ctrl.mem_val, mem_waddr, wb_reg.wdata),
-        BypassSource(mem_reg.valid && mem_ctrl.wxd, mem_waddr, io_dmem_resp_bits_data_word_bypass),
+        BypassSource(mem_reg.valid && mem_ctrl.wxd, mem_waddr, dmem_resp.data.data_word_bypass),
     ];
 
     // The execute stage.
@@ -532,8 +489,8 @@ pub module Rocket() {
     div.req := b::Valid[muldiv::MultiplierReq](div_req, div_req_valid);
 
     let ex_pc_valid = ex_reg.valid || ex_reg.replay || ex_reg.xcpt_interrupt;
-    let wb_dcache_miss = wb_ctrl.mem_val && !io_dmem_resp_valid;
-    let replay_ex_structural = (ex_ctrl.mem_val && !io_dmem_req_ready)
+    let wb_dcache_miss = wb_ctrl.mem_val && !dmem_resp.valid;
+    let replay_ex_structural = (ex_ctrl.mem_val && !dmem_back.req_ready)
         || (ex_ctrl.div && !div.req_ready);
     let replay_ex_load_use = wb_dcache_miss && ex_reg.load_use;
     let replay_ex = ex_reg.replay || (ex_reg.valid && (replay_ex_structural || replay_ex_load_use));
@@ -559,7 +516,7 @@ pub module Rocket() {
     let mem_wrong_npc = if (ex_pc_valid) {
         mem_npc != ex_reg.pc
     } else {
-        if (ibuf.inst.valid || io_imem_resp_valid) { mem_npc != ibuf.pc } else { true }
+        if (ibuf.inst.valid || imem_resp.valid) { mem_npc != ibuf.pc } else { true }
     };
     let mem_npc_misaligned = !misa.c && mem_npc[1];
     let mem_int_wdata = if (!mem_reg.xcpt && (mem_ctrl.jalr != mem_npc_misaligned)) {
@@ -587,25 +544,26 @@ pub module Rocket() {
         exception(isa::Exception::InstructionAddressMisaligned, mem_valid_misaligned),
         b::Valid[config::XWord](mem_ldst_xcpt.data, mem_reg.valid && mem_ldst_xcpt.valid),
     ]);
-    let dcache_kill_mem = mem_reg.valid && mem_ctrl.wxd && io_dmem_replay_next;
+    let dcache_kill_mem = mem_reg.valid && mem_ctrl.wxd && dmem_back.replay_next;
     let replay_mem = dcache_kill_mem || mem_reg.replay;
 
     // The write-back stage, with the exceptions of the data cache in the order of their priority.
     let wb_mem = wb_reg.valid && wb_ctrl.mem_val;
+    let dmem_xcpt = dmem_back.s2_xcpt;
     let wb_xcpt = check_exceptions([
         b::Valid[config::XWord](wb_reg.cause, wb_reg.xcpt),
-        exception(isa::Exception::StorePageFault, wb_mem && io_dmem_s2_xcpt_pf_st),
-        exception(isa::Exception::LoadPageFault, wb_mem && io_dmem_s2_xcpt_pf_ld),
-        exception(isa::Exception::StoreGuestPageFault, wb_mem && dmem_s2_xcpt_gf_st),
-        exception(isa::Exception::LoadGuestPageFault, wb_mem && dmem_s2_xcpt_gf_ld),
-        exception(isa::Exception::StoreAccessFault, wb_mem && io_dmem_s2_xcpt_ae_st),
-        exception(isa::Exception::LoadAccessFault, wb_mem && io_dmem_s2_xcpt_ae_ld),
-        exception(isa::Exception::StoreAddressMisaligned, wb_mem && io_dmem_s2_xcpt_ma_st),
-        exception(isa::Exception::LoadAddressMisaligned, wb_mem && io_dmem_s2_xcpt_ma_ld),
+        exception(isa::Exception::StorePageFault, wb_mem && dmem_xcpt.pf_st),
+        exception(isa::Exception::LoadPageFault, wb_mem && dmem_xcpt.pf_ld),
+        exception(isa::Exception::StoreGuestPageFault, wb_mem && dmem_xcpt.gf_st),
+        exception(isa::Exception::LoadGuestPageFault, wb_mem && dmem_xcpt.gf_ld),
+        exception(isa::Exception::StoreAccessFault, wb_mem && dmem_xcpt.ae_st),
+        exception(isa::Exception::LoadAccessFault, wb_mem && dmem_xcpt.ae_ld),
+        exception(isa::Exception::StoreAddressMisaligned, wb_mem && dmem_xcpt.ma_st),
+        exception(isa::Exception::LoadAddressMisaligned, wb_mem && dmem_xcpt.ma_ld),
     ]);
     let wb_wxd = wb_reg.valid && wb_ctrl.wxd;
     let wb_set_sboard = wb_ctrl.div || wb_dcache_miss || wb_ctrl.rocc || wb_ctrl.vec;
-    let replay_wb_common = io_dmem_s2_nack || wb_reg.replay;
+    let replay_wb_common = dmem_back.s2_nack || wb_reg.replay;
     let replay_wb_rocc = wb_reg.valid && wb_ctrl.rocc && !rocc_cmd_ready;
     let replay_wb_csr = wb_reg.valid && csr.rw_stall;
     let replay_wb = replay_wb_common || replay_wb_rocc || replay_wb_csr;
@@ -620,26 +578,28 @@ pub module Rocket() {
     // The writes of the register file: the late writes of the arbiter and of a replayed load, and
     // the write of the write-back stage.
     let dmem_resp_tag = reinterpret(CoreTag,
-        resize(UInt[config::CORE_TAG_BITS], io_dmem_resp_bits_tag));
+        resize(UInt[config::CORE_TAG_BITS], dmem_resp.data.tag));
     let dmem_resp_xpu = !dmem_resp_tag.fp;
-    let dmem_resp_valid = io_dmem_resp_valid && io_dmem_resp_bits_has_data;
-    let dmem_resp_replay = dmem_resp_valid && io_dmem_resp_bits_replay;
+    let dmem_resp_valid = dmem_resp.valid && dmem_resp.data.has_data;
+    let dmem_resp_replay = dmem_resp_valid && dmem_resp.data.replay;
     let ll_replay = dmem_resp_replay && dmem_resp_xpu;
-    ll_arb.io_in_0_valid := div.resp.valid;
-    ll_arb.io_in_0_bits_data := div.resp.data.data;
-    ll_arb.io_in_0_bits_tag := div.resp.data.tag;
-    ll_arb.io_out_ready := !wb_wxd && !ll_replay;
-    div.resp_ready := ll_arb.io_in_0_ready;
-    let ll_wdata = ll_arb.io_out_bits_data;
-    let ll_waddr = if (ll_replay) { dmem_resp_tag.waddr } else { ll_arb.io_out_bits_tag };
-    let ll_wen = ll_replay || (!wb_wxd && ll_arb.io_out_valid);
+    // The divider is the input 0 of the arbiter. This configuration has no RoCC and no vector
+    // unit, so the inputs 1 and 2 are off.
+    let div_wb = b::Valid[LLWB](LLWB(div.resp.data.data, div.resp.data.tag), div.resp.valid);
+    let off = b::Valid[LLWB]();
+    ll_arb.raw := [div_wb, off, off];
+    ll_arb.out_ready := !wb_wxd && !ll_replay;
+    div.resp_ready := ll_arb.raw_ready[0];
+    let ll_wdata = ll_arb.out.data.data;
+    let ll_waddr = if (ll_replay) { dmem_resp_tag.waddr } else { ll_arb.out.data.tag };
+    let ll_wen = ll_replay || (!wb_wxd && ll_arb.out.valid);
 
     let wb_valid = wb_reg.valid && !replay_wb && !wb_xcpt.valid;
     let wb_wen = wb_valid && wb_ctrl.wxd;
     let rf_wen = wb_wen || ll_wen;
     let rf_waddr = if (ll_wen) { ll_waddr } else { wb_waddr };
     let rf_wdata = if (dmem_resp_valid && dmem_resp_xpu) {
-        io_dmem_resp_bits_data
+        dmem_resp.data.data
     } else {
         if (ll_wen) {
             ll_wdata
@@ -678,7 +638,7 @@ pub module Rocket() {
     let id_sboard_hazard = any_in(hazard_targets, sboard_cleared);
 
     // The data cache counts as blocked from a refused request until the cycle after a grant.
-    let dcache_blocked = dcache_blocked_reg && !io_dmem_perf_grant;
+    let dcache_blocked = dcache_blocked_reg && !dmem_back.perf.grant;
     let rocc_cmd_valid = wb_reg.valid && wb_ctrl.rocc && !replay_wb_common;
     let id_div_busy = !(div.req_ready || (div.resp.valid && !wb_wxd)) || div_req_valid;
 
@@ -691,30 +651,19 @@ pub module Rocket() {
         || id_do_fence || csr.csr_stall || id_reg_pause || trace_stall;
     let ctrl_killd = !ibuf.inst.valid || id.replay || take_pc || ctrl_stalld || csr.interrupt.valid;
 
-    let fetch_xcpt = ibuf::FrontendExceptions {
-        pf: io_imem_resp_bits_xcpt_pf_inst,
-        gf: io_imem_resp_bits_xcpt_gf_inst,
-        ae: io_imem_resp_bits_xcpt_ae_inst,
-    };
-    let fetched = ibuf::FrontendResp {
-        pc: io_imem_resp_bits_pc,
-        data: io_imem_resp_bits_data,
-        xcpt: fetch_xcpt,
-        replay: io_imem_resp_bits_replay,
-    };
-    ibuf.imem := b::Valid[ibuf::FrontendResp](fetched, io_imem_resp_valid);
+    ibuf.imem := imem_resp;
     ibuf.kill := take_pc;
     ibuf.inst_ready := !ctrl_stalld;
 
     // The registers of the decode stage. A release of the data cache, a take of the PC, and each
     // 32nd cycle end a pause.
-    let unpause = csr.time[4:0] == 0 || csr.inhibit_cycle || dmem_perf_release || take_pc;
+    let unpause = csr.time[4:0] == 0 || csr.inhibit_cycle || dmem_back.perf.release || take_pc;
     let id_pause = !ctrl_killd && id_ctrl.fence && id_fence_succ == 0;
     id_reg_pause := !unpause && (id_pause || id_reg_pause);
     id_reg_fence := (!ctrl_killd && id_fence_next) || (id_mem_busy && id_reg_fence);
     imem_might_request_reg := ex_pc_valid || mem_pc_valid || csr.custom_csrs[0].value[1];
-    dcache_blocked_reg := !io_dmem_req_ready && dmem_clock_enabled && !io_dmem_perf_grant
-        && (dcache_blocked_reg || io_dmem_req_valid || io_dmem_s2_nack);
+    dcache_blocked_reg := !dmem_back.req_ready && dmem_back.clock_enabled && !dmem_back.perf.grant
+        && (dcache_blocked_reg || dmem.req.valid || dmem_back.s2_nack);
     rocc_blocked := !wb_xcpt.valid && !rocc_cmd_ready && (rocc_cmd_valid || rocc_blocked);
 
     // The execute stage takes the instruction of the decode stage. An exception gives the ALU the
@@ -891,13 +840,8 @@ pub module Rocket() {
         || wb_reg.cause == isa::cause(isa::Exception::InstructionGuestPageFault);
     let tval_inst = wb_reg.cause == isa::cause(isa::Exception::IllegalInstruction);
     let tval_valid = wb_xcpt.valid && (tval_any_addr || tval_inst);
-    csr.interrupts := csr::CoreInterrupts {
-        debug: io_interrupts_debug,
-        mtip: io_interrupts_mtip,
-        msip: io_interrupts_msip,
-        meip: io_interrupts_meip,
-    };
-    csr.hartid := io_hartid;
+    csr.interrupts := interrupts;
+    csr.hartid := hartid;
     csr.rw := csr::CSRAccess {
         cmd: mask_cmd(wb_reg.valid, wb_ctrl.csr),
         addr: wb_reg.inst[31:20],
@@ -923,35 +867,48 @@ pub module Rocket() {
     csr.custom_csrs_back := [csr::CustomCSRRequest; csr::CUSTOM_CSRS]();
 
     // The outputs.
-    io_imem_might_request := imem_might_request_reg;
-    io_imem_req_valid := take_pc;
-    io_imem_req_bits_pc := if (wb_xcpt.valid || csr.eret) {
+    let imem_req_pc = if (wb_xcpt.valid || csr.eret) {
         csr.evec
     } else {
         if (replay_wb) { wb_reg.pc } else { mem_npc }
     };
-    io_imem_req_bits_speculative := !take_pc_wb;
-    io_imem_resp_ready := ibuf.imem_ready;
-    io_imem_btb_update_valid := mem_reg.valid && !take_pc_wb && mem_wrong_npc
-        && (!mem_cfi || mem_cfi_taken);
-    io_imem_bht_update_valid := mem_reg.valid && !take_pc_wb;
-    io_imem_flush_icache := wb_reg.valid && wb_ctrl.fence_i && !io_dmem_s2_nack;
-    io_dmem_req_valid := ex_reg.valid && ex_ctrl.mem_val;
-    io_dmem_req_bits_addr := alu.adder_out;
+    imem := ToFrontend {
+        might_request: imem_might_request_reg,
+        req: b::Valid[FrontendReq](FrontendReq(imem_req_pc, !take_pc_wb), take_pc),
+        resp_ready: ibuf.imem_ready,
+        btb_update_valid: mem_reg.valid && !take_pc_wb && mem_wrong_npc
+            && (!mem_cfi || mem_cfi_taken),
+        bht_update_valid: mem_reg.valid && !take_pc_wb,
+        flush_icache: wb_reg.valid && wb_ctrl.fence_i && !dmem_back.s2_nack,
+    };
+    // A request that reads nothing, or that loads into x0, needs no response. Upstream leaves
+    // `no_alloc`, `no_xcpt`, the data and the mask of a request, and the mask of the store data
+    // free, and the port drives 0.
     let ex_dcache_tag = CoreTag { fp: ex_ctrl.fp, waddr: ex_waddr };
-    io_dmem_req_bits_tag := resize(hellacache::DCacheTag,
-        reinterpret(UInt[config::CORE_TAG_BITS], ex_dcache_tag));
-    let cmd_bits = data_bits(hellacache::MemoryCommand);
-    io_dmem_req_bits_cmd := reinterpret(UInt[cmd_bits], ex_ctrl.mem_cmd);
-    io_dmem_req_bits_size := ex_reg.mem_size;
-    io_dmem_req_bits_signed := !ex_reg.inst[14];
-    io_dmem_req_bits_dv := csr.status.dv;
-    io_dmem_s1_kill := killm_common || mem_ldst_xcpt.valid;
-    io_dmem_s1_data_data := mem_reg.rs2;
-    io_ptw_status_debug := csr.status.debug;
-    comptime for i in 0..config::PMP_ENTRIES {
-        ptw_pmp_out(i, csr.pmp[i]);
-    }
-    io_ptw_customCSRs_csrs_0_value := csr.custom_csrs[0].value;
-    io_wfi := csr.status.wfi;
+    let dmem_req = hellacache::HellaCacheReq {
+        addr: alu.adder_out,
+        tag: resize(hellacache::DCacheTag,
+            reinterpret(UInt[config::CORE_TAG_BITS], ex_dcache_tag)),
+        cmd: ex_ctrl.mem_cmd,
+        size: ex_reg.mem_size,
+        signed: !ex_reg.inst[14],
+        dprv: csr.status.dprv,
+        dv: csr.status.dv,
+        phys: false,
+        no_resp: !hellacache::is_read(ex_ctrl.mem_cmd) || (!ex_ctrl.fp && ex_waddr == 0),
+        no_alloc: false,
+        no_xcpt: false,
+        data: 0,
+        mask: 0,
+    };
+    // The data cache keeps its clock on for a memory instruction in the decode stage.
+    dmem := hellacache::ToHellaCache {
+        req: b::Valid[hellacache::HellaCacheReq](dmem_req, ex_reg.valid && ex_ctrl.mem_val),
+        s1_kill: killm_common || mem_ldst_xcpt.valid,
+        s1_data: hellacache::HellaCacheWriteData { data: mem_reg.rs2, mask: 0 },
+        s2_kill: false,
+        keep_clock_enabled: ibuf.inst.valid && id_ctrl.mem_val && !csr.csr_stall,
+    };
+    ptw := DatapathPTW { status: csr.status, pmp: csr.pmp, custom_csrs: csr.custom_csrs };
+    wfi := csr.status.wfi;
 }
