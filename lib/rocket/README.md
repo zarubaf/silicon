@@ -491,7 +491,7 @@ The ports are records. `dmem` and `dmem_back` have the full records of `hellacac
 | `io_fpu_toint_data` | 0: no FPU |
 | `io_traceStall` | 0 |
 
-The pair `rocket_records` ties each input of `dmem_back` that the flat form does not have. Four of them have the value that the flat form gives them: `s2_xcpt.gf_ld` and `s2_xcpt.gf_st` are 0, `clock_enabled` is 1, and `perf.release` is 0. The core reads none of the other such inputs. The pair leaves out each output that the flat form does not have. The vectors of [`core_ports.si`](../../tests/source/lib/rocket/core_ports.si) check such outputs that have logic.
+The pair `rocket_records` ties each input of `dmem_back` that the flat form does not have. Four of them have the value that the flat form gives them: `s2_xcpt.gf_ld` and `s2_xcpt.gf_st` are 0, `clock_enabled` is 1, and `perf.release` is 0. The core reads none of the other such inputs, and their `tie` lines would hide a later read ([issue #982](https://github.com/zarubaf/silicon/issues/982)). The pair leaves out each output that the flat form does not have. The vectors of [`core_ports.si`](../../tests/source/lib/rocket/core_ports.si) check such outputs that have logic.
 
 The core uses `decode_completed`. It ties the inputs of `csr` that the reference ties. The custom CSRs get no stall and no write from outside. The inputs of the hypervisor, the FPU, and RoCC are 0.
 
@@ -542,7 +542,7 @@ The core uses `decode_completed`. It ties the inputs of `csr` that the reference
 | The register map of `Rocket` finds a change of behavior | `rocket_self` passes, and `rocket_mutant` fails | CI, `tests/sec/` |
 | `Rocket` runs a program to the end stores of an ISA model. The program has each class of instruction of RV32IMC, the bypasses, and a use after a load. It also has the multiplies and divides, the branches, the CSR instructions, and three traps | The vectors of [`core.si`](../../tests/source/lib/rocket/core.si) in both front ends and in Verilator. They do not check the cycle of an instruction | CI |
 | `Rocket` takes an external interrupt in WFI and returns with MRET. It replays a load and a store after a nack. It enters and leaves debug mode on a halt request | The vectors of [`core_trap.si`](../../tests/source/lib/rocket/core_trap.si), as above | CI |
-| The outputs of `Rocket` that the reference does not have. Each request to the data cache has the correct `no_resp` and `dprv`. `keep_clock_enabled` is correct. The status of `ptw` has the correct privilege and MIE. The other new outputs of the data cache port are 0 | The vectors of [`core_ports.si`](../../tests/source/lib/rocket/core_ports.si), as above | CI |
+| The outputs of `Rocket` that the reference does not have. `no_resp` is correct for a load into x6 and into x0, a store with an offset, and an AMO. `keep_clock_enabled` is false while the front end holds a load invalid and while WFI stalls it. It comes from the decode stage. `dprv` is machine mode. This CSR file has no MPRV, so no vector separates `dprv` from `prv`. The status of `ptw` separates MIE from SIE, and the four custom CSRs have their values. The other new outputs of the data cache port are 0 | The vectors of [`core_ports.si`](../../tests/source/lib/rocket/core_ports.si), as above | CI |
 | The completion on its cubes, and `decode` elsewhere | The vectors of [`decode_completed.si`](../../tests/source/lib/rocket/decode_completed.si) in both front ends and in Verilator | CI |
 
 ## Tests
