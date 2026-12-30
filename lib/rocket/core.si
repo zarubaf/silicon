@@ -12,6 +12,68 @@ import util as util;
 // `StoreGen` of src/main/scala/rocket/AMOALU.scala (Apache-2.0 AND BSD-3-Clause). Its decode is
 // in the member `decode`.
 
+// The registers of the execute stage, `ex_reg_*` upstream, with the fields that this configuration
+// reads.
+struct ExReg {
+    xcpt_interrupt: Bool,
+    valid: Bool,
+    rvc: Bool,
+    xcpt: Bool,
+    flush_pipe: Bool,
+    load_use: Bool,
+    cause: config::XWord,
+    replay: Bool,
+    pc: config::XWord,
+    mem_size: hellacache::Size,
+    inst: isa::InstructionWord,
+    raw_inst: isa::InstructionWord,
+    // For each operand: whether it takes a bypass, the source of the bypass or the low bits of
+    // the read of the register file, and the high bits of that read.
+    rs_bypass: [Bool; 2],
+    rs_lsb: [UInt[2]; 2],
+    rs_msb: [UInt[30]; 2],
+}
+
+// The registers of the memory stage, `mem_reg_*` upstream, with the fields that this
+// configuration reads.
+struct MemReg {
+    xcpt_interrupt: Bool,
+    valid: Bool,
+    rvc: Bool,
+    xcpt: Bool,
+    replay: Bool,
+    flush_pipe: Bool,
+    cause: config::XWord,
+    // `mem_mem_cmd_bh` in the reference, because `firtool` names it after the one value that
+    // reads it.
+    slow_bypass: Bool,
+    load: Bool,
+    store: Bool,
+    pc: config::XWord,
+    inst: isa::InstructionWord,
+    hls_or_dv: Bool,
+    raw_inst: isa::InstructionWord,
+    wdata: config::XWord,
+    rs2: config::XWord,
+    // `mem_br_taken` upstream: the compare of the ALU for a branch.
+    br_taken: Bool,
+}
+
+// The registers of the write-back stage, `wb_reg_*` upstream, with the fields that this
+// configuration reads.
+struct WbReg {
+    valid: Bool,
+    xcpt: Bool,
+    replay: Bool,
+    flush_pipe: Bool,
+    cause: config::XWord,
+    pc: config::XWord,
+    hls_or_dv: Bool,
+    inst: isa::InstructionWord,
+    raw_inst: isa::InstructionWord,
+    wdata: config::XWord,
+}
+
 // Whether the format `sel` is `format`, and whether the memory command `cmd` is `command`. An enum
 // has no `==`, so the compare reads the tags.
 fn is_format(sel: decode::ImmSel, format: decode::ImmSel) -> Bool {
@@ -155,9 +217,11 @@ module LLWBArbiter() domains() {
 // have are constants here, with the value that the tile gives them in this configuration: no FPU, no
 // RoCC, no vector unit, no hypervisor, a data cache with its clock always on, and no trace stall.
 //
-// The registers have the names of the reference. A register of the Chisel source that nothing reads
-// in this configuration is not in the port, and neither is a register that only ever takes a
-// constant: `firtool` removes both, and the reference has neither.
+// The registers have the upstream names. Each of the execute, memory, and write-back stages has one
+// `IntCtrlSigs` register, as upstream, and one record register for its other registers. Such a
+// record has no field for a register of the Chisel source that nothing reads in this configuration,
+// or that only ever takes a constant: the reference has neither. The fields of `IntCtrlSigs` that
+// nothing reads stay, and the reference does not have them.
 pub module Rocket() {
     input io_hartid: UInt[1];
     input io_interrupts_debug: Bool;
@@ -223,107 +287,24 @@ pub module Rocket() {
     reg id_reg_pause: Bool = _;
     reg imem_might_request_reg: Bool = _;
     reg id_reg_fence: Bool = false;
-    // The control signals of the execute, memory, and write-back stages.
-    reg ex_ctrl_fp: Bool = _;
-    reg ex_ctrl_rocc: Bool = _;
-    reg ex_ctrl_branch: Bool = _;
-    reg ex_ctrl_jal: Bool = _;
-    reg ex_ctrl_jalr: Bool = _;
-    reg ex_ctrl_rxs2: Bool = _;
-    reg ex_ctrl_rxs1: Bool = _;
-    reg ex_ctrl_sel_alu2: decode::Alu2Sel = _;
-    reg ex_ctrl_sel_alu1: decode::Alu1Sel = _;
-    reg ex_ctrl_sel_imm: decode::ImmSel = _;
-    reg ex_ctrl_alu_fn: alu::AluFn = _;
-    reg ex_ctrl_mem: Bool = _;
-    reg ex_ctrl_mem_cmd: hellacache::MemoryCommand = _;
-    reg ex_ctrl_rfs1: Bool = _;
-    reg ex_ctrl_rfs2: Bool = _;
-    reg ex_ctrl_wfd: Bool = _;
-    reg ex_ctrl_mul: Bool = _;
-    reg ex_ctrl_div: Bool = _;
-    reg ex_ctrl_wxd: Bool = _;
-    reg ex_ctrl_csr: csr::CSRCommand = _;
-    reg ex_ctrl_fence_i: Bool = _;
-    reg mem_ctrl_fp: Bool = _;
-    reg mem_ctrl_rocc: Bool = _;
-    reg mem_ctrl_branch: Bool = _;
-    reg mem_ctrl_jal: Bool = _;
-    reg mem_ctrl_jalr: Bool = _;
-    reg mem_ctrl_rxs2: Bool = _;
-    reg mem_ctrl_rxs1: Bool = _;
-    reg mem_ctrl_mem: Bool = _;
-    reg mem_ctrl_rfs1: Bool = _;
-    reg mem_ctrl_rfs2: Bool = _;
-    reg mem_ctrl_wfd: Bool = _;
-    reg mem_ctrl_mul: Bool = _;
-    reg mem_ctrl_div: Bool = _;
-    reg mem_ctrl_wxd: Bool = _;
-    reg mem_ctrl_csr: csr::CSRCommand = _;
-    reg mem_ctrl_fence_i: Bool = _;
-    reg mem_ctrl_vec: Bool = _;
-    reg wb_ctrl_rocc: Bool = _;
-    reg wb_ctrl_rxs2: Bool = _;
-    reg wb_ctrl_rxs1: Bool = _;
-    reg wb_ctrl_mem: Bool = _;
-    reg wb_ctrl_rfs1: Bool = _;
-    reg wb_ctrl_rfs2: Bool = _;
-    reg wb_ctrl_wfd: Bool = _;
-    reg wb_ctrl_div: Bool = _;
-    reg wb_ctrl_wxd: Bool = _;
-    reg wb_ctrl_csr: csr::CSRCommand = _;
-    reg wb_ctrl_fence_i: Bool = _;
-    reg wb_ctrl_vec: Bool = _;
-    // The execute stage.
-    reg ex_reg_xcpt_interrupt: Bool = _;
-    reg ex_reg_valid: Bool = _;
-    reg ex_reg_rvc: Bool = _;
-    reg ex_reg_xcpt: Bool = _;
-    reg ex_reg_flush_pipe: Bool = _;
-    reg ex_reg_load_use: Bool = _;
-    reg ex_reg_cause: UInt[32] = _;
-    reg ex_reg_replay: Bool = _;
-    reg ex_reg_pc: UInt[32] = _;
-    reg ex_reg_mem_size: UInt[2] = _;
-    reg ex_reg_inst: UInt[32] = _;
-    reg ex_reg_raw_inst: UInt[32] = _;
-    reg ex_reg_rs_bypass: [Bool; 2] = _;
-    reg ex_reg_rs_lsb: [UInt[2]; 2] = _;
-    reg ex_reg_rs_msb: [UInt[30]; 2] = _;
-    // The memory stage. `mem_reg_slow_bypass` is `mem_mem_cmd_bh` in the reference, because
-    // `firtool` names it after the one value that reads it.
-    reg mem_reg_xcpt_interrupt: Bool = _;
-    reg mem_reg_valid: Bool = _;
-    reg mem_reg_rvc: Bool = _;
-    reg mem_reg_xcpt: Bool = _;
-    reg mem_reg_replay: Bool = _;
-    reg mem_reg_flush_pipe: Bool = _;
-    reg mem_reg_cause: UInt[32] = _;
-    reg mem_reg_slow_bypass: Bool = _;
-    reg mem_reg_load: Bool = _;
-    reg mem_reg_store: Bool = _;
-    reg mem_reg_pc: UInt[32] = _;
-    reg mem_reg_inst: UInt[32] = _;
-    reg mem_reg_hls_or_dv: Bool = _;
-    reg mem_reg_raw_inst: UInt[32] = _;
-    reg mem_reg_wdata: UInt[32] = _;
-    reg mem_reg_rs2: UInt[32] = _;
-    reg mem_br_taken: Bool = _;
-    // The write-back stage.
-    reg wb_reg_valid: Bool = _;
-    reg wb_reg_xcpt: Bool = _;
-    reg wb_reg_replay: Bool = _;
-    reg wb_reg_flush_pipe: Bool = _;
-    reg wb_reg_cause: UInt[32] = _;
-    reg wb_reg_pc: UInt[32] = _;
-    reg wb_reg_hls_or_dv: Bool = _;
-    reg wb_reg_inst: UInt[32] = _;
-    reg wb_reg_raw_inst: UInt[32] = _;
-    reg wb_reg_wdata: UInt[32] = _;
-    // The kill of the divider, the scoreboard of the late writes, and the blocked flags.
-    reg div_io_kill_REG: Bool = _;
-    reg _r: UInt[32] = 0;
-    reg dcache_blocked_blocked: Bool = _;
+    // The control signals of the execute, memory, and write-back stages: one `IntCtrlSigs` for
+    // each stage, as upstream.
+    reg ex_ctrl: decode::IntCtrlSigs = _;
+    reg mem_ctrl: decode::IntCtrlSigs = _;
+    reg wb_ctrl: decode::IntCtrlSigs = _;
+    // The other registers of the execute, memory, and write-back stages.
+    reg ex_reg: ExReg = _;
+    reg mem_reg: MemReg = _;
+    reg wb_reg: WbReg = _;
+    // Whether the divider took a request in the last cycle. Upstream, the kill of the divider
+    // reads a `RegNext` of that fire with no name, and the reference names it `div_io_kill_REG`.
+    reg div_req_fired: Bool = _;
+    // The scoreboard of the late writes: `_r` of the upstream class `Scoreboard`, of which the
+    // core names the instance `sboard`.
+    reg sboard: UInt[isa::REGISTERS] = 0;
+    // Whether the data cache refused a request and gave no grant since: the local `blocked` of
+    // the upstream block `dcache_blocked`, `dcache_blocked_blocked` in the reference.
+    reg dcache_blocked_reg: Bool = _;
     reg rocc_blocked: Bool = _;
     // The register file: 31 words for `x1` to `x31`. The register `xN` is the word `31 - N`, the
     // index `~N` of the Chisel `RegFile`, so each word pairs with the word of the reference memory.
@@ -372,7 +353,7 @@ pub module Rocket() {
     bpu.status_debug := csr.status.debug;
     bpu.bp := csr.bp;
     bpu.pc := ibuf.pc;
-    bpu.ea := mem_reg_wdata;
+    bpu.ea := mem_reg.wdata;
 
     // The exception of the decode stage and its cause, in the order of their priority.
     let xcpt0 = id.xcpt0.pf || id.xcpt0.gf || id.xcpt0.ae;
@@ -393,99 +374,125 @@ pub module Rocket() {
 
     // The sources of a bypass: x0, the execute stage, the memory stage, and the load data of the
     // memory stage (`fastLoadWord`).
-    let ex_waddr = isa::rd(ex_reg_inst);
-    let mem_waddr = isa::rd(mem_reg_inst);
-    let wb_waddr = isa::rd(wb_reg_inst);
-    let bypass_valid = [true, ex_reg_valid && ex_ctrl_wxd, mem_reg_valid && mem_ctrl_wxd && !mem_ctrl_mem, mem_reg_valid && mem_ctrl_wxd];
+    let ex_waddr = isa::rd(ex_reg.inst);
+    let mem_waddr = isa::rd(mem_reg.inst);
+    let wb_waddr = isa::rd(wb_reg.inst);
+    let bypass_valid = [
+        true,
+        ex_reg.valid && ex_ctrl.wxd,
+        mem_reg.valid && mem_ctrl.wxd && !mem_ctrl.mem_val,
+        mem_reg.valid && mem_ctrl.wxd,
+    ];
     let bypass_addr = [0, ex_waddr, mem_waddr, mem_waddr];
-    let bypass_mux = [0, read(mem_reg_wdata), read(wb_reg_wdata), io_dmem_resp_bits_data_word_bypass];
+    let bypass_mux = [0, mem_reg.wdata, wb_reg.wdata, io_dmem_resp_bits_data_word_bypass];
 
     // The execute stage.
     let ex_rs = [
-        if (ex_reg_rs_bypass[0]) { b::select(UInt[32], 2, bypass_mux, ex_reg_rs_lsb[0]) } else { ex_reg_rs_msb[0] ## ex_reg_rs_lsb[0] },
-        if (ex_reg_rs_bypass[1]) { b::select(UInt[32], 2, bypass_mux, ex_reg_rs_lsb[1]) } else { ex_reg_rs_msb[1] ## ex_reg_rs_lsb[1] },
+        if (ex_reg.rs_bypass[0]) {
+            b::select(UInt[32], 2, bypass_mux, ex_reg.rs_lsb[0])
+        } else {
+            ex_reg.rs_msb[0] ## ex_reg.rs_lsb[0]
+        },
+        if (ex_reg.rs_bypass[1]) {
+            b::select(UInt[32], 2, bypass_mux, ex_reg.rs_lsb[1])
+        } else {
+            ex_reg.rs_msb[1] ## ex_reg.rs_lsb[1]
+        },
     ];
-    let ex_imm = imm_gen(ex_ctrl_sel_imm, ex_reg_inst);
-    let ex_op1 = match (ex_ctrl_sel_alu1) {
+    let ex_imm = imm_gen(ex_ctrl.sel_imm, ex_reg.inst);
+    let ex_op1 = match (ex_ctrl.sel_alu1) {
         decode::Alu1Sel::Rs1 => ex_rs[0],
-        decode::Alu1Sel::Pc => ex_reg_pc,
+        decode::Alu1Sel::Pc => ex_reg.pc,
         _ => 0,
     };
-    let ex_op2 = match (ex_ctrl_sel_alu2) {
-        decode::Alu2Sel::Size => if (ex_reg_rvc) { 2 } else { 4 },
+    let ex_op2 = match (ex_ctrl.sel_alu2) {
+        decode::Alu2Sel::Size => if (ex_reg.rvc) { 2 } else { 4 },
         decode::Alu2Sel::Rs2 => ex_rs[1],
         decode::Alu2Sel::Imm => ex_imm,
         _ => 0,
     };
-    alu.func := ex_ctrl_alu_fn;
+    alu.func := ex_ctrl.alu_fn;
     alu.in1 := ex_op1;
     alu.in2 := ex_op2;
 
-    let div_req_valid = ex_reg_valid && ex_ctrl_div;
+    let div_req_valid = ex_reg.valid && ex_ctrl.div;
     let div_req = muldiv::MultiplierReq {
-        func: ex_ctrl_alu_fn,
+        func: ex_ctrl.alu_fn,
         in1: ex_rs[0],
         in2: ex_rs[1],
         tag: ex_waddr,
     };
     div.req := b::Valid[muldiv::MultiplierReq](div_req, div_req_valid);
 
-    let ex_pc_valid = ex_reg_valid || ex_reg_replay || ex_reg_xcpt_interrupt;
-    let wb_dcache_miss = wb_ctrl_mem && !io_dmem_resp_valid;
-    let replay_ex_structural = (ex_ctrl_mem && !io_dmem_req_ready) || (ex_ctrl_div && !div.req_ready);
-    let replay_ex_load_use = wb_dcache_miss && ex_reg_load_use;
-    let replay_ex = ex_reg_replay || (ex_reg_valid && (replay_ex_structural || replay_ex_load_use));
-    let ex_slow_bypass = is_cmd(ex_ctrl_mem_cmd, hellacache::MemoryCommand::Xsc) || ex_reg_mem_size < 2;
-    let ex_xcpt = ex_reg_xcpt_interrupt || ex_reg_xcpt;
+    let ex_pc_valid = ex_reg.valid || ex_reg.replay || ex_reg.xcpt_interrupt;
+    let wb_dcache_miss = wb_ctrl.mem_val && !io_dmem_resp_valid;
+    let replay_ex_structural = (ex_ctrl.mem_val && !io_dmem_req_ready)
+        || (ex_ctrl.div && !div.req_ready);
+    let replay_ex_load_use = wb_dcache_miss && ex_reg.load_use;
+    let replay_ex = ex_reg.replay || (ex_reg.valid && (replay_ex_structural || replay_ex_load_use));
+    let ex_slow_bypass = is_cmd(ex_ctrl.mem_cmd, hellacache::MemoryCommand::Xsc)
+        || ex_reg.mem_size < 2;
+    let ex_xcpt = ex_reg.xcpt_interrupt || ex_reg.xcpt;
 
     // The memory stage.
-    let mem_pc_valid = mem_reg_valid || mem_reg_replay || mem_reg_xcpt_interrupt;
-    let mem_br_offset = if (mem_ctrl_branch && mem_br_taken) {
-        imm_gen(decode::ImmSel::SB, mem_reg_inst)
+    let mem_pc_valid = mem_reg.valid || mem_reg.replay || mem_reg.xcpt_interrupt;
+    let mem_br_offset = if (mem_ctrl.branch && mem_reg.br_taken) {
+        imm_gen(decode::ImmSel::SB, mem_reg.inst)
     } else {
-        if (mem_ctrl_jal) { imm_gen(decode::ImmSel::UJ, mem_reg_inst) } else { if (mem_reg_rvc) { 2 } else { 4 } }
+        if (mem_ctrl.jal) {
+            imm_gen(decode::ImmSel::UJ, mem_reg.inst)
+        } else {
+            if (mem_reg.rvc) { 2 } else { 4 }
+        }
     };
-    let mem_br_target = mem_reg_pc +% mem_br_offset;
-    let mem_npc_full = if (mem_ctrl_jalr) { mem_reg_wdata } else { mem_br_target };
+    let mem_br_target = mem_reg.pc +% mem_br_offset;
+    let mem_npc_full = if (mem_ctrl.jalr) { mem_reg.wdata } else { mem_br_target };
     let mem_npc = mem_npc_full & 0xFFFFFFFE;
     let mem_wrong_npc = if (ex_pc_valid) {
-        mem_npc != ex_reg_pc
+        mem_npc != ex_reg.pc
     } else {
         if (ibuf.inst.valid || io_imem_resp_valid) { mem_npc != ibuf.pc } else { true }
     };
     let mem_npc_misaligned = !misa[2] && mem_npc[1];
-    let mem_int_wdata = if (!mem_reg_xcpt && (mem_ctrl_jalr != mem_npc_misaligned)) { mem_br_target } else { mem_reg_wdata };
-    let mem_cfi = mem_ctrl_branch || mem_ctrl_jalr || mem_ctrl_jal;
-    let mem_cfi_taken = (mem_ctrl_branch && mem_br_taken) || mem_ctrl_jalr || mem_ctrl_jal;
+    let mem_int_wdata = if (!mem_reg.xcpt && (mem_ctrl.jalr != mem_npc_misaligned)) {
+        mem_br_target
+    } else {
+        mem_reg.wdata
+    };
+    let mem_cfi = mem_ctrl.branch || mem_ctrl.jalr || mem_ctrl.jal;
+    let mem_cfi_taken = (mem_ctrl.branch && mem_reg.br_taken) || mem_ctrl.jalr || mem_ctrl.jal;
     // Without a branch target buffer, each taken branch or jump is a misprediction.
-    let take_pc_mem = mem_reg_valid && !mem_reg_xcpt && mem_cfi_taken;
+    let take_pc_mem = mem_reg.valid && !mem_reg.xcpt && mem_cfi_taken;
 
-    let mem_breakpoint = (mem_reg_load && bpu.xcpt.load) || (mem_reg_store && bpu.xcpt.store);
-    let mem_debug_breakpoint = (mem_reg_load && bpu.debug.load) || (mem_reg_store && bpu.debug.store);
+    let mem_breakpoint = (mem_reg.load && bpu.xcpt.load) || (mem_reg.store && bpu.xcpt.store);
+    let mem_debug_breakpoint = (mem_reg.load && bpu.debug.load)
+        || (mem_reg.store && bpu.debug.store);
     let mem_ldst_xcpt = mem_debug_breakpoint || mem_breakpoint;
     let mem_ldst_cause = if (mem_debug_breakpoint) {
         csr::DEBUG_TRIGGER_CAUSE
     } else {
         isa::cause(isa::Exception::Breakpoint)
     };
-    let mem_xcpt = mem_reg_xcpt_interrupt || mem_reg_xcpt || (mem_reg_valid && mem_npc_misaligned) || (mem_reg_valid && mem_ldst_xcpt);
-    let mem_cause = if (mem_reg_xcpt_interrupt || mem_reg_xcpt) {
-        mem_reg_cause
+    let mem_xcpt = mem_reg.xcpt_interrupt || mem_reg.xcpt || (mem_reg.valid && mem_npc_misaligned)
+        || (mem_reg.valid && mem_ldst_xcpt);
+    let mem_cause = if (mem_reg.xcpt_interrupt || mem_reg.xcpt) {
+        mem_reg.cause
     } else {
-        if (mem_reg_valid && mem_npc_misaligned) {
+        if (mem_reg.valid && mem_npc_misaligned) {
             isa::cause(isa::Exception::InstructionAddressMisaligned)
         } else {
             mem_ldst_cause
         }
     };
-    let dcache_kill_mem = mem_reg_valid && mem_ctrl_wxd && io_dmem_replay_next;
-    let replay_mem = dcache_kill_mem || mem_reg_replay;
+    let dcache_kill_mem = mem_reg.valid && mem_ctrl.wxd && io_dmem_replay_next;
+    let replay_mem = dcache_kill_mem || mem_reg.replay;
 
     // The write-back stage.
-    let wb_mem = wb_reg_valid && wb_ctrl_mem;
-    let wb_xcpt = wb_reg_xcpt || (wb_mem && (io_dmem_s2_xcpt_pf_st || io_dmem_s2_xcpt_pf_ld || dmem_s2_xcpt_gf_st
-        || dmem_s2_xcpt_gf_ld || io_dmem_s2_xcpt_ae_st || io_dmem_s2_xcpt_ae_ld || io_dmem_s2_xcpt_ma_st || io_dmem_s2_xcpt_ma_ld));
-    let wb_cause = b::priority_select(UInt[32], 9, [read(wb_reg_cause),
+    let wb_mem = wb_reg.valid && wb_ctrl.mem_val;
+    let wb_xcpt = wb_reg.xcpt || (wb_mem && (io_dmem_s2_xcpt_pf_st || io_dmem_s2_xcpt_pf_ld
+        || dmem_s2_xcpt_gf_st || dmem_s2_xcpt_gf_ld || io_dmem_s2_xcpt_ae_st
+        || io_dmem_s2_xcpt_ae_ld || io_dmem_s2_xcpt_ma_st || io_dmem_s2_xcpt_ma_ld));
+    let wb_cause = b::priority_select(UInt[32], 9, [wb_reg.cause,
         isa::cause(isa::Exception::StorePageFault),
         isa::cause(isa::Exception::LoadPageFault),
         isa::cause(isa::Exception::StoreGuestPageFault),
@@ -494,22 +501,22 @@ pub module Rocket() {
         isa::cause(isa::Exception::LoadAccessFault),
         isa::cause(isa::Exception::StoreAddressMisaligned),
         isa::cause(isa::Exception::LoadAddressMisaligned)],
-        [read(wb_reg_xcpt), wb_mem && io_dmem_s2_xcpt_pf_st,
+        [wb_reg.xcpt, wb_mem && io_dmem_s2_xcpt_pf_st,
         wb_mem && io_dmem_s2_xcpt_pf_ld, wb_mem && dmem_s2_xcpt_gf_st, wb_mem && dmem_s2_xcpt_gf_ld,
         wb_mem && io_dmem_s2_xcpt_ae_st, wb_mem && io_dmem_s2_xcpt_ae_ld, wb_mem && io_dmem_s2_xcpt_ma_st, true]);
-    let wb_wxd = wb_reg_valid && wb_ctrl_wxd;
-    let wb_set_sboard = wb_ctrl_div || wb_dcache_miss || wb_ctrl_rocc || wb_ctrl_vec;
-    let replay_wb_common = io_dmem_s2_nack || wb_reg_replay;
-    let replay_wb_rocc = wb_reg_valid && wb_ctrl_rocc && !rocc_cmd_ready;
-    let replay_wb_csr = wb_reg_valid && csr.rw_stall;
+    let wb_wxd = wb_reg.valid && wb_ctrl.wxd;
+    let wb_set_sboard = wb_ctrl.div || wb_dcache_miss || wb_ctrl.rocc || wb_ctrl.vec;
+    let replay_wb_common = io_dmem_s2_nack || wb_reg.replay;
+    let replay_wb_rocc = wb_reg.valid && wb_ctrl.rocc && !rocc_cmd_ready;
+    let replay_wb_csr = wb_reg.valid && csr.rw_stall;
     let replay_wb = replay_wb_common || replay_wb_rocc || replay_wb_csr;
-    let take_pc_wb = replay_wb || wb_xcpt || csr.eret || wb_reg_flush_pipe;
+    let take_pc_wb = replay_wb || wb_xcpt || csr.eret || wb_reg.flush_pipe;
     let take_pc = take_pc_wb || take_pc_mem;
 
-    let killm_common = dcache_kill_mem || take_pc_wb || mem_reg_xcpt || !mem_reg_valid;
+    let killm_common = dcache_kill_mem || take_pc_wb || mem_reg.xcpt || !mem_reg.valid;
     let ctrl_killm = killm_common || mem_xcpt;
-    let ctrl_killx = take_pc || replay_ex || !ex_reg_valid;
-    div.kill := killm_common && div_io_kill_REG;
+    let ctrl_killx = take_pc || replay_ex || !ex_reg.valid;
+    div.kill := killm_common && div_req_fired;
 
     // The writes of the register file: the late writes of the arbiter and of a replayed load, and
     // the write of the write-back stage.
@@ -527,14 +534,18 @@ pub module Rocket() {
     let ll_waddr = if (ll_replay) { dmem_resp_waddr } else { ll_arb.io_out_bits_tag };
     let ll_wen = ll_replay || (!wb_wxd && ll_arb.io_out_valid);
 
-    let wb_valid = wb_reg_valid && !replay_wb && !wb_xcpt;
-    let wb_wen = wb_valid && wb_ctrl_wxd;
+    let wb_valid = wb_reg.valid && !replay_wb && !wb_xcpt;
+    let wb_wen = wb_valid && wb_ctrl.wxd;
     let rf_wen = wb_wen || ll_wen;
     let rf_waddr = if (ll_wen) { ll_waddr } else { wb_waddr };
     let rf_wdata = if (dmem_resp_valid && dmem_resp_xpu) {
         io_dmem_resp_bits_data
     } else {
-        if (ll_wen) { ll_wdata } else { if (csr::is_command(wb_ctrl_csr)) { csr.rw_rdata } else { wb_reg_wdata } }
+        if (ll_wen) {
+            ll_wdata
+        } else {
+            if (csr::is_command(wb_ctrl.csr)) { csr.rw_rdata } else { wb_reg.wdata }
+        }
     };
     rf := b::update(UInt[32], 31, 5, rf, ~rf_waddr, rf_wdata, rf_wen && rf_waddr != 0);
     // A read gives the data of a write in the same cycle. The read of x0 has no use: the bypass
@@ -547,29 +558,35 @@ pub module Rocket() {
     let t_rd = id_ctrl.wxd && id_waddr != 0;
     let hazard = hits(t_rs1, id_raddr1, t_rs2, id_raddr2, t_rd, id_waddr, ex_waddr);
     // The scoreboard reads 0 for x0.
-    let sboard = _r & 0xFFFFFFFE;
-    let id_sboard_hazard = (t_rs1 && pending(sboard, ll_wen, ll_waddr, id_raddr1))
-        || (t_rs2 && pending(sboard, ll_wen, ll_waddr, id_raddr2)) || (t_rd && pending(sboard, ll_wen, ll_waddr, id_waddr));
-    let ex_cannot_bypass = csr::is_command(ex_ctrl_csr) || ex_ctrl_jalr || ex_ctrl_mem || ex_ctrl_mul || ex_ctrl_div || ex_ctrl_fp || ex_ctrl_rocc;
-    let data_hazard_ex = ex_ctrl_wxd && hazard;
-    let id_ex_hazard = ex_reg_valid && data_hazard_ex && ex_cannot_bypass;
-    let mem_cannot_bypass = csr::is_command(mem_ctrl_csr) || (mem_ctrl_mem && mem_reg_slow_bypass) || mem_ctrl_mul || mem_ctrl_div || mem_ctrl_fp
-        || mem_ctrl_rocc || mem_ctrl_vec;
-    let data_hazard_mem = mem_ctrl_wxd && hits(t_rs1, id_raddr1, t_rs2, id_raddr2, t_rd, id_waddr, mem_waddr);
-    let id_mem_hazard = mem_reg_valid && data_hazard_mem && mem_cannot_bypass;
-    let id_load_use = mem_reg_valid && data_hazard_mem && mem_ctrl_mem;
-    let data_hazard_wb = wb_ctrl_wxd && hits(t_rs1, id_raddr1, t_rs2, id_raddr2, t_rd, id_waddr, wb_waddr);
-    let id_wb_hazard = wb_reg_valid && data_hazard_wb && wb_set_sboard;
+    let sboard_read = sboard & 0xFFFFFFFE;
+    let id_sboard_hazard = (t_rs1 && pending(sboard_read, ll_wen, ll_waddr, id_raddr1))
+        || (t_rs2 && pending(sboard_read, ll_wen, ll_waddr, id_raddr2))
+        || (t_rd && pending(sboard_read, ll_wen, ll_waddr, id_waddr));
+    let ex_cannot_bypass = csr::is_command(ex_ctrl.csr) || ex_ctrl.jalr || ex_ctrl.mem_val
+        || ex_ctrl.mul || ex_ctrl.div || ex_ctrl.fp || ex_ctrl.rocc;
+    let data_hazard_ex = ex_ctrl.wxd && hazard;
+    let id_ex_hazard = ex_reg.valid && data_hazard_ex && ex_cannot_bypass;
+    let mem_cannot_bypass = csr::is_command(mem_ctrl.csr)
+        || (mem_ctrl.mem_val && mem_reg.slow_bypass) || mem_ctrl.mul || mem_ctrl.div || mem_ctrl.fp
+        || mem_ctrl.rocc || mem_ctrl.vec;
+    let data_hazard_mem = mem_ctrl.wxd
+        && hits(t_rs1, id_raddr1, t_rs2, id_raddr2, t_rd, id_waddr, mem_waddr);
+    let id_mem_hazard = mem_reg.valid && data_hazard_mem && mem_cannot_bypass;
+    let id_load_use = mem_reg.valid && data_hazard_mem && mem_ctrl.mem_val;
+    let data_hazard_wb = wb_ctrl.wxd
+        && hits(t_rs1, id_raddr1, t_rs2, id_raddr2, t_rd, id_waddr, wb_waddr);
+    let id_wb_hazard = wb_reg.valid && data_hazard_wb && wb_set_sboard;
 
     // The data cache counts as blocked from a refused request until the cycle after a grant.
-    let dcache_blocked = dcache_blocked_blocked && !io_dmem_perf_grant;
-    dcache_blocked_blocked := !io_dmem_req_ready && dmem_clock_enabled && !io_dmem_perf_grant
-        && (dcache_blocked_blocked || io_dmem_req_valid || io_dmem_s2_nack);
-    let rocc_cmd_valid = wb_reg_valid && wb_ctrl_rocc && !replay_wb_common;
+    let dcache_blocked = dcache_blocked_reg && !io_dmem_perf_grant;
+    dcache_blocked_reg := !io_dmem_req_ready && dmem_clock_enabled && !io_dmem_perf_grant
+        && (dcache_blocked_reg || io_dmem_req_valid || io_dmem_s2_nack);
+    let rocc_cmd_valid = wb_reg.valid && wb_ctrl.rocc && !replay_wb_common;
     rocc_blocked := !wb_xcpt && !rocc_cmd_ready && (rocc_cmd_valid || rocc_blocked);
 
     let ctrl_stalld = id_ex_hazard || id_mem_hazard || id_wb_hazard || id_sboard_hazard
-        || (csr.single_step && (ex_reg_valid || mem_reg_valid || wb_reg_valid)) || (id_ctrl.mem_val && dcache_blocked)
+        || (csr.single_step && (ex_reg.valid || mem_reg.valid || wb_reg.valid))
+        || (id_ctrl.mem_val && dcache_blocked)
         || (id_ctrl.rocc && rocc_blocked)
         || (id_ctrl.div && (!(div.req_ready || (div.resp.valid && !wb_wxd)) || div_req_valid)) || id_do_fence
         || csr.csr_stall || id_reg_pause || trace_stall;
@@ -606,18 +623,6 @@ pub module Rocket() {
     } else {
         id_ctrl.sel_alu2
     };
-    ex_ctrl_fp := if (id_take) { id_ctrl.fp } else { ex_ctrl_fp };
-    ex_ctrl_rocc := if (id_take) { id_ctrl.rocc } else { ex_ctrl_rocc };
-    ex_ctrl_branch := if (id_take) { id_ctrl.branch } else { ex_ctrl_branch };
-    ex_ctrl_jal := if (id_take) { id_ctrl.jal } else { ex_ctrl_jal };
-    ex_ctrl_jalr := if (id_take) { id_ctrl.jalr } else { ex_ctrl_jalr };
-    ex_ctrl_rxs2 := if (id_take) { id_ctrl.rxs2 } else { ex_ctrl_rxs2 };
-    ex_ctrl_rxs1 := if (id_take) { id_ctrl.rxs1 } else { ex_ctrl_rxs1 };
-    ex_ctrl_sel_alu2 := if (id_take) { sel_alu2 } else { ex_ctrl_sel_alu2 };
-    ex_ctrl_sel_alu1 := if (id_take) { sel_alu1 } else { ex_ctrl_sel_alu1 };
-    ex_ctrl_sel_imm := if (id_take) { id_ctrl.sel_imm } else { ex_ctrl_sel_imm };
-    ex_ctrl_alu_fn := if (id_take) { if (id_xcpt) { alu::AluFn::Add } else { id_ctrl.alu_fn } } else { ex_ctrl_alu_fn };
-    ex_ctrl_mem := if (id_take) { id_ctrl.mem_val } else { ex_ctrl_mem };
     let fence_cmd = is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::Sfence)
         || is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::Hfencev)
         || is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::Hfenceg)
@@ -627,131 +632,147 @@ pub module Rocket() {
     } else {
         id_ctrl.mem_cmd
     };
-    ex_ctrl_mem_cmd := if (id_take) { id_mem_cmd } else { ex_ctrl_mem_cmd };
-    ex_ctrl_rfs1 := if (id_take) { id_ctrl.rfs1 } else { ex_ctrl_rfs1 };
-    ex_ctrl_rfs2 := if (id_take) { id_ctrl.rfs2 } else { ex_ctrl_rfs2 };
-    ex_ctrl_wfd := if (id_take) { id_ctrl.wfd } else { ex_ctrl_wfd };
-    ex_ctrl_mul := if (id_take) { id_ctrl.mul } else { ex_ctrl_mul };
-    ex_ctrl_div := if (id_take) { id_ctrl.div } else { ex_ctrl_div };
-    ex_ctrl_wxd := if (id_take) { id_ctrl.wxd } else { ex_ctrl_wxd };
-    ex_ctrl_csr := if (id_take) { id_csr } else { ex_ctrl_csr };
-    ex_ctrl_fence_i := if (id_take) { id_ctrl.fence_i } else { ex_ctrl_fence_i };
-    ex_reg_rvc := if (id_take) { id_rvc || (id_xcpt && xcpt1) } else { ex_reg_rvc };
-    ex_reg_flush_pipe := if (id_take) { id_ctrl.fence_i || id_csr_flush } else { ex_reg_flush_pipe };
-    ex_reg_load_use := if (id_take) { id_load_use } else { ex_reg_load_use };
+    let alu_fn = if (id_xcpt) { alu::AluFn::Add } else { id_ctrl.alu_fn };
+    let ex_ctrl_next = decode::IntCtrlSigs {
+        sel_alu2,
+        sel_alu1,
+        alu_fn,
+        mem_cmd: id_mem_cmd,
+        csr: id_csr,
+        ..id_ctrl
+    };
     let id_mem_size = if (fence_cmd) { (id_raddr2 != 0) ## (id_raddr1 != 0) } else { id_inst[13:12] };
-    ex_reg_mem_size := if (id_take) { id_mem_size } else { ex_reg_mem_size };
 
     // The operands of the execute stage: a bypass source, or the read of the register file. An
-    // illegal instruction puts its bits into the first operand, for `mtval`.
+    // illegal instruction puts its bits into the first operand, for `mtval`. The high bits of an
+    // operand change only with these bits or with a read of the register file.
     let bad_inst = if (id_rvc) { resize(UInt[32], id_raw_inst[15:0]) } else { id_raw_inst };
     let id_bad = id_illegal_insn || id_virtual_insn;
     let op0 = operand(id_raddr1, id_ctrl.rxs1, id_rs[0], bypass_valid, bypass_addr);
     let op1 = operand(id_raddr2, id_ctrl.rxs2, id_rs[1], bypass_valid, bypass_addr);
-    ex_reg_rs_bypass := if (id_take) { [op0.bypass && !id_bad, op1.bypass] } else { ex_reg_rs_bypass };
     let lsb0 = if (id_bad) { bad_inst[1:0] } else { op0.lsb };
-    ex_reg_rs_lsb := if (id_take) { [lsb0, op1.lsb] } else { ex_reg_rs_lsb };
-    let msb0 = if (id_take && id_bad) {
+    let msb0 = if (id_bad) {
         bad_inst[31:2]
     } else {
-        if (id_take && op0.from_rf) { op0.msb } else { ex_reg_rs_msb[0] }
+        if (op0.from_rf) { op0.msb } else { ex_reg.rs_msb[0] }
     };
-    let msb1 = if (id_take && op1.from_rf) { op1.msb } else { ex_reg_rs_msb[1] };
-    ex_reg_rs_msb := [msb0, msb1];
+    let msb1 = if (op1.from_rf) { op1.msb } else { ex_reg.rs_msb[1] };
 
-    ex_reg_valid := !ctrl_killd;
-    ex_reg_replay := !take_pc && ibuf.inst.valid && id.replay;
-    ex_reg_xcpt := !ctrl_killd && id_xcpt;
-    ex_reg_xcpt_interrupt := !take_pc && ibuf.inst.valid && csr.interrupt.valid;
+    // The flags of the execute stage change in each cycle. Its cause, its instruction, and its PC
+    // also change on an interrupt or a replay (`ex_take`).
     let ex_take = !ctrl_killd || csr.interrupt.valid || id.replay;
-    ex_reg_cause := if (ex_take) { id_cause } else { ex_reg_cause };
-    ex_reg_inst := if (ex_take) { id_inst } else { ex_reg_inst };
-    ex_reg_raw_inst := if (ex_take) { id_raw_inst } else { ex_reg_raw_inst };
-    ex_reg_pc := if (ex_take) { ibuf.pc } else { ex_reg_pc };
+    let ex_flags = ExReg {
+        valid: !ctrl_killd,
+        replay: !take_pc && ibuf.inst.valid && id.replay,
+        xcpt: !ctrl_killd && id_xcpt,
+        xcpt_interrupt: !take_pc && ibuf.inst.valid && csr.interrupt.valid,
+        ..ex_reg
+    };
+    let ex_caught = if (ex_take) {
+        ExReg { cause: id_cause, inst: id_inst, raw_inst: id_raw_inst, pc: ibuf.pc, ..ex_flags }
+    } else {
+        ex_flags
+    };
+    ex_reg := if (id_take) {
+        ExReg {
+            rvc: id_rvc || (id_xcpt && xcpt1),
+            flush_pipe: id_ctrl.fence_i || id_csr_flush,
+            load_use: id_load_use,
+            mem_size: id_mem_size,
+            rs_bypass: [op0.bypass && !id_bad, op1.bypass],
+            rs_lsb: [lsb0, op1.lsb],
+            rs_msb: [msb0, msb1],
+            ..ex_caught
+        }
+    } else {
+        ex_caught
+    };
+    ex_ctrl := if (id_take) { ex_ctrl_next } else { ex_ctrl };
 
     // The memory stage takes the instruction of the execute stage. On a flush of the pipe, it keeps
-    // its own, so `mem_npc` gives the next PC in sequence.
-    mem_reg_valid := !ctrl_killx;
-    mem_reg_replay := !take_pc && replay_ex;
-    mem_reg_xcpt := !ctrl_killx && ex_xcpt;
-    mem_reg_xcpt_interrupt := !take_pc && ex_reg_xcpt_interrupt;
-    let mem_take = !(mem_reg_valid && mem_reg_flush_pipe) && ex_pc_valid;
-    let debug_jalr = ex_ctrl_jalr && csr.status.debug;
-    mem_ctrl_fp := if (mem_take) { ex_ctrl_fp } else { mem_ctrl_fp };
-    mem_ctrl_rocc := if (mem_take) { ex_ctrl_rocc } else { mem_ctrl_rocc };
-    mem_ctrl_branch := if (mem_take) { ex_ctrl_branch } else { mem_ctrl_branch };
-    mem_ctrl_jal := if (mem_take) { ex_ctrl_jal } else { mem_ctrl_jal };
-    mem_ctrl_jalr := if (mem_take) { ex_ctrl_jalr } else { mem_ctrl_jalr };
-    mem_ctrl_rxs2 := if (mem_take) { ex_ctrl_rxs2 } else { mem_ctrl_rxs2 };
-    mem_ctrl_rxs1 := if (mem_take) { ex_ctrl_rxs1 } else { mem_ctrl_rxs1 };
-    mem_ctrl_mem := if (mem_take) { ex_ctrl_mem } else { mem_ctrl_mem };
-    mem_ctrl_rfs1 := if (mem_take) { ex_ctrl_rfs1 } else { mem_ctrl_rfs1 };
-    mem_ctrl_rfs2 := if (mem_take) { ex_ctrl_rfs2 } else { mem_ctrl_rfs2 };
-    mem_ctrl_wfd := if (mem_take) { ex_ctrl_wfd } else { mem_ctrl_wfd };
-    mem_ctrl_mul := if (mem_take) { ex_ctrl_mul } else { mem_ctrl_mul };
-    mem_ctrl_div := if (mem_take) { ex_ctrl_div } else { mem_ctrl_div };
-    mem_ctrl_wxd := if (mem_take) { ex_ctrl_wxd } else { mem_ctrl_wxd };
-    mem_ctrl_csr := if (mem_take) { ex_ctrl_csr } else { mem_ctrl_csr };
-    mem_ctrl_fence_i := if (mem_take) { ex_ctrl_fence_i || debug_jalr } else { mem_ctrl_fence_i };
+    // its own, so `mem_npc` gives the next PC in sequence. Its flags change in each cycle.
+    let mem_take = !(mem_reg.valid && mem_reg.flush_pipe) && ex_pc_valid;
+    let debug_jalr = ex_ctrl.jalr && csr.status.debug;
+    let ex_load = ex_ctrl.mem_val && hellacache::is_read(ex_ctrl.mem_cmd);
+    let ex_store = ex_ctrl.mem_val && hellacache::is_write(ex_ctrl.mem_cmd);
+    let store_size = if (ex_ctrl.rocc) { 2 } else { ex_reg.mem_size };
+    // Only an instruction that stores `rs2` or sends it to RoCC takes its data.
+    let ex_stores_rs2 = ex_ctrl.rxs2 && (ex_ctrl.mem_val || ex_ctrl.rocc);
+    let mem_rs2 = if (ex_stores_rs2) { store_data(store_size, ex_rs[1]) } else { mem_reg.rs2 };
+    let mem_flags = MemReg {
+        valid: !ctrl_killx,
+        replay: !take_pc && replay_ex,
+        xcpt: !ctrl_killx && ex_xcpt,
+        xcpt_interrupt: !take_pc && ex_reg.xcpt_interrupt,
+        ..mem_reg
+    };
+    mem_reg := if (mem_take) {
+        MemReg {
+            rvc: ex_reg.rvc,
+            load: ex_load,
+            store: ex_store,
+            flush_pipe: ex_reg.flush_pipe || debug_jalr,
+            slow_bypass: ex_slow_bypass,
+            cause: ex_reg.cause,
+            inst: ex_reg.inst,
+            raw_inst: ex_reg.raw_inst,
+            hls_or_dv: csr.status.dv,
+            pc: ex_reg.pc,
+            wdata: alu.out,
+            rs2: mem_rs2,
+            br_taken: alu.cmp_out,
+            ..mem_flags
+        }
+    } else {
+        mem_flags
+    };
     // The execute stage has no vector instruction in this configuration.
-    mem_ctrl_vec := if (mem_take) { false } else { mem_ctrl_vec };
-    mem_reg_rvc := if (mem_take) { ex_reg_rvc } else { mem_reg_rvc };
-    let ex_load = ex_ctrl_mem && hellacache::is_read(ex_ctrl_mem_cmd);
-    let ex_store = ex_ctrl_mem && hellacache::is_write(ex_ctrl_mem_cmd);
-    mem_reg_load := if (mem_take) { ex_load } else { mem_reg_load };
-    mem_reg_store := if (mem_take) { ex_store } else { mem_reg_store };
-    mem_reg_flush_pipe := if (mem_take) { ex_reg_flush_pipe || debug_jalr } else { mem_reg_flush_pipe };
-    mem_reg_slow_bypass := if (mem_take) { ex_slow_bypass } else { mem_reg_slow_bypass };
-    mem_reg_cause := if (mem_take) { ex_reg_cause } else { mem_reg_cause };
-    mem_reg_inst := if (mem_take) { ex_reg_inst } else { mem_reg_inst };
-    mem_reg_raw_inst := if (mem_take) { ex_reg_raw_inst } else { mem_reg_raw_inst };
-    mem_reg_hls_or_dv := if (mem_take) { csr.status.dv } else { mem_reg_hls_or_dv };
-    mem_reg_pc := if (mem_take) { ex_reg_pc } else { mem_reg_pc };
-    mem_reg_wdata := if (mem_take) { alu.out } else { mem_reg_wdata };
-    mem_br_taken := if (mem_take) { alu.cmp_out } else { mem_br_taken };
-    let store_size = if (ex_ctrl_rocc) { 2 } else { ex_reg_mem_size };
-    mem_reg_rs2 := if (mem_take && ex_ctrl_rxs2 && (ex_ctrl_mem || ex_ctrl_rocc)) { store_data(store_size, ex_rs[1]) } else { mem_reg_rs2 };
-    div_io_kill_REG := div.req_ready && div_req_valid;
+    mem_ctrl := if (mem_take) {
+        decode::IntCtrlSigs { fence_i: ex_ctrl.fence_i || debug_jalr, vec: false, ..ex_ctrl }
+    } else {
+        mem_ctrl
+    };
+    div_req_fired := div.req_ready && div_req_valid;
 
-    // The write-back stage takes the instruction of the memory stage.
-    wb_reg_valid := !ctrl_killm;
-    wb_reg_replay := replay_mem && !take_pc_wb;
-    wb_reg_xcpt := mem_xcpt && !take_pc_wb;
-    wb_reg_flush_pipe := !ctrl_killm && mem_reg_flush_pipe;
-    wb_ctrl_rocc := if (mem_pc_valid) { mem_ctrl_rocc } else { wb_ctrl_rocc };
-    wb_ctrl_rxs2 := if (mem_pc_valid) { mem_ctrl_rxs2 } else { wb_ctrl_rxs2 };
-    wb_ctrl_rxs1 := if (mem_pc_valid) { mem_ctrl_rxs1 } else { wb_ctrl_rxs1 };
-    wb_ctrl_mem := if (mem_pc_valid) { mem_ctrl_mem } else { wb_ctrl_mem };
-    wb_ctrl_rfs1 := if (mem_pc_valid) { mem_ctrl_rfs1 } else { wb_ctrl_rfs1 };
-    wb_ctrl_rfs2 := if (mem_pc_valid) { mem_ctrl_rfs2 } else { wb_ctrl_rfs2 };
-    wb_ctrl_wfd := if (mem_pc_valid) { mem_ctrl_wfd } else { wb_ctrl_wfd };
-    wb_ctrl_div := if (mem_pc_valid) { mem_ctrl_div } else { wb_ctrl_div };
-    wb_ctrl_wxd := if (mem_pc_valid) { mem_ctrl_wxd } else { wb_ctrl_wxd };
-    wb_ctrl_csr := if (mem_pc_valid) { mem_ctrl_csr } else { wb_ctrl_csr };
-    wb_ctrl_fence_i := if (mem_pc_valid) { mem_ctrl_fence_i } else { wb_ctrl_fence_i };
-    wb_ctrl_vec := if (mem_pc_valid) { mem_ctrl_vec } else { wb_ctrl_vec };
-    let fp_wdata = !mem_reg_xcpt && mem_ctrl_fp && mem_ctrl_wxd;
-    wb_reg_wdata := if (mem_pc_valid) { if (fp_wdata) { fpu_toint_data } else { mem_int_wdata } } else { wb_reg_wdata };
-    wb_reg_cause := if (mem_pc_valid) { mem_cause } else { wb_reg_cause };
-    wb_reg_inst := if (mem_pc_valid) { mem_reg_inst } else { wb_reg_inst };
-    wb_reg_raw_inst := if (mem_pc_valid) { mem_reg_raw_inst } else { wb_reg_raw_inst };
-    wb_reg_hls_or_dv := if (mem_pc_valid) { mem_reg_hls_or_dv } else { wb_reg_hls_or_dv };
-    wb_reg_pc := if (mem_pc_valid) { mem_reg_pc } else { wb_reg_pc };
+    // The write-back stage takes the instruction of the memory stage. Its flags change in each
+    // cycle.
+    let fp_wdata = !mem_reg.xcpt && mem_ctrl.fp && mem_ctrl.wxd;
+    let wb_flags = WbReg {
+        valid: !ctrl_killm,
+        replay: replay_mem && !take_pc_wb,
+        xcpt: mem_xcpt && !take_pc_wb,
+        flush_pipe: !ctrl_killm && mem_reg.flush_pipe,
+        ..wb_reg
+    };
+    wb_reg := if (mem_pc_valid) {
+        WbReg {
+            wdata: if (fp_wdata) { fpu_toint_data } else { mem_int_wdata },
+            cause: mem_cause,
+            inst: mem_reg.inst,
+            raw_inst: mem_reg.raw_inst,
+            hls_or_dv: mem_reg.hls_or_dv,
+            pc: mem_reg.pc,
+            ..wb_flags
+        }
+    } else {
+        wb_flags
+    };
+    wb_ctrl := if (mem_pc_valid) { mem_ctrl } else { wb_ctrl };
 
     // The scoreboard of the late writes: a write-back that the divider or a missed load finishes
     // later sets the bit of its register, and the late write clears it.
     let clear_mask = if (ll_wen) { 1.u(32) << ll_waddr } else { 0 };
     let set_en = wb_set_sboard && wb_wen;
     let set_mask = if (set_en) { 1.u(32) << wb_waddr } else { 0 };
-    _r := if (ll_wen || set_en) { (sboard & ~clear_mask) | set_mask } else { _r };
+    sboard := if (ll_wen || set_en) { (sboard_read & ~clear_mask) | set_mask } else { sboard };
 
     // The CSR file.
-    let tval_dmem_addr = !wb_reg_xcpt;
-    let tval_any_addr = tval_dmem_addr || wb_reg_cause == isa::cause(isa::Exception::Breakpoint)
-        || wb_reg_cause == isa::cause(isa::Exception::InstructionAccessFault)
-        || wb_reg_cause == isa::cause(isa::Exception::InstructionPageFault)
-        || wb_reg_cause == isa::cause(isa::Exception::InstructionGuestPageFault);
-    let tval_inst = wb_reg_cause == isa::cause(isa::Exception::IllegalInstruction);
+    let tval_dmem_addr = !wb_reg.xcpt;
+    let tval_any_addr = tval_dmem_addr || wb_reg.cause == isa::cause(isa::Exception::Breakpoint)
+        || wb_reg.cause == isa::cause(isa::Exception::InstructionAccessFault)
+        || wb_reg.cause == isa::cause(isa::Exception::InstructionPageFault)
+        || wb_reg.cause == isa::cause(isa::Exception::InstructionGuestPageFault);
+    let tval_inst = wb_reg.cause == isa::cause(isa::Exception::IllegalInstruction);
     let tval_valid = wb_xcpt && (tval_any_addr || tval_inst);
     csr.interrupts := csr::CoreInterrupts {
         debug: io_interrupts_debug,
@@ -760,17 +781,18 @@ pub module Rocket() {
         meip: io_interrupts_meip,
     };
     csr.hartid := io_hartid;
-    let csr_cmd = reinterpret(csr::CSRCommand, reinterpret(UInt[3], wb_ctrl_csr) & (if (wb_reg_valid) { 7 } else { 3 }));
-    csr.rw := csr::CSRAccess { cmd: csr_cmd, addr: wb_reg_inst[31:20], wdata: wb_reg_wdata };
+    let csr_cmd = reinterpret(csr::CSRCommand,
+        reinterpret(UInt[3], wb_ctrl.csr) & (if (wb_reg.valid) { 7 } else { 3 }));
+    csr.rw := csr::CSRAccess { cmd: csr_cmd, addr: wb_reg.inst[31:20], wdata: wb_reg.wdata };
     csr.decode_inst := [id_inst];
-    let gva = wb_xcpt && ((tval_any_addr && csr.status.v) || (tval_dmem_addr && wb_reg_hls_or_dv));
-    let tval = if (tval_valid) { wb_reg_wdata } else { 0 };
+    let gva = wb_xcpt && ((tval_any_addr && csr.status.v) || (tval_dmem_addr && wb_reg.hls_or_dv));
+    let tval = if (tval_valid) { wb_reg.wdata } else { 0 };
     let xcpt = csr::CoreException { cause: wb_cause, tval, gva };
     csr.exception := b::Valid[csr::CoreException](xcpt, wb_xcpt);
     csr.retire := wb_valid;
-    csr.pc := wb_reg_pc;
-    let full_inst = wb_reg_raw_inst[1:0] == 3;
-    csr.inst := [(if (full_inst) { wb_reg_inst[31:16] } else { 0 }) ## wb_reg_raw_inst[15:0]];
+    csr.pc := wb_reg.pc;
+    let full_inst = wb_reg.raw_inst[1:0] == 3;
+    csr.inst := [(if (full_inst) { wb_reg.inst[31:16] } else { 0 }) ## wb_reg.raw_inst[15:0]];
     // Without a hypervisor, an FPU, a vector unit, and RoCC, these inputs of the CSR file are 0. The
     // page table walker drives the custom CSRs with no stall and no write from outside.
     csr.htval := 0;
@@ -782,21 +804,26 @@ pub module Rocket() {
     // The outputs.
     io_imem_might_request := imem_might_request_reg;
     io_imem_req_valid := take_pc;
-    io_imem_req_bits_pc := if (wb_xcpt || csr.eret) { csr.evec } else { if (replay_wb) { wb_reg_pc } else { mem_npc } };
+    io_imem_req_bits_pc := if (wb_xcpt || csr.eret) {
+        csr.evec
+    } else {
+        if (replay_wb) { wb_reg.pc } else { mem_npc }
+    };
     io_imem_req_bits_speculative := !take_pc_wb;
     io_imem_resp_ready := ibuf.imem_ready;
-    io_imem_btb_update_valid := mem_reg_valid && !take_pc_wb && mem_wrong_npc && (!mem_cfi || mem_cfi_taken);
-    io_imem_bht_update_valid := mem_reg_valid && !take_pc_wb;
-    io_imem_flush_icache := wb_reg_valid && wb_ctrl_fence_i && !io_dmem_s2_nack;
-    io_dmem_req_valid := ex_reg_valid && ex_ctrl_mem;
+    io_imem_btb_update_valid := mem_reg.valid && !take_pc_wb && mem_wrong_npc
+        && (!mem_cfi || mem_cfi_taken);
+    io_imem_bht_update_valid := mem_reg.valid && !take_pc_wb;
+    io_imem_flush_icache := wb_reg.valid && wb_ctrl.fence_i && !io_dmem_s2_nack;
+    io_dmem_req_valid := ex_reg.valid && ex_ctrl.mem_val;
     io_dmem_req_bits_addr := alu.adder_out;
-    io_dmem_req_bits_tag := resize(UInt[7], ex_waddr ## ex_ctrl_fp);
-    io_dmem_req_bits_cmd := reinterpret(UInt[5], ex_ctrl_mem_cmd);
-    io_dmem_req_bits_size := ex_reg_mem_size;
-    io_dmem_req_bits_signed := !ex_reg_inst[14];
+    io_dmem_req_bits_tag := resize(UInt[7], ex_waddr ## ex_ctrl.fp);
+    io_dmem_req_bits_cmd := reinterpret(UInt[5], ex_ctrl.mem_cmd);
+    io_dmem_req_bits_size := ex_reg.mem_size;
+    io_dmem_req_bits_signed := !ex_reg.inst[14];
     io_dmem_req_bits_dv := csr.status.dv;
     io_dmem_s1_kill := killm_common || mem_ldst_xcpt;
-    io_dmem_s1_data_data := mem_reg_rs2;
+    io_dmem_s1_data_data := mem_reg.rs2;
     io_ptw_status_debug := csr.status.debug;
     comptime for i in 0..config::PMP_ENTRIES {
         ptw_pmp_out(i, csr.pmp[i]);
