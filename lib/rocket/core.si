@@ -670,7 +670,8 @@ pub module Rocket() {
     let id_pause = !ctrl_killd && id_ctrl.fence && id_fence_succ == 0;
     id_reg_pause := !unpause && (id_pause || id_reg_pause);
     id_reg_fence := (!ctrl_killd && id_fence_next) || (id_mem_busy && id_reg_fence);
-    imem_might_request_reg := ex_pc_valid || mem_pc_valid || csr.custom_csrs[0].value[1];
+    imem_might_request_reg := ex_pc_valid || mem_pc_valid
+        || csr::disable_icache_clock_gate(csr.custom_csrs);
     dcache_blocked_reg := !dmem_back.req_ready && dmem_back.clock_enabled && !dmem_back.perf.grant
         && (dcache_blocked_reg || dmem.req.valid || dmem_back.s2_nack);
     rocc_blocked := !wb_xcpt.valid && !rocc_cmd_ready && (rocc_cmd_valid || rocc_blocked);
