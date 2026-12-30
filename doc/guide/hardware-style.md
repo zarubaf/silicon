@@ -72,6 +72,12 @@ reg buf: Parcel = _;
 
 A register has one reset value for all its fields. A flag with a reset and data without a reset are thus two registers.
 
+Write the next value of a record register in one statement. A pipeline stage of Rocket takes the instruction of the stage before it, or it keeps its own. Write each event as an update form, with the result of the event before it as its base. The last event wins, as the later `when` block of Chisel does:
+
+```text
+ex_reg := if (id_take) { ExReg { rvc, load_use, ..ex_caught } } else { ex_caught };
+```
+
 ## Names
 
 A port keeps the upstream names of its modules, bundles, fields, ports, and registers. Write each name in snake_case, without `io_`, `bits`, and vector indices. A reader can then find each name in the upstream source.
@@ -119,6 +125,25 @@ After:
 let xcpt0 = if (buf_valid) { buf.xcpt } else { resp.xcpt };
 ```
 
+## One list for each priority chain
+
+Write a rule of priority as one list of entries, each with its flag and its value, in the order of the priority. One function gives the value of the first entry with its flag set, and the OR of the flags. The list is then the one place of the order. Do not write the OR of the flags again.
+
+```text
+let mem_ldst_xcpt = check_exceptions([
+    b::Valid[config::XWord](csr::DEBUG_TRIGGER_CAUSE, mem_debug_breakpoint),
+    exception(isa::Exception::Breakpoint, mem_breakpoint),
+]);
+```
+
+## A base for each class of the rows of a table
+
+Give each class of the rows of a table a base record, with a comment. A row names only the columns in which it differs from the base of its class. Each column that the class shares then has one place. The bases of the decode of Rocket are in the order of the Chisel tables:
+
+```text
+DecodeRow(by_funct3(isa::OP_BRANCH, isa::F3_BNE), IntCtrlSigs { alu_fn: alu::AluFn::Sne, ..BRANCH }),
+```
+
 ## One constructor for each record
 
 Build a record with one constructor. Do not write the fields of a `let mut` local one by one.
@@ -155,6 +180,8 @@ r := Counter { count: r.count +% 1, ..r };
 Put logic that two places use into a `fn`. Use a module only when a reader, a tool, or a proof needs the border. Chapter 4 of the book gives the rule.
 
 Before: the expander is a child module, and the parent reads four flat outputs of it. After: `expand(raw)` gives an `ExpandedInstruction` record.
+
+Do not write a function that one place of its own member calls and that only gives an expression a name. A local or a comment gives the name. A fact of another member, for example a bit of its register, is a function of that member, also for one caller: `csr::disable_icache_clock_gate(csr.custom_csrs)`.
 
 ## Bit ranges
 
@@ -205,6 +232,12 @@ A width that the specification or the upstream design fixes is not configuration
 A member reads `config::X`, and it never writes the number of a value again. Derive a width from a value with a function of `base`, for example `b::index_width(DCACHE_PORTS)`.
 
 Before: `input io_addr: UInt[32];`. After: `input addr: config::PAddr;`.
+
+A module rejects each value of the configuration that it cannot take with a `static_assert`, and the message names the option. A guard is true: it rejects no value that the module takes. A guard is necessary: no child rejects the value already. Change the value in scratch to show that the guard fails, and that the module takes each value that the guard lets pass:
+
+```text
+static_assert(config::DECODE_WIDTH == 1, "Rocket: one decode lane");
+```
 
 ## A proof for each rewrite of a port
 
