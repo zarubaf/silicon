@@ -46,7 +46,7 @@ module Ports() {
     held_cycles := if (held) { held_cycles +% 1 } else { held_cycles };
     held_done := held_done || (held && held_cycles == 2);
     let fetched = r::FrontendResp { pc: fpc, data: word, xcpt: r::FrontendExceptions(), replay: false };
-    core.imem_resp := b::Valid[r::FrontendResp](fetched, !held);
+    core.imem_back := r::FromFrontend(b::Valid[r::FrontendResp](fetched, !held));
     fpc := if (core.imem.req.valid) { core.imem.req.data.pc } else { if (core.imem.resp_ready && !held) { (fpc & 0xFFFFFFFC) +% 4 } else { fpc } };
 
     // The data cache: stage 1 takes the request, and stage 2 answers each request with the data 0.
