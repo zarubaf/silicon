@@ -30,6 +30,12 @@ pub struct ToFrontend {
     flush_icache: Bool,
 }
 
+// The part of `FrontendIO` that the front end drives: the fetch response, `resp` upstream.
+// TODO(#813): the other fields of the bundle.
+pub struct FromFrontend {
+    resp: b::Valid[ibuf::FrontendResp],
+}
+
 // The part of `DatapathPTWIO` that the core drives: the status, the PMP entries, and the custom
 // CSRs (`customCSRs.csrs` upstream). TODO(#813): the other fields of the bundle.
 pub struct DatapathPTW {
@@ -332,11 +338,13 @@ module LLWBArbiter() domains() {
 // `IntCtrlSigs` that nothing reads from the reference. The Silicon backend keeps them, because each
 // one holds its own value when its stage takes nothing, so its only reader is itself.
 pub module Rocket() {
+    // Each bundle of the Chisel class is a record port with the name of the bundle. For a bundle
+    // with fields in both directions, that port holds the fields that the core drives, and the
+    // port with the name of the bundle and `_back` holds the fields that the core reads (#785).
     input hartid: UInt[config::HART_ID_BITS];
     input interrupts: csr::CoreInterrupts;
     output imem: ToFrontend;
-    // `imem.resp` upstream, the one field of `FrontendIO` from the front end that the port has.
-    input imem_resp: b::Valid[ibuf::FrontendResp];
+    input imem_back: FromFrontend;
     output dmem: hellacache::ToHellaCache;
     input dmem_back: hellacache::FromHellaCache;
     output ptw: DatapathPTW;
@@ -516,7 +524,7 @@ pub module Rocket() {
     let mem_wrong_npc = if (ex_pc_valid) {
         mem_npc != ex_reg.pc
     } else {
-        if (ibuf.inst.valid || imem_resp.valid) { mem_npc != ibuf.pc } else { true }
+        if (ibuf.inst.valid || imem_back.resp.valid) { mem_npc != ibuf.pc } else { true }
     };
     let mem_npc_misaligned = !misa.c && mem_npc[1];
     let mem_int_wdata = if (!mem_reg.xcpt && (mem_ctrl.jalr != mem_npc_misaligned)) {
@@ -651,7 +659,7 @@ pub module Rocket() {
         || id_do_fence || csr.csr_stall || id_reg_pause || trace_stall;
     let ctrl_killd = !ibuf.inst.valid || id.replay || take_pc || ctrl_stalld || csr.interrupt.valid;
 
-    ibuf.imem := imem_resp;
+    ibuf.imem := imem_back.resp;
     ibuf.kill := take_pc;
     ibuf.inst_ready := !ctrl_stalld;
 
