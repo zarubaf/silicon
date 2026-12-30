@@ -40,30 +40,25 @@ module CoreTest() {
 
     // The front end: each cycle, the word of `fpc`. A redirect of the core moves `fpc`.
     let word = if (fpc[11]) { b::select(UInt[32], 5, DEBUG, fpc[6:2]) } else { b::select(UInt[32], 7, PROG, fpc[8:2]) };
-    core.io_imem_resp_valid := true;
-    core.io_imem_resp_bits_pc := fpc;
-    core.io_imem_resp_bits_data := word;
-    core.io_imem_resp_bits_xcpt_pf_inst := false;
-    core.io_imem_resp_bits_xcpt_gf_inst := false;
-    core.io_imem_resp_bits_xcpt_ae_inst := false;
-    core.io_imem_resp_bits_replay := false;
-    fpc := if (core.io_imem_req_valid) { core.io_imem_req_bits_pc } else { if (core.io_imem_resp_ready) { (fpc & 0xFFFFFFFC) +% 4 } else { fpc } };
+    let fetched = r::FrontendResp { pc: fpc, data: word, xcpt: r::FrontendExceptions(), replay: false };
+    core.imem_resp := b::Valid[r::FrontendResp](fetched, true);
+    fpc := if (core.imem.req.valid) { core.imem.req.data.pc } else { if (core.imem.resp_ready) { (fpc & 0xFFFFFFFC) +% 4 } else { fpc } };
 
     // The data memory: stage 1 takes the request, stage 2 answers and writes.
-    let req = core.io_dmem_req_valid;
+    let req = core.dmem.req.valid;
     s1_valid := req;
-    s1_addr := core.io_dmem_req_bits_addr;
-    s1_cmd := core.io_dmem_req_bits_cmd;
-    s1_size := core.io_dmem_req_bits_size;
-    s1_signed := core.io_dmem_req_bits_signed;
-    s1_tag := core.io_dmem_req_bits_tag;
-    s2_valid := s1_valid && !core.io_dmem_s1_kill;
+    s1_addr := core.dmem.req.data.addr;
+    s1_cmd := reinterpret(UInt[5], core.dmem.req.data.cmd);
+    s1_size := core.dmem.req.data.size;
+    s1_signed := core.dmem.req.data.signed;
+    s1_tag := core.dmem.req.data.tag;
+    s2_valid := s1_valid && !core.dmem.s1_kill;
     s2_addr := s1_addr;
     s2_cmd := s1_cmd;
     s2_size := s1_size;
     s2_signed := s1_signed;
     s2_tag := s1_tag;
-    s2_data := core.io_dmem_s1_data_data;
+    s2_data := core.dmem.s1_data.data;
     let index = s2_addr[6:2];
     let stored = b::select(UInt[32], 5, ram, index);
     let shift = s2_addr[1:0] ## UInt[3](0);
@@ -93,28 +88,19 @@ module CoreTest() {
     n_stores := if (write) { n_stores +% 1 } else { n_stores };
     r_fold := if (write) { ((r_fold << 5) | (r_fold >> 27)) ^ s2_addr ^ ((s2_data << shift) & mask) } else { r_fold };
     r_done := r_done || (write && s2_addr == 0x10FC);
-    core.io_dmem_req_ready := true;
-    core.io_dmem_s2_nack := nack;
-    core.io_dmem_resp_valid := s2_valid && !misaligned && !nack;
-    core.io_dmem_resp_bits_tag := s2_tag;
-    core.io_dmem_resp_bits_data := loaded;
-    core.io_dmem_resp_bits_replay := false;
-    core.io_dmem_resp_bits_has_data := is_load;
-    core.io_dmem_resp_bits_data_word_bypass := raw;
-    core.io_dmem_replay_next := false;
-    core.io_dmem_s2_xcpt_ma_ld := s2_valid && is_load && misaligned;
-    core.io_dmem_s2_xcpt_ma_st := s2_valid && is_store && misaligned;
-    core.io_dmem_s2_xcpt_pf_ld := false;
-    core.io_dmem_s2_xcpt_pf_st := false;
-    core.io_dmem_s2_xcpt_ae_ld := false;
-    core.io_dmem_s2_xcpt_ae_st := false;
-    core.io_dmem_ordered := !s1_valid && !s2_valid;
-    core.io_dmem_perf_grant := false;
-    core.io_hartid := 0;
-    core.io_interrupts_debug := halt;
-    core.io_interrupts_mtip := false;
-    core.io_interrupts_msip := false;
-    core.io_interrupts_meip := irq;
+    let resp = r::HellaCacheResp { tag: s2_tag, data: loaded, has_data: is_load, data_word_bypass: raw, ..r::HellaCacheResp() };
+    let s2_xcpt = r::HellaCacheExceptions { ma_ld: s2_valid && is_load && misaligned, ma_st: s2_valid && is_store && misaligned, ..r::HellaCacheExceptions() };
+    core.dmem_back := r::FromHellaCache {
+        req_ready: true,
+        s2_nack: nack,
+        resp: b::Valid[r::HellaCacheResp](resp, s2_valid && !misaligned && !nack),
+        s2_xcpt,
+        ordered: !s1_valid && !s2_valid,
+        clock_enabled: true,
+        ..r::FromHellaCache()
+    };
+    core.hartid := 0;
+    core.interrupts := r::CoreInterrupts { debug: halt, mtip: false, msip: false, meip: irq };
 
     done := observe && r_done;
     stores := if (observe) { n_stores } else { 0 };

@@ -1,5 +1,6 @@
 // `rocket.si` with a mutant that cannot drift from the library: the top flips the bit 0 of
 // `io_dmem_s1_data_data` when the address of the request is 0x80000046.
+import base as b;
 import rocket as r;
 module Core() {
     input io_hartid: UInt[1];
@@ -108,110 +109,131 @@ module Core() {
     output io_ptw_customCSRs_csrs_0_value: UInt[32];
     output io_wfi: Bool;
     instance c = r::Rocket();
-    c.io_hartid := io_hartid;
-    c.io_interrupts_debug := io_interrupts_debug;
-    c.io_interrupts_mtip := io_interrupts_mtip;
-    c.io_interrupts_msip := io_interrupts_msip;
-    c.io_interrupts_meip := io_interrupts_meip;
-    io_imem_might_request := c.io_imem_might_request;
-    io_imem_req_valid := c.io_imem_req_valid;
-    io_imem_req_bits_pc := c.io_imem_req_bits_pc;
-    io_imem_req_bits_speculative := c.io_imem_req_bits_speculative;
-    io_imem_resp_ready := c.io_imem_resp_ready;
-    c.io_imem_resp_valid := io_imem_resp_valid;
-    c.io_imem_resp_bits_pc := io_imem_resp_bits_pc;
-    c.io_imem_resp_bits_data := io_imem_resp_bits_data;
-    c.io_imem_resp_bits_xcpt_pf_inst := io_imem_resp_bits_xcpt_pf_inst;
-    c.io_imem_resp_bits_xcpt_gf_inst := io_imem_resp_bits_xcpt_gf_inst;
-    c.io_imem_resp_bits_xcpt_ae_inst := io_imem_resp_bits_xcpt_ae_inst;
-    c.io_imem_resp_bits_replay := io_imem_resp_bits_replay;
-    io_imem_btb_update_valid := c.io_imem_btb_update_valid;
-    io_imem_bht_update_valid := c.io_imem_bht_update_valid;
-    io_imem_flush_icache := c.io_imem_flush_icache;
-    c.io_dmem_req_ready := io_dmem_req_ready;
-    io_dmem_req_valid := c.io_dmem_req_valid;
-    io_dmem_req_bits_addr := c.io_dmem_req_bits_addr;
-    io_dmem_req_bits_tag := c.io_dmem_req_bits_tag;
-    io_dmem_req_bits_cmd := c.io_dmem_req_bits_cmd;
-    io_dmem_req_bits_size := c.io_dmem_req_bits_size;
-    io_dmem_req_bits_signed := c.io_dmem_req_bits_signed;
-    io_dmem_req_bits_dv := c.io_dmem_req_bits_dv;
-    io_dmem_s1_kill := c.io_dmem_s1_kill;
-    let flip = c.io_dmem_req_bits_addr == 0x80000046;
-    io_dmem_s1_data_data := c.io_dmem_s1_data_data ^ (if (flip) { UInt[32](1) } else { UInt[32](0) });
-    c.io_dmem_s2_nack := io_dmem_s2_nack;
-    c.io_dmem_resp_valid := io_dmem_resp_valid;
-    c.io_dmem_resp_bits_tag := io_dmem_resp_bits_tag;
-    c.io_dmem_resp_bits_data := io_dmem_resp_bits_data;
-    c.io_dmem_resp_bits_replay := io_dmem_resp_bits_replay;
-    c.io_dmem_resp_bits_has_data := io_dmem_resp_bits_has_data;
-    c.io_dmem_resp_bits_data_word_bypass := io_dmem_resp_bits_data_word_bypass;
-    c.io_dmem_replay_next := io_dmem_replay_next;
-    c.io_dmem_s2_xcpt_ma_ld := io_dmem_s2_xcpt_ma_ld;
-    c.io_dmem_s2_xcpt_ma_st := io_dmem_s2_xcpt_ma_st;
-    c.io_dmem_s2_xcpt_pf_ld := io_dmem_s2_xcpt_pf_ld;
-    c.io_dmem_s2_xcpt_pf_st := io_dmem_s2_xcpt_pf_st;
-    c.io_dmem_s2_xcpt_ae_ld := io_dmem_s2_xcpt_ae_ld;
-    c.io_dmem_s2_xcpt_ae_st := io_dmem_s2_xcpt_ae_st;
-    c.io_dmem_ordered := io_dmem_ordered;
-    c.io_dmem_perf_grant := io_dmem_perf_grant;
-    io_ptw_status_debug := c.io_ptw_status_debug;
-    io_ptw_pmp_0_cfg_l := c.io_ptw_pmp_0_cfg_l;
-    io_ptw_pmp_0_cfg_a := c.io_ptw_pmp_0_cfg_a;
-    io_ptw_pmp_0_cfg_x := c.io_ptw_pmp_0_cfg_x;
-    io_ptw_pmp_0_cfg_w := c.io_ptw_pmp_0_cfg_w;
-    io_ptw_pmp_0_cfg_r := c.io_ptw_pmp_0_cfg_r;
-    io_ptw_pmp_0_addr := c.io_ptw_pmp_0_addr;
-    io_ptw_pmp_0_mask := c.io_ptw_pmp_0_mask;
-    io_ptw_pmp_1_cfg_l := c.io_ptw_pmp_1_cfg_l;
-    io_ptw_pmp_1_cfg_a := c.io_ptw_pmp_1_cfg_a;
-    io_ptw_pmp_1_cfg_x := c.io_ptw_pmp_1_cfg_x;
-    io_ptw_pmp_1_cfg_w := c.io_ptw_pmp_1_cfg_w;
-    io_ptw_pmp_1_cfg_r := c.io_ptw_pmp_1_cfg_r;
-    io_ptw_pmp_1_addr := c.io_ptw_pmp_1_addr;
-    io_ptw_pmp_1_mask := c.io_ptw_pmp_1_mask;
-    io_ptw_pmp_2_cfg_l := c.io_ptw_pmp_2_cfg_l;
-    io_ptw_pmp_2_cfg_a := c.io_ptw_pmp_2_cfg_a;
-    io_ptw_pmp_2_cfg_x := c.io_ptw_pmp_2_cfg_x;
-    io_ptw_pmp_2_cfg_w := c.io_ptw_pmp_2_cfg_w;
-    io_ptw_pmp_2_cfg_r := c.io_ptw_pmp_2_cfg_r;
-    io_ptw_pmp_2_addr := c.io_ptw_pmp_2_addr;
-    io_ptw_pmp_2_mask := c.io_ptw_pmp_2_mask;
-    io_ptw_pmp_3_cfg_l := c.io_ptw_pmp_3_cfg_l;
-    io_ptw_pmp_3_cfg_a := c.io_ptw_pmp_3_cfg_a;
-    io_ptw_pmp_3_cfg_x := c.io_ptw_pmp_3_cfg_x;
-    io_ptw_pmp_3_cfg_w := c.io_ptw_pmp_3_cfg_w;
-    io_ptw_pmp_3_cfg_r := c.io_ptw_pmp_3_cfg_r;
-    io_ptw_pmp_3_addr := c.io_ptw_pmp_3_addr;
-    io_ptw_pmp_3_mask := c.io_ptw_pmp_3_mask;
-    io_ptw_pmp_4_cfg_l := c.io_ptw_pmp_4_cfg_l;
-    io_ptw_pmp_4_cfg_a := c.io_ptw_pmp_4_cfg_a;
-    io_ptw_pmp_4_cfg_x := c.io_ptw_pmp_4_cfg_x;
-    io_ptw_pmp_4_cfg_w := c.io_ptw_pmp_4_cfg_w;
-    io_ptw_pmp_4_cfg_r := c.io_ptw_pmp_4_cfg_r;
-    io_ptw_pmp_4_addr := c.io_ptw_pmp_4_addr;
-    io_ptw_pmp_4_mask := c.io_ptw_pmp_4_mask;
-    io_ptw_pmp_5_cfg_l := c.io_ptw_pmp_5_cfg_l;
-    io_ptw_pmp_5_cfg_a := c.io_ptw_pmp_5_cfg_a;
-    io_ptw_pmp_5_cfg_x := c.io_ptw_pmp_5_cfg_x;
-    io_ptw_pmp_5_cfg_w := c.io_ptw_pmp_5_cfg_w;
-    io_ptw_pmp_5_cfg_r := c.io_ptw_pmp_5_cfg_r;
-    io_ptw_pmp_5_addr := c.io_ptw_pmp_5_addr;
-    io_ptw_pmp_5_mask := c.io_ptw_pmp_5_mask;
-    io_ptw_pmp_6_cfg_l := c.io_ptw_pmp_6_cfg_l;
-    io_ptw_pmp_6_cfg_a := c.io_ptw_pmp_6_cfg_a;
-    io_ptw_pmp_6_cfg_x := c.io_ptw_pmp_6_cfg_x;
-    io_ptw_pmp_6_cfg_w := c.io_ptw_pmp_6_cfg_w;
-    io_ptw_pmp_6_cfg_r := c.io_ptw_pmp_6_cfg_r;
-    io_ptw_pmp_6_addr := c.io_ptw_pmp_6_addr;
-    io_ptw_pmp_6_mask := c.io_ptw_pmp_6_mask;
-    io_ptw_pmp_7_cfg_l := c.io_ptw_pmp_7_cfg_l;
-    io_ptw_pmp_7_cfg_a := c.io_ptw_pmp_7_cfg_a;
-    io_ptw_pmp_7_cfg_x := c.io_ptw_pmp_7_cfg_x;
-    io_ptw_pmp_7_cfg_w := c.io_ptw_pmp_7_cfg_w;
-    io_ptw_pmp_7_cfg_r := c.io_ptw_pmp_7_cfg_r;
-    io_ptw_pmp_7_addr := c.io_ptw_pmp_7_addr;
-    io_ptw_pmp_7_mask := c.io_ptw_pmp_7_mask;
-    io_ptw_customCSRs_csrs_0_value := c.io_ptw_customCSRs_csrs_0_value;
-    io_wfi := c.io_wfi;
+    c.hartid := io_hartid;
+    c.interrupts := r::CoreInterrupts {
+        debug: io_interrupts_debug,
+        mtip: io_interrupts_mtip,
+        msip: io_interrupts_msip,
+        meip: io_interrupts_meip,
+    };
+    io_imem_might_request := c.imem.might_request;
+    io_imem_req_valid := c.imem.req.valid;
+    io_imem_req_bits_pc := c.imem.req.data.pc;
+    io_imem_req_bits_speculative := c.imem.req.data.speculative;
+    io_imem_resp_ready := c.imem.resp_ready;
+    let fetch_xcpt = r::FrontendExceptions {
+        pf: io_imem_resp_bits_xcpt_pf_inst,
+        gf: io_imem_resp_bits_xcpt_gf_inst,
+        ae: io_imem_resp_bits_xcpt_ae_inst,
+    };
+    let fetched = r::FrontendResp {
+        pc: io_imem_resp_bits_pc,
+        data: io_imem_resp_bits_data,
+        xcpt: fetch_xcpt,
+        replay: io_imem_resp_bits_replay,
+    };
+    c.imem_resp := b::Valid[r::FrontendResp](fetched, io_imem_resp_valid);
+    io_imem_btb_update_valid := c.imem.btb_update_valid;
+    io_imem_bht_update_valid := c.imem.bht_update_valid;
+    io_imem_flush_icache := c.imem.flush_icache;
+    io_dmem_req_valid := c.dmem.req.valid;
+    io_dmem_req_bits_addr := c.dmem.req.data.addr;
+    io_dmem_req_bits_tag := c.dmem.req.data.tag;
+    io_dmem_req_bits_cmd := reinterpret(UInt[5], c.dmem.req.data.cmd);
+    io_dmem_req_bits_size := c.dmem.req.data.size;
+    io_dmem_req_bits_signed := c.dmem.req.data.signed;
+    io_dmem_req_bits_dv := c.dmem.req.data.dv;
+    io_dmem_s1_kill := c.dmem.s1_kill;
+    let flip = c.dmem.req.data.addr == 0x80000046;
+    io_dmem_s1_data_data := c.dmem.s1_data.data ^ (if (flip) { UInt[32](1) } else { UInt[32](0) });
+    // The parent of the reference drives the inputs of the data cache port that the reference
+    // does not have with these values, and the core reads none of the others.
+    let resp = r::HellaCacheResp {
+        tag: io_dmem_resp_bits_tag,
+        data: io_dmem_resp_bits_data,
+        replay: io_dmem_resp_bits_replay,
+        has_data: io_dmem_resp_bits_has_data,
+        data_word_bypass: io_dmem_resp_bits_data_word_bypass,
+        ..r::HellaCacheResp()
+    };
+    let s2_xcpt = r::HellaCacheExceptions {
+        ma_ld: io_dmem_s2_xcpt_ma_ld,
+        ma_st: io_dmem_s2_xcpt_ma_st,
+        pf_ld: io_dmem_s2_xcpt_pf_ld,
+        pf_st: io_dmem_s2_xcpt_pf_st,
+        gf_ld: false,
+        gf_st: false,
+        ae_ld: io_dmem_s2_xcpt_ae_ld,
+        ae_st: io_dmem_s2_xcpt_ae_st,
+    };
+    c.dmem_back := r::FromHellaCache {
+        req_ready: io_dmem_req_ready,
+        s2_nack: io_dmem_s2_nack,
+        resp: b::Valid[r::HellaCacheResp](resp, io_dmem_resp_valid),
+        replay_next: io_dmem_replay_next,
+        s2_xcpt,
+        ordered: io_dmem_ordered,
+        perf: r::HellaCachePerfEvents { grant: io_dmem_perf_grant, ..r::HellaCachePerfEvents() },
+        clock_enabled: true,
+        ..r::FromHellaCache()
+    };
+    io_ptw_status_debug := c.ptw.status.debug;
+    io_ptw_pmp_0_cfg_l := c.ptw.pmp[0].cfg.l;
+    io_ptw_pmp_0_cfg_a := reinterpret(UInt[2], c.ptw.pmp[0].cfg.a);
+    io_ptw_pmp_0_cfg_x := c.ptw.pmp[0].cfg.x;
+    io_ptw_pmp_0_cfg_w := c.ptw.pmp[0].cfg.w;
+    io_ptw_pmp_0_cfg_r := c.ptw.pmp[0].cfg.r;
+    io_ptw_pmp_0_addr := c.ptw.pmp[0].addr;
+    io_ptw_pmp_0_mask := c.ptw.pmp[0].mask;
+    io_ptw_pmp_1_cfg_l := c.ptw.pmp[1].cfg.l;
+    io_ptw_pmp_1_cfg_a := reinterpret(UInt[2], c.ptw.pmp[1].cfg.a);
+    io_ptw_pmp_1_cfg_x := c.ptw.pmp[1].cfg.x;
+    io_ptw_pmp_1_cfg_w := c.ptw.pmp[1].cfg.w;
+    io_ptw_pmp_1_cfg_r := c.ptw.pmp[1].cfg.r;
+    io_ptw_pmp_1_addr := c.ptw.pmp[1].addr;
+    io_ptw_pmp_1_mask := c.ptw.pmp[1].mask;
+    io_ptw_pmp_2_cfg_l := c.ptw.pmp[2].cfg.l;
+    io_ptw_pmp_2_cfg_a := reinterpret(UInt[2], c.ptw.pmp[2].cfg.a);
+    io_ptw_pmp_2_cfg_x := c.ptw.pmp[2].cfg.x;
+    io_ptw_pmp_2_cfg_w := c.ptw.pmp[2].cfg.w;
+    io_ptw_pmp_2_cfg_r := c.ptw.pmp[2].cfg.r;
+    io_ptw_pmp_2_addr := c.ptw.pmp[2].addr;
+    io_ptw_pmp_2_mask := c.ptw.pmp[2].mask;
+    io_ptw_pmp_3_cfg_l := c.ptw.pmp[3].cfg.l;
+    io_ptw_pmp_3_cfg_a := reinterpret(UInt[2], c.ptw.pmp[3].cfg.a);
+    io_ptw_pmp_3_cfg_x := c.ptw.pmp[3].cfg.x;
+    io_ptw_pmp_3_cfg_w := c.ptw.pmp[3].cfg.w;
+    io_ptw_pmp_3_cfg_r := c.ptw.pmp[3].cfg.r;
+    io_ptw_pmp_3_addr := c.ptw.pmp[3].addr;
+    io_ptw_pmp_3_mask := c.ptw.pmp[3].mask;
+    io_ptw_pmp_4_cfg_l := c.ptw.pmp[4].cfg.l;
+    io_ptw_pmp_4_cfg_a := reinterpret(UInt[2], c.ptw.pmp[4].cfg.a);
+    io_ptw_pmp_4_cfg_x := c.ptw.pmp[4].cfg.x;
+    io_ptw_pmp_4_cfg_w := c.ptw.pmp[4].cfg.w;
+    io_ptw_pmp_4_cfg_r := c.ptw.pmp[4].cfg.r;
+    io_ptw_pmp_4_addr := c.ptw.pmp[4].addr;
+    io_ptw_pmp_4_mask := c.ptw.pmp[4].mask;
+    io_ptw_pmp_5_cfg_l := c.ptw.pmp[5].cfg.l;
+    io_ptw_pmp_5_cfg_a := reinterpret(UInt[2], c.ptw.pmp[5].cfg.a);
+    io_ptw_pmp_5_cfg_x := c.ptw.pmp[5].cfg.x;
+    io_ptw_pmp_5_cfg_w := c.ptw.pmp[5].cfg.w;
+    io_ptw_pmp_5_cfg_r := c.ptw.pmp[5].cfg.r;
+    io_ptw_pmp_5_addr := c.ptw.pmp[5].addr;
+    io_ptw_pmp_5_mask := c.ptw.pmp[5].mask;
+    io_ptw_pmp_6_cfg_l := c.ptw.pmp[6].cfg.l;
+    io_ptw_pmp_6_cfg_a := reinterpret(UInt[2], c.ptw.pmp[6].cfg.a);
+    io_ptw_pmp_6_cfg_x := c.ptw.pmp[6].cfg.x;
+    io_ptw_pmp_6_cfg_w := c.ptw.pmp[6].cfg.w;
+    io_ptw_pmp_6_cfg_r := c.ptw.pmp[6].cfg.r;
+    io_ptw_pmp_6_addr := c.ptw.pmp[6].addr;
+    io_ptw_pmp_6_mask := c.ptw.pmp[6].mask;
+    io_ptw_pmp_7_cfg_l := c.ptw.pmp[7].cfg.l;
+    io_ptw_pmp_7_cfg_a := reinterpret(UInt[2], c.ptw.pmp[7].cfg.a);
+    io_ptw_pmp_7_cfg_x := c.ptw.pmp[7].cfg.x;
+    io_ptw_pmp_7_cfg_w := c.ptw.pmp[7].cfg.w;
+    io_ptw_pmp_7_cfg_r := c.ptw.pmp[7].cfg.r;
+    io_ptw_pmp_7_addr := c.ptw.pmp[7].addr;
+    io_ptw_pmp_7_mask := c.ptw.pmp[7].mask;
+    io_ptw_customCSRs_csrs_0_value := c.ptw.custom_csrs[0].value;
+    io_wfi := c.wfi;
 }
