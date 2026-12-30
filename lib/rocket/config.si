@@ -28,6 +28,9 @@ const DIV_UNROLL: Nat = 1;
 // The instructions that the core decodes and retires in one cycle, `decodeWidth` and `retireWidth`.
 const DECODE_WIDTH: Nat = 1;
 const RETIRE_WIDTH: Nat = 1;
+// The pause of a FENCE with no successor ends at the latest in a cycle in which the low
+// `LG_PAUSE_CYCLES` bits of `time` are 0, `lgPauseCycles`.
+const LG_PAUSE_CYCLES: Nat = 5;
 // The width of the hart ID, `hartIdLen`.
 const HART_ID_BITS: Nat = 1;
 // The extensions of the instruction set beyond the base I: `useAtomics`, `useCompressed`, and
