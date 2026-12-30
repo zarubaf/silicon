@@ -248,7 +248,7 @@ fn expand(x: isa::InstructionWord) -> ExpandedInstruction {
             bits: isa::s_type(isa::OP_STORE_FP, isa::F3_W, SP, rs2, css_swsp_offset(c)),
             ..q2_stack },
         // An instruction of 32 bits, with the register fields of the base formats.
-        _ => ExpandedInstruction { bits: x, rd: x[11:7], rs1: x[19:15], rs2: x[24:20] },
+        _ => ExpandedInstruction { bits: x, rd: isa::rd(x), rs1: isa::rs1(x), rs2: isa::rs2(x) },
     };
 }
 

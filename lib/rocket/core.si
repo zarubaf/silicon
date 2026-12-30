@@ -351,8 +351,8 @@ pub module Rocket() {
         || (!id_rvc && id_system_insn && csr.decode[0].system_illegal);
     let id_virtual_insn = id_ctrl.legal && ((id_csr_en && !write_illegal && csr.decode[0].virtual_access_illegal)
         || (!id_rvc && id_system_insn && csr.decode[0].virtual_system_illegal));
-    let id_amo_aq = id_inst[26];
-    let id_amo_rl = id_inst[25];
+    let id_amo_aq = isa::aq(id_inst);
+    let id_amo_rl = isa::rl(id_inst);
     let id_fence_succ = id_inst[23:20];
     let id_fence_next = id_ctrl.fence || (id_ctrl.amo && id_amo_aq);
     let id_mem_busy = !io_dmem_ordered || io_dmem_req_valid;
@@ -382,9 +382,9 @@ pub module Rocket() {
 
     // The sources of a bypass: x0, the execute stage, the memory stage, and the load data of the
     // memory stage (`fastLoadWord`).
-    let ex_waddr = ex_reg_inst[11:7];
-    let mem_waddr = mem_reg_inst[11:7];
-    let wb_waddr = wb_reg_inst[11:7];
+    let ex_waddr = isa::rd(ex_reg_inst);
+    let mem_waddr = isa::rd(mem_reg_inst);
+    let wb_waddr = isa::rd(wb_reg_inst);
     let bypass_valid = [true, ex_reg_valid && ex_ctrl_wxd, mem_reg_valid && mem_ctrl_wxd && !mem_ctrl_mem, mem_reg_valid && mem_ctrl_wxd];
     let bypass_addr = [0, ex_waddr, mem_waddr, mem_waddr];
     let bypass_mux = [0, read(mem_reg_wdata), read(wb_reg_wdata), io_dmem_resp_bits_data_word_bypass];

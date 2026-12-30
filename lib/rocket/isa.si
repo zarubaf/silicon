@@ -9,11 +9,12 @@ const REGISTERS: Nat = 32;
 type RegisterIndex = UInt[b::index_width(REGISTERS)];
 
 // An instruction of the base instruction set, its major opcode in the bits 6:0, its `funct3` in
-// the bits 14:12, and its `funct7` in the bits 31:25.
+// the bits 14:12, and its `funct7` in the bits 31:25. An AMO has its `funct5` in the bits 31:27.
 type InstructionWord = UInt[32];
 type Opcode = UInt[7];
 type Funct3 = UInt[3];
 type Funct7 = UInt[7];
+type Funct5 = UInt[5];
 
 // A privilege level of the privileged specification. The specification reserves the level 2, which
 // upstream names `H`.
@@ -80,15 +81,54 @@ const F3_OR: Funct3 = 6;
 const F3_AND: Funct3 = 7;
 const F3_BEQ: Funct3 = 0;
 const F3_BNE: Funct3 = 1;
+const F3_BLT: Funct3 = 4;
+const F3_BGE: Funct3 = 5;
+const F3_BLTU: Funct3 = 6;
+const F3_BGEU: Funct3 = 7;
 const F3_JALR: Funct3 = 0;
+const F3_FENCE: Funct3 = 0;
+const F3_FENCE_I: Funct3 = 1;
 const F3_PRIV: Funct3 = 0;
-// The width of a load or a store: a word of 32 bits, or a double of 64 bits.
+const F3_CSRRW: Funct3 = 1;
+const F3_CSRRS: Funct3 = 2;
+const F3_CSRRC: Funct3 = 3;
+const F3_CSRRWI: Funct3 = 5;
+const F3_CSRRSI: Funct3 = 6;
+const F3_CSRRCI: Funct3 = 7;
+// The width of a load or a store: a byte, a half word, a word of 32 bits, or a double of 64 bits.
+// A load with the bit 2 set extends its data with zeros.
+const F3_B: Funct3 = 0;
+const F3_H: Funct3 = 1;
 const F3_W: Funct3 = 2;
 const F3_D: Funct3 = 3;
+const F3_BU: Funct3 = 4;
+const F3_HU: Funct3 = 5;
+// The operations of the extension M on OP.
+const F3_MUL: Funct3 = 0;
+const F3_MULH: Funct3 = 1;
+const F3_MULHSU: Funct3 = 2;
+const F3_MULHU: Funct3 = 3;
+const F3_DIV: Funct3 = 4;
+const F3_DIVU: Funct3 = 5;
+const F3_REM: Funct3 = 6;
+const F3_REMU: Funct3 = 7;
 // `funct7` of an operation, and of SUB and SRA, which set its bit 5. A shift by an immediate holds
-// the same value above its shift amount.
+// the same value above its shift amount. The operations of the extension M have the bit 0.
 const FUNCT7_BASE: Funct7 = 0;
 const FUNCT7_ALT: Funct7 = 0x20;
+const FUNCT7_MULDIV: Funct7 = 1;
+// `funct5` of an instruction of the extension A: the bits 31:27, above `aq` and `rl`.
+const F5_AMOADD: Funct5 = 0x00;
+const F5_AMOSWAP: Funct5 = 0x01;
+const F5_LR: Funct5 = 0x02;
+const F5_SC: Funct5 = 0x03;
+const F5_AMOXOR: Funct5 = 0x04;
+const F5_AMOOR: Funct5 = 0x08;
+const F5_AMOAND: Funct5 = 0x0C;
+const F5_AMOMIN: Funct5 = 0x10;
+const F5_AMOMAX: Funct5 = 0x14;
+const F5_AMOMINU: Funct5 = 0x18;
+const F5_AMOMAXU: Funct5 = 0x1C;
 // The immediate of EBREAK, a SYSTEM instruction with `funct3` PRIV.
 const FUNCT12_EBREAK: UInt[12] = 1;
 
@@ -115,4 +155,22 @@ fn u_type(opcode: Opcode, rd: RegisterIndex, imm: UInt[20]) -> InstructionWord {
 }
 fn j_type(opcode: Opcode, rd: RegisterIndex, imm: UInt[21]) -> InstructionWord {
     return imm[20] ## imm[10:1] ## imm[11] ## imm[19:12] ## rd ## opcode;
+}
+
+// The register fields of an instruction word, and the ordering bits of an AMO: acquire (`aq`) and
+// release (`rl`).
+fn rd(inst: InstructionWord) -> RegisterIndex {
+    return inst[11:7];
+}
+fn rs1(inst: InstructionWord) -> RegisterIndex {
+    return inst[19:15];
+}
+fn rs2(inst: InstructionWord) -> RegisterIndex {
+    return inst[24:20];
+}
+fn aq(inst: InstructionWord) -> Bool {
+    return inst[26];
+}
+fn rl(inst: InstructionWord) -> Bool {
+    return inst[25];
 }
