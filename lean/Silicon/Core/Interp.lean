@@ -114,28 +114,44 @@ def runCycles {σ ι ο : Type} (tick : σ → ι → σ × ο) : σ → List ι
     let result := tick state input
     result.2 :: runCycles tick result.1 rest
 
+/-! `withTick` gives `loop` the start state and the tick of one cycle. The hierarchy and the
+value order are prepared once, before the first cycle. `step` prepares them again in each
+cycle, so a run of many cycles uses the tick. -/
+def withTick {R : Type} (d : CertifiedDesign) (env : Env d.design)
+    (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
+    (loop : {σ : Type} → σ → (σ → Input m → Event → σ × Output m) → R) : R :=
+  let prepared := prepareValues d m hm (Deps.graph m.erase m.children) rfl
+  withOrderedChildren d env m hm (fun _ => R)
+    (fun children runners state =>
+      loop state (fun state input event =>
+        (finishCache d m hm children runners prepared state input event
+          (emptyCache d m hm children runners state input)).val)) state
+
+theorem withTick_eq {R : Type} (d : CertifiedDesign) (env : Env d.design)
+    (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
+    (loop : {σ : Type} → σ → (σ → Input m → Event → σ × Output m) → R) :
+    withTick d env m hm state loop =
+      loop state (fun state input event => step d env m hm state input event) := by
+  rw [withTick, withOrderedChildren_eq]
+  apply congrArg (loop state)
+  funext state input event
+  rw [(finishCache d m hm _ _ _ state input event _).property]
+  exact ((step_eq_values d env m hm state input event).trans
+    (congrArg (stepWithValues d env m hm state · event)
+      (solve_eq_solution d env m hm state input))).symm
+
 def run (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies)
     (state : State d env m hm) (inputs : List (Input m × Event)) : List (Output m) :=
-  let prepared := prepareValues d m hm (Deps.graph m.erase m.children) rfl
-  withOrderedChildren d env m hm (fun _ => List (Output m))
-    (fun children runners state =>
-      runCycles (fun state cycle =>
-        (finishCache d m hm children runners prepared state cycle.1 cycle.2
-          (emptyCache d m hm children runners state cycle.1)).val) state inputs) state
+  withTick d env m hm state fun state tick =>
+    runCycles (fun state cycle => tick state cycle.1 cycle.2) state inputs
 
 theorem run_eq_cycles (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies)
     (state : State d env m hm) (inputs : List (Input m × Event)) :
     run d env m hm state inputs =
       runCycles (fun state cycle => step d env m hm state cycle.1 cycle.2) state inputs := by
-  rw [run, withOrderedChildren_eq]
-  apply congrArg (fun tick => runCycles tick state inputs)
-  funext state ⟨input, event⟩
-  rw [(finishCache d m hm _ _ _ state input event _).property]
-  exact ((step_eq_values d env m hm state input event).trans
-    (congrArg (stepWithValues d env m hm state · event)
-      (solve_eq_solution d env m hm state input))).symm
+  rw [run, withTick_eq]
 
 theorem run_nil (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm) :
