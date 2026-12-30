@@ -9,13 +9,13 @@ port sigs$jal sigs$jal
 port sigs$jalr sigs$jalr
 port sigs$rxs2 sigs$rxs2
 port sigs$rxs1 sigs$rxs1
-port sigs$sel_alu2 sigs$sel_alu2
-port sigs$sel_alu1 sigs$sel_alu1
-port sigs$sel_imm sigs$sel_imm
+port sigs$sel_alu2 sigs$sel_alu2$tag
+port sigs$sel_alu1 sigs$sel_alu1$tag
+port sigs$sel_imm sigs$sel_imm$tag
 port sigs$alu_dw sigs$alu_dw
 port sigs$alu_fn$tag sigs$alu_fn$tag
 port sigs$mem_val sigs$mem_val
-port sigs$mem_cmd sigs$mem_cmd
+port sigs$mem_cmd sigs$mem_cmd$tag
 port sigs$rfs1 sigs$rfs1
 port sigs$rfs2 sigs$rfs2
 port sigs$rfs3 sigs$rfs3
@@ -23,7 +23,7 @@ port sigs$wfd sigs$wfd
 port sigs$mul sigs$mul
 port sigs$div sigs$div
 port sigs$wxd sigs$wxd
-port sigs$csr sigs$csr
+port sigs$csr sigs$csr$tag
 port sigs$fence_i sigs$fence_i
 port sigs$fence sigs$fence
 port sigs$amo sigs$amo
