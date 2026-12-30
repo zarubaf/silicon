@@ -1,0 +1,1116 @@
+// SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+// The `Rocket` of the package `rocket` at commit 971f0e7f, before its rewrite in the house style
+// (#971): a port for each leaf, a register for each field, and the decode table with positional
+// rows. Below this header are the members `core.si` and `decode.si` of that commit, each from its
+// imports on, with these changes only, because a file outside the package cannot read a name that
+// is not public, and it reads a public name through `r::`:
+// - a name of a member is read through `r::`, and a name of `decode.si` has no prefix;
+// - the constants of `config.si` and `CUSTOM_CSRS` of `csr.si` are their values: `PMP_ENTRIES` 8,
+//   `BREAKPOINTS` 1, `MUL_UNROLL` 8, `DIV_UNROLL` 1, and `CUSTOM_CSRS` 4;
+// - `csr::CMD_*` are the variants of `CSRCommand`, the opcodes `isa::OP_*` are their values, the
+//   type `isa::Opcode` is `UInt[7]`, and `r_type` is a copy of the function of `isa.si`;
+// - the two `TODO(#942)` lines of `decode.si` are not here.
+// The children `ibuf`, `csr`, `bpu`, `alu`, and `div` are the modules of the package, so the pair
+// `rocket_records` compares them as stand-ins. The pairs `rocket_records` and `decode_records`
+// prove the package equal to this copy.
+import base as b;
+import util as util;
+import rocket as r;
+
+// `Rocket`: a port of src/main/scala/rocket/RocketCore.scala (Apache-2.0 AND BSD-3-Clause), with
+// `StoreGen` of src/main/scala/rocket/AMOALU.scala (Apache-2.0 AND BSD-3-Clause). Its decode is
+// in the member `decode`.
+
+// The immediate of an instruction in the format `sel`: the Chisel object `ImmGen`.
+fn imm_gen(sel: UInt[3], inst: UInt[32]) -> UInt[32] {
+    let is_s = sel == IMM_S;
+    let is_sb = sel == IMM_SB;
+    let is_u = sel == IMM_U;
+    let is_uj = sel == IMM_UJ;
+    let is_i = sel == IMM_I;
+    let is_z = sel == IMM_Z;
+    let sign = !is_z && inst[31];
+    let sign_bits: UInt[11] = if (sign) { 0x7FF } else { 0 };
+    let b30_20 = if (is_u) { inst[30:20] } else { sign_bits };
+    let b19_12 = if (!is_u && !is_uj) { sign_bits[7:0] } else { inst[19:12] };
+    let b11 = if (is_u || is_z) { false } else { if (is_uj) { inst[20] } else { if (is_sb) { inst[7] } else { sign } } };
+    let b10_5 = if (is_u || is_z) { 0 } else { inst[30:25] };
+    let b4_1 = if (is_u) {
+        0
+    } else {
+        if (is_s || is_sb) { inst[11:8] } else { if (is_z) { inst[19:16] } else { inst[24:21] } }
+    };
+    let b0 = if (is_s) { inst[7] } else { if (is_i) { inst[20] } else { is_z && inst[15] } };
+    return sign ## b30_20 ## b19_12 ## b11 ## b10_5 ## b4_1 ## b0;
+}
+
+// Whether the data cache command `cmd` reads or writes memory: `isRead` and `isWrite` of the Chisel
+// source. An AMO does both, and so does SC.
+fn is_amo(cmd: UInt[5]) -> Bool {
+    return cmd == M_XA_SWAP || (cmd >= M_XA_ADD && cmd <= M_XA_MAXU);
+}
+fn is_read(cmd: UInt[5]) -> Bool {
+    return cmd == M_XRD || cmd == M_HLVX || cmd == M_XLR || cmd == M_XSC || is_amo(cmd);
+}
+fn is_write(cmd: UInt[5]) -> Bool {
+    return cmd == M_XWR || cmd == M_PWR || cmd == M_XSC || is_amo(cmd);
+}
+
+// The data of a store in each byte lane: the Chisel `StoreGen(size, 0, data, 4).data`.
+fn store_data(size: UInt[2], x: UInt[32]) -> UInt[32] {
+    let byte = x[7:0];
+    let half = x[15:0];
+    return match (size) {
+        0 => byte ## byte ## byte ## byte,
+        1 => half ## half,
+        _ => x,
+    };
+}
+
+// A read of the register file `rf` at `addr`, with the write of this cycle bypassed. The word of
+// `xN` is `rf[~N]`.
+fn rf_read(rf: [UInt[32]; 31], wen: Bool, waddr: UInt[5], wdata: UInt[32], addr: UInt[5]) -> UInt[32] {
+    let stored = b::select_or(UInt[32], 31, 5, rf, ~addr, 0);
+    return if (wen && waddr != 0 && waddr == addr) { wdata } else { stored };
+}
+
+// Whether one of the three register fields that `t1`, `t2`, and `t3` name is `w`.
+fn hits(t1: Bool, a1: UInt[5], t2: Bool, a2: UInt[5], t3: Bool, a3: UInt[5], w: UInt[5]) -> Bool {
+    return (t1 && a1 == w) || (t2 && a2 == w) || (t3 && a3 == w);
+}
+
+// Whether the scoreboard `sboard` has a late write of `rd` pending, and the late write of this
+// cycle does not clear it.
+fn pending(sboard: UInt[32], ll_wen: Bool, ll_waddr: UInt[5], rd: UInt[5]) -> Bool {
+    return (sboard >> rd)[0] && !(ll_wen && ll_waddr == rd);
+}
+
+// One operand of the execute stage: a bypass and its source, or the read of the register file.
+struct Operand {
+    bypass: Bool,
+    lsb: UInt[2],
+    msb: UInt[30],
+    from_rf: Bool,
+}
+
+// The bypass sources are x0, the execute stage, the memory stage, and the load data of the memory
+// stage. The first source that matches wins, as the Chisel `PriorityEncoder` gives it.
+fn operand(raddr: UInt[5], ren: Bool, rs: UInt[32], valid: [Bool; 4], addr: [UInt[5]; 4]) -> Operand {
+    let f0 = valid[0] && addr[0] == raddr;
+    let f1 = valid[1] && addr[1] == raddr;
+    let f2 = valid[2] && addr[2] == raddr;
+    let f3 = valid[3] && addr[3] == raddr;
+    let bypass = f0 || f1 || f2 || f3;
+    let src: UInt[2] = if (f0) { 0 } else { if (f1) { 1 } else { if (f2) { 2 } else { 3 } } };
+    let from_rf = ren && !bypass;
+    let lsb = if (from_rf) { rs[1:0] } else { src };
+    return Operand(bypass, lsb, rs[31:2], from_rf);
+}
+
+// The PMP entry `i` of the CSR file as the outputs `io_ptw_pmp_i_*`.
+fn ptw_pmp_out(comptime i: Nat, entry: r::PMP) -> () {
+    let name = "io_ptw_pmp_" + str(i);
+    output o_l: Bool as name + "_cfg_l";
+    output o_a: UInt[2] as name + "_cfg_a";
+    output o_x: Bool as name + "_cfg_x";
+    output o_w: Bool as name + "_cfg_w";
+    output o_r: Bool as name + "_cfg_r";
+    output o_addr: UInt[30] as name + "_addr";
+    output o_mask: UInt[32] as name + "_mask";
+    o_l := entry.cfg.l;
+    o_a := reinterpret(UInt[2], entry.cfg.a);
+    o_x := entry.cfg.x;
+    o_w := entry.cfg.w;
+    o_r := entry.cfg.r;
+    o_addr := entry.addr;
+    o_mask := entry.mask;
+    return ();
+}
+
+// The arbiter of the late writes to the register file: the Chisel `Arbiter(new LLWB, 3)` of the
+// core. The input 0 is the divider. The inputs 1 and 2 are RoCC and the vector unit, which this
+// configuration does not have, so the core ties them off. The function is `priority_arbiter` of
+// the package `util`.
+module LLWBArbiter() domains() {
+    output io_in_0_ready: Bool;
+    input io_in_0_valid: Bool;
+    input io_in_0_bits_data: UInt[32];
+    input io_in_0_bits_tag: UInt[5];
+    input io_out_ready: Bool;
+    output io_out_valid: Bool;
+    output io_out_bits_data: UInt[32];
+    output io_out_bits_tag: UInt[5];
+    let none = b::Valid[UInt[37]](0, false);
+    let inputs = [b::Valid[UInt[37]](io_in_0_bits_data ## io_in_0_bits_tag, io_in_0_valid), none, none];
+    let a = util::priority_arbiter(UInt[37], 3, inputs, io_out_ready);
+    io_in_0_ready := a.ready[0];
+    io_out_valid := a.out.valid;
+    io_out_bits_data := a.out.data[36:5];
+    io_out_bits_tag := a.out.data[4:0];
+}
+
+// The core of `TinyRocketConfig`: a pipeline of five stages (fetch in the front end, decode,
+// execute, memory, write-back), as the Chisel class `Rocket` builds it for this configuration.
+//
+// The ports are those of the reference module `Rocket`; the other ports of the Chisel class come in a
+// later version. The inputs of the Chisel class that the core reads and that the reference does not
+// have are constants here, with the value that the tile gives them in this configuration: no FPU, no
+// RoCC, no vector unit, no hypervisor, a data cache with its clock always on, and no trace stall.
+//
+// The registers have the names of the reference. A register of the Chisel source that nothing reads
+// in this configuration is not in the port, and neither is a register that only ever takes a
+// constant: `firtool` removes both, and the reference has neither.
+pub module Rocket() {
+    input io_hartid: UInt[1];
+    input io_interrupts_debug: Bool;
+    input io_interrupts_mtip: Bool;
+    input io_interrupts_msip: Bool;
+    input io_interrupts_meip: Bool;
+    output io_imem_might_request: Bool;
+    output io_imem_req_valid: Bool;
+    output io_imem_req_bits_pc: UInt[32];
+    output io_imem_req_bits_speculative: Bool;
+    output io_imem_resp_ready: Bool;
+    input io_imem_resp_valid: Bool;
+    input io_imem_resp_bits_pc: UInt[32];
+    input io_imem_resp_bits_data: UInt[32];
+    input io_imem_resp_bits_xcpt_pf_inst: Bool;
+    input io_imem_resp_bits_xcpt_gf_inst: Bool;
+    input io_imem_resp_bits_xcpt_ae_inst: Bool;
+    input io_imem_resp_bits_replay: Bool;
+    output io_imem_btb_update_valid: Bool;
+    output io_imem_bht_update_valid: Bool;
+    output io_imem_flush_icache: Bool;
+    input io_dmem_req_ready: Bool;
+    output io_dmem_req_valid: Bool;
+    output io_dmem_req_bits_addr: UInt[32];
+    output io_dmem_req_bits_tag: UInt[7];
+    output io_dmem_req_bits_cmd: UInt[5];
+    output io_dmem_req_bits_size: UInt[2];
+    output io_dmem_req_bits_signed: Bool;
+    output io_dmem_req_bits_dv: Bool;
+    output io_dmem_s1_kill: Bool;
+    output io_dmem_s1_data_data: UInt[32];
+    input io_dmem_s2_nack: Bool;
+    input io_dmem_resp_valid: Bool;
+    input io_dmem_resp_bits_tag: UInt[7];
+    input io_dmem_resp_bits_data: UInt[32];
+    input io_dmem_resp_bits_replay: Bool;
+    input io_dmem_resp_bits_has_data: Bool;
+    input io_dmem_resp_bits_data_word_bypass: UInt[32];
+    input io_dmem_replay_next: Bool;
+    input io_dmem_s2_xcpt_ma_ld: Bool;
+    input io_dmem_s2_xcpt_ma_st: Bool;
+    input io_dmem_s2_xcpt_pf_ld: Bool;
+    input io_dmem_s2_xcpt_pf_st: Bool;
+    input io_dmem_s2_xcpt_ae_ld: Bool;
+    input io_dmem_s2_xcpt_ae_st: Bool;
+    input io_dmem_ordered: Bool;
+    input io_dmem_perf_grant: Bool;
+    output io_ptw_status_debug: Bool;
+    output io_ptw_customCSRs_csrs_0_value: UInt[32];
+    output io_wfi: Bool;
+
+    // The inputs of the Chisel class that this port does not have yet, with the values of this
+    // configuration.
+    let dmem_s2_xcpt_gf_ld = false;
+    let dmem_s2_xcpt_gf_st = false;
+    let dmem_clock_enabled = true;
+    let dmem_perf_release = false;
+    let rocc_cmd_ready = false;
+    let fpu_toint_data = 0.u(32);
+    let trace_stall = false;
+
+    // The registers of the decode stage.
+    reg id_reg_pause: Bool = _;
+    reg imem_might_request_reg: Bool = _;
+    reg id_reg_fence: Bool = false;
+    // The control signals of the execute, memory, and write-back stages.
+    reg ex_ctrl_fp: Bool = _;
+    reg ex_ctrl_rocc: Bool = _;
+    reg ex_ctrl_branch: Bool = _;
+    reg ex_ctrl_jal: Bool = _;
+    reg ex_ctrl_jalr: Bool = _;
+    reg ex_ctrl_rxs2: Bool = _;
+    reg ex_ctrl_rxs1: Bool = _;
+    reg ex_ctrl_sel_alu2: UInt[3] = _;
+    reg ex_ctrl_sel_alu1: UInt[2] = _;
+    reg ex_ctrl_sel_imm: UInt[3] = _;
+    reg ex_ctrl_alu_fn: r::AluFn = _;
+    reg ex_ctrl_mem: Bool = _;
+    reg ex_ctrl_mem_cmd: UInt[5] = _;
+    reg ex_ctrl_rfs1: Bool = _;
+    reg ex_ctrl_rfs2: Bool = _;
+    reg ex_ctrl_wfd: Bool = _;
+    reg ex_ctrl_mul: Bool = _;
+    reg ex_ctrl_div: Bool = _;
+    reg ex_ctrl_wxd: Bool = _;
+    reg ex_ctrl_csr: UInt[3] = _;
+    reg ex_ctrl_fence_i: Bool = _;
+    reg mem_ctrl_fp: Bool = _;
+    reg mem_ctrl_rocc: Bool = _;
+    reg mem_ctrl_branch: Bool = _;
+    reg mem_ctrl_jal: Bool = _;
+    reg mem_ctrl_jalr: Bool = _;
+    reg mem_ctrl_rxs2: Bool = _;
+    reg mem_ctrl_rxs1: Bool = _;
+    reg mem_ctrl_mem: Bool = _;
+    reg mem_ctrl_rfs1: Bool = _;
+    reg mem_ctrl_rfs2: Bool = _;
+    reg mem_ctrl_wfd: Bool = _;
+    reg mem_ctrl_mul: Bool = _;
+    reg mem_ctrl_div: Bool = _;
+    reg mem_ctrl_wxd: Bool = _;
+    reg mem_ctrl_csr: UInt[3] = _;
+    reg mem_ctrl_fence_i: Bool = _;
+    reg mem_ctrl_vec: Bool = _;
+    reg wb_ctrl_rocc: Bool = _;
+    reg wb_ctrl_rxs2: Bool = _;
+    reg wb_ctrl_rxs1: Bool = _;
+    reg wb_ctrl_mem: Bool = _;
+    reg wb_ctrl_rfs1: Bool = _;
+    reg wb_ctrl_rfs2: Bool = _;
+    reg wb_ctrl_wfd: Bool = _;
+    reg wb_ctrl_div: Bool = _;
+    reg wb_ctrl_wxd: Bool = _;
+    reg wb_ctrl_csr: UInt[3] = _;
+    reg wb_ctrl_fence_i: Bool = _;
+    reg wb_ctrl_vec: Bool = _;
+    // The execute stage.
+    reg ex_reg_xcpt_interrupt: Bool = _;
+    reg ex_reg_valid: Bool = _;
+    reg ex_reg_rvc: Bool = _;
+    reg ex_reg_xcpt: Bool = _;
+    reg ex_reg_flush_pipe: Bool = _;
+    reg ex_reg_load_use: Bool = _;
+    reg ex_reg_cause: UInt[32] = _;
+    reg ex_reg_replay: Bool = _;
+    reg ex_reg_pc: UInt[32] = _;
+    reg ex_reg_mem_size: UInt[2] = _;
+    reg ex_reg_inst: UInt[32] = _;
+    reg ex_reg_raw_inst: UInt[32] = _;
+    reg ex_reg_rs_bypass: [Bool; 2] = _;
+    reg ex_reg_rs_lsb: [UInt[2]; 2] = _;
+    reg ex_reg_rs_msb: [UInt[30]; 2] = _;
+    // The memory stage. `mem_reg_slow_bypass` is `mem_mem_cmd_bh` in the reference, because
+    // `firtool` names it after the one value that reads it.
+    reg mem_reg_xcpt_interrupt: Bool = _;
+    reg mem_reg_valid: Bool = _;
+    reg mem_reg_rvc: Bool = _;
+    reg mem_reg_xcpt: Bool = _;
+    reg mem_reg_replay: Bool = _;
+    reg mem_reg_flush_pipe: Bool = _;
+    reg mem_reg_cause: UInt[32] = _;
+    reg mem_reg_slow_bypass: Bool = _;
+    reg mem_reg_load: Bool = _;
+    reg mem_reg_store: Bool = _;
+    reg mem_reg_pc: UInt[32] = _;
+    reg mem_reg_inst: UInt[32] = _;
+    reg mem_reg_hls_or_dv: Bool = _;
+    reg mem_reg_raw_inst: UInt[32] = _;
+    reg mem_reg_wdata: UInt[32] = _;
+    reg mem_reg_rs2: UInt[32] = _;
+    reg mem_br_taken: Bool = _;
+    // The write-back stage.
+    reg wb_reg_valid: Bool = _;
+    reg wb_reg_xcpt: Bool = _;
+    reg wb_reg_replay: Bool = _;
+    reg wb_reg_flush_pipe: Bool = _;
+    reg wb_reg_cause: UInt[32] = _;
+    reg wb_reg_pc: UInt[32] = _;
+    reg wb_reg_hls_or_dv: Bool = _;
+    reg wb_reg_inst: UInt[32] = _;
+    reg wb_reg_raw_inst: UInt[32] = _;
+    reg wb_reg_wdata: UInt[32] = _;
+    // The kill of the divider, the scoreboard of the late writes, and the blocked flags.
+    reg div_io_kill_REG: Bool = _;
+    reg _r: UInt[32] = 0;
+    reg dcache_blocked_blocked: Bool = _;
+    reg rocc_blocked: Bool = _;
+    // The register file: 31 words for `x1` to `x31`. The register `xN` is the word `31 - N`, the
+    // index `~N` of the Chisel `RegFile`, so each word pairs with the word of the reference memory.
+    reg rf: [UInt[32]; 31] = _;
+
+    instance ibuf = r::IBuf();
+    instance csr = r::CSRFile();
+    instance bpu = r::BreakpointUnit(1);
+    instance alu = r::RocketALU();
+    instance div = r::MulDiv(8, 1);
+    instance ll_arb = LLWBArbiter();
+
+    // The decode stage.
+    let id = ibuf.inst.data;
+    let id_inst = id.inst.bits;
+    let id_raw_inst = id.raw;
+    let id_rvc = id.rvc;
+    let id_ctrl = decode_completed(id_inst);
+    let id_raddr1 = id.inst.rs1;
+    let id_raddr2 = id.inst.rs2;
+    let id_waddr = id.inst.rd;
+    let isa = csr.status.isa;
+    let id_csr_en = id_ctrl.csr == CSR_S || id_ctrl.csr == CSR_C || id_ctrl.csr == CSR_W;
+    let id_system_insn = id_ctrl.csr == CSR_I;
+    let id_csr_ren = (id_ctrl.csr == CSR_S || id_ctrl.csr == CSR_C) && id_raddr1 == 0;
+    let id_csr = if (id_system_insn && id_ctrl.mem_val) { CSR_N } else { if (id_csr_ren) { CSR_R } else { id_ctrl.csr } };
+    let id_csr_flush = id_system_insn || (id_csr_en && !id_csr_ren && csr.decode[0].write_flush);
+    let write_illegal = !id_csr_ren && csr.decode[0].write_illegal;
+    let id_illegal_insn = !id_ctrl.legal || ((id_ctrl.mul || id_ctrl.div) && !isa[12]) || (id_ctrl.amo && !isa[0])
+        || (id_rvc && !isa[2]) || (id_csr_en && (csr.decode[0].read_illegal || write_illegal))
+        || (!id_rvc && id_system_insn && csr.decode[0].system_illegal);
+    let id_virtual_insn = id_ctrl.legal && ((id_csr_en && !write_illegal && csr.decode[0].virtual_access_illegal)
+        || (!id_rvc && id_system_insn && csr.decode[0].virtual_system_illegal));
+    let id_amo_aq = id_inst[26];
+    let id_amo_rl = id_inst[25];
+    let id_fence_succ = id_inst[23:20];
+    let id_fence_next = id_ctrl.fence || (id_ctrl.amo && id_amo_aq);
+    let id_mem_busy = !io_dmem_ordered || io_dmem_req_valid;
+    let id_do_fence = id_mem_busy && ((id_ctrl.amo && id_amo_rl) || id_ctrl.fence_i || (id_reg_fence && (id_ctrl.mem_val || id_ctrl.rocc)));
+
+    bpu.status_debug := csr.status.debug;
+    bpu.bp := csr.bp;
+    bpu.pc := ibuf.pc;
+    bpu.ea := mem_reg_wdata;
+
+    // The exception of the decode stage and its cause, in the order of their priority.
+    let xcpt0 = id.xcpt0.pf || id.xcpt0.gf || id.xcpt0.ae;
+    let xcpt1 = id.xcpt1.pf || id.xcpt1.gf || id.xcpt1.ae;
+    let id_xcpt = csr.interrupt.valid || bpu.debug.fetch || bpu.xcpt.fetch || xcpt0 || xcpt1 || id_virtual_insn || id_illegal_insn;
+    let id_cause = b::priority_select(UInt[32], 11, [csr.interrupt.data, 14, 3, 12, 20, 1,
+        12, 20, 1, 22, 2], [csr.interrupt.valid,
+        bpu.debug.fetch, bpu.xcpt.fetch, id.xcpt0.pf, id.xcpt0.gf, id.xcpt0.ae, id.xcpt1.pf, id.xcpt1.gf, id.xcpt1.ae,
+        id_virtual_insn, true]);
+
+    // The sources of a bypass: x0, the execute stage, the memory stage, and the load data of the
+    // memory stage (`fastLoadWord`).
+    let ex_waddr = ex_reg_inst[11:7];
+    let mem_waddr = mem_reg_inst[11:7];
+    let wb_waddr = wb_reg_inst[11:7];
+    let bypass_valid = [true, ex_reg_valid && ex_ctrl_wxd, mem_reg_valid && mem_ctrl_wxd && !mem_ctrl_mem, mem_reg_valid && mem_ctrl_wxd];
+    let bypass_addr = [0, ex_waddr, mem_waddr, mem_waddr];
+    let bypass_mux = [0, read(mem_reg_wdata), read(wb_reg_wdata), io_dmem_resp_bits_data_word_bypass];
+
+    // The execute stage.
+    let ex_rs = [
+        if (ex_reg_rs_bypass[0]) { b::select(UInt[32], 2, bypass_mux, ex_reg_rs_lsb[0]) } else { ex_reg_rs_msb[0] ## ex_reg_rs_lsb[0] },
+        if (ex_reg_rs_bypass[1]) { b::select(UInt[32], 2, bypass_mux, ex_reg_rs_lsb[1]) } else { ex_reg_rs_msb[1] ## ex_reg_rs_lsb[1] },
+    ];
+    let ex_imm = imm_gen(ex_ctrl_sel_imm, ex_reg_inst);
+    let ex_op1 = match (ex_ctrl_sel_alu1) {
+        1 => ex_rs[0],
+        2 => ex_reg_pc,
+        _ => 0,
+    };
+    let ex_op2 = match (ex_ctrl_sel_alu2) {
+        1 => if (ex_reg_rvc) { 2 } else { 4 },
+        2 => ex_rs[1],
+        3 => ex_imm,
+        _ => 0,
+    };
+    alu.func := ex_ctrl_alu_fn;
+    alu.in1 := ex_op1;
+    alu.in2 := ex_op2;
+
+    let div_req_valid = ex_reg_valid && ex_ctrl_div;
+    let div_req = r::MultiplierReq {
+        func: ex_ctrl_alu_fn,
+        in1: ex_rs[0],
+        in2: ex_rs[1],
+        tag: ex_waddr,
+    };
+    div.req := b::Valid[r::MultiplierReq](div_req, div_req_valid);
+
+    let ex_pc_valid = ex_reg_valid || ex_reg_replay || ex_reg_xcpt_interrupt;
+    let wb_dcache_miss = wb_ctrl_mem && !io_dmem_resp_valid;
+    let replay_ex_structural = (ex_ctrl_mem && !io_dmem_req_ready) || (ex_ctrl_div && !div.req_ready);
+    let replay_ex_load_use = wb_dcache_miss && ex_reg_load_use;
+    let replay_ex = ex_reg_replay || (ex_reg_valid && (replay_ex_structural || replay_ex_load_use));
+    let ex_slow_bypass = ex_ctrl_mem_cmd == M_XSC || ex_reg_mem_size < 2;
+    let ex_xcpt = ex_reg_xcpt_interrupt || ex_reg_xcpt;
+
+    // The memory stage.
+    let mem_pc_valid = mem_reg_valid || mem_reg_replay || mem_reg_xcpt_interrupt;
+    let mem_br_offset = if (mem_ctrl_branch && mem_br_taken) {
+        imm_gen(IMM_SB, mem_reg_inst)
+    } else {
+        if (mem_ctrl_jal) { imm_gen(IMM_UJ, mem_reg_inst) } else { if (mem_reg_rvc) { 2 } else { 4 } }
+    };
+    let mem_br_target = mem_reg_pc +% mem_br_offset;
+    let mem_npc_full = if (mem_ctrl_jalr) { mem_reg_wdata } else { mem_br_target };
+    let mem_npc = mem_npc_full & 0xFFFFFFFE;
+    let mem_wrong_npc = if (ex_pc_valid) {
+        mem_npc != ex_reg_pc
+    } else {
+        if (ibuf.inst.valid || io_imem_resp_valid) { mem_npc != ibuf.pc } else { true }
+    };
+    let mem_npc_misaligned = !isa[2] && mem_npc[1];
+    let mem_int_wdata = if (!mem_reg_xcpt && (mem_ctrl_jalr != mem_npc_misaligned)) { mem_br_target } else { mem_reg_wdata };
+    let mem_cfi = mem_ctrl_branch || mem_ctrl_jalr || mem_ctrl_jal;
+    let mem_cfi_taken = (mem_ctrl_branch && mem_br_taken) || mem_ctrl_jalr || mem_ctrl_jal;
+    // Without a branch target buffer, each taken branch or jump is a misprediction.
+    let take_pc_mem = mem_reg_valid && !mem_reg_xcpt && mem_cfi_taken;
+
+    let mem_breakpoint = (mem_reg_load && bpu.xcpt.load) || (mem_reg_store && bpu.xcpt.store);
+    let mem_debug_breakpoint = (mem_reg_load && bpu.debug.load) || (mem_reg_store && bpu.debug.store);
+    let mem_ldst_xcpt = mem_debug_breakpoint || mem_breakpoint;
+    let mem_ldst_cause: UInt[32] = if (mem_debug_breakpoint) { 14 } else { 3 };
+    let mem_xcpt = mem_reg_xcpt_interrupt || mem_reg_xcpt || (mem_reg_valid && mem_npc_misaligned) || (mem_reg_valid && mem_ldst_xcpt);
+    let mem_cause = if (mem_reg_xcpt_interrupt || mem_reg_xcpt) {
+        mem_reg_cause
+    } else {
+        if (mem_reg_valid && mem_npc_misaligned) { 0 } else { mem_ldst_cause }
+    };
+    let dcache_kill_mem = mem_reg_valid && mem_ctrl_wxd && io_dmem_replay_next;
+    let replay_mem = dcache_kill_mem || mem_reg_replay;
+
+    // The write-back stage.
+    let wb_mem = wb_reg_valid && wb_ctrl_mem;
+    let wb_xcpt = wb_reg_xcpt || (wb_mem && (io_dmem_s2_xcpt_pf_st || io_dmem_s2_xcpt_pf_ld || dmem_s2_xcpt_gf_st
+        || dmem_s2_xcpt_gf_ld || io_dmem_s2_xcpt_ae_st || io_dmem_s2_xcpt_ae_ld || io_dmem_s2_xcpt_ma_st || io_dmem_s2_xcpt_ma_ld));
+    let wb_cause = b::priority_select(UInt[32], 9, [read(wb_reg_cause), 15, 13, 23, 21, 7, 5,
+        6, 4], [read(wb_reg_xcpt), wb_mem && io_dmem_s2_xcpt_pf_st,
+        wb_mem && io_dmem_s2_xcpt_pf_ld, wb_mem && dmem_s2_xcpt_gf_st, wb_mem && dmem_s2_xcpt_gf_ld,
+        wb_mem && io_dmem_s2_xcpt_ae_st, wb_mem && io_dmem_s2_xcpt_ae_ld, wb_mem && io_dmem_s2_xcpt_ma_st, true]);
+    let wb_wxd = wb_reg_valid && wb_ctrl_wxd;
+    let wb_set_sboard = wb_ctrl_div || wb_dcache_miss || wb_ctrl_rocc || wb_ctrl_vec;
+    let replay_wb_common = io_dmem_s2_nack || wb_reg_replay;
+    let replay_wb_rocc = wb_reg_valid && wb_ctrl_rocc && !rocc_cmd_ready;
+    let replay_wb_csr = wb_reg_valid && csr.rw_stall;
+    let replay_wb = replay_wb_common || replay_wb_rocc || replay_wb_csr;
+    let take_pc_wb = replay_wb || wb_xcpt || csr.eret || wb_reg_flush_pipe;
+    let take_pc = take_pc_wb || take_pc_mem;
+
+    let killm_common = dcache_kill_mem || take_pc_wb || mem_reg_xcpt || !mem_reg_valid;
+    let ctrl_killm = killm_common || mem_xcpt;
+    let ctrl_killx = take_pc || replay_ex || !ex_reg_valid;
+    div.kill := killm_common && div_io_kill_REG;
+
+    // The writes of the register file: the late writes of the arbiter and of a replayed load, and
+    // the write of the write-back stage.
+    let dmem_resp_xpu = !io_dmem_resp_bits_tag[0];
+    let dmem_resp_waddr = io_dmem_resp_bits_tag[5:1];
+    let dmem_resp_valid = io_dmem_resp_valid && io_dmem_resp_bits_has_data;
+    let dmem_resp_replay = dmem_resp_valid && io_dmem_resp_bits_replay;
+    let ll_replay = dmem_resp_replay && dmem_resp_xpu;
+    ll_arb.io_in_0_valid := div.resp.valid;
+    ll_arb.io_in_0_bits_data := div.resp.data.data;
+    ll_arb.io_in_0_bits_tag := div.resp.data.tag;
+    ll_arb.io_out_ready := !wb_wxd && !ll_replay;
+    div.resp_ready := ll_arb.io_in_0_ready;
+    let ll_wdata = ll_arb.io_out_bits_data;
+    let ll_waddr = if (ll_replay) { dmem_resp_waddr } else { ll_arb.io_out_bits_tag };
+    let ll_wen = ll_replay || (!wb_wxd && ll_arb.io_out_valid);
+
+    let wb_valid = wb_reg_valid && !replay_wb && !wb_xcpt;
+    let wb_wen = wb_valid && wb_ctrl_wxd;
+    let rf_wen = wb_wen || ll_wen;
+    let rf_waddr = if (ll_wen) { ll_waddr } else { wb_waddr };
+    let rf_wdata = if (dmem_resp_valid && dmem_resp_xpu) {
+        io_dmem_resp_bits_data
+    } else {
+        if (ll_wen) { ll_wdata } else { if (wb_ctrl_csr != CSR_N) { csr.rw_rdata } else { wb_reg_wdata } }
+    };
+    rf := b::update(UInt[32], 31, 5, rf, ~rf_waddr, rf_wdata, rf_wen && rf_waddr != 0);
+    // A read gives the data of a write in the same cycle. The read of x0 has no use: the bypass
+    // source 0 serves it.
+    let id_rs = [rf_read(rf, rf_wen, rf_waddr, rf_wdata, id_raddr1), rf_read(rf, rf_wen, rf_waddr, rf_wdata, id_raddr2)];
+
+    // The hazards of the decode stage.
+    let t_rs1 = id_ctrl.rxs1 && id_raddr1 != 0;
+    let t_rs2 = id_ctrl.rxs2 && id_raddr2 != 0;
+    let t_rd = id_ctrl.wxd && id_waddr != 0;
+    let hazard = hits(t_rs1, id_raddr1, t_rs2, id_raddr2, t_rd, id_waddr, ex_waddr);
+    // The scoreboard reads 0 for x0.
+    let sboard = _r & 0xFFFFFFFE;
+    let id_sboard_hazard = (t_rs1 && pending(sboard, ll_wen, ll_waddr, id_raddr1))
+        || (t_rs2 && pending(sboard, ll_wen, ll_waddr, id_raddr2)) || (t_rd && pending(sboard, ll_wen, ll_waddr, id_waddr));
+    let ex_cannot_bypass = ex_ctrl_csr != CSR_N || ex_ctrl_jalr || ex_ctrl_mem || ex_ctrl_mul || ex_ctrl_div || ex_ctrl_fp || ex_ctrl_rocc;
+    let data_hazard_ex = ex_ctrl_wxd && hazard;
+    let id_ex_hazard = ex_reg_valid && data_hazard_ex && ex_cannot_bypass;
+    let mem_cannot_bypass = mem_ctrl_csr != CSR_N || (mem_ctrl_mem && mem_reg_slow_bypass) || mem_ctrl_mul || mem_ctrl_div || mem_ctrl_fp
+        || mem_ctrl_rocc || mem_ctrl_vec;
+    let data_hazard_mem = mem_ctrl_wxd && hits(t_rs1, id_raddr1, t_rs2, id_raddr2, t_rd, id_waddr, mem_waddr);
+    let id_mem_hazard = mem_reg_valid && data_hazard_mem && mem_cannot_bypass;
+    let id_load_use = mem_reg_valid && data_hazard_mem && mem_ctrl_mem;
+    let data_hazard_wb = wb_ctrl_wxd && hits(t_rs1, id_raddr1, t_rs2, id_raddr2, t_rd, id_waddr, wb_waddr);
+    let id_wb_hazard = wb_reg_valid && data_hazard_wb && wb_set_sboard;
+
+    // The data cache counts as blocked from a refused request until the cycle after a grant.
+    let dcache_blocked = dcache_blocked_blocked && !io_dmem_perf_grant;
+    dcache_blocked_blocked := !io_dmem_req_ready && dmem_clock_enabled && !io_dmem_perf_grant
+        && (dcache_blocked_blocked || io_dmem_req_valid || io_dmem_s2_nack);
+    let rocc_cmd_valid = wb_reg_valid && wb_ctrl_rocc && !replay_wb_common;
+    rocc_blocked := !wb_xcpt && !rocc_cmd_ready && (rocc_cmd_valid || rocc_blocked);
+
+    let ctrl_stalld = id_ex_hazard || id_mem_hazard || id_wb_hazard || id_sboard_hazard
+        || (csr.single_step && (ex_reg_valid || mem_reg_valid || wb_reg_valid)) || (id_ctrl.mem_val && dcache_blocked)
+        || (id_ctrl.rocc && rocc_blocked)
+        || (id_ctrl.div && (!(div.req_ready || (div.resp.valid && !wb_wxd)) || div_req_valid)) || id_do_fence
+        || csr.csr_stall || id_reg_pause || trace_stall;
+    let ctrl_killd = !ibuf.inst.valid || id.replay || take_pc || ctrl_stalld || csr.interrupt.valid;
+
+    let fetch_xcpt = r::FrontendExceptions(io_imem_resp_bits_xcpt_pf_inst, io_imem_resp_bits_xcpt_gf_inst, io_imem_resp_bits_xcpt_ae_inst);
+    let fetched = r::FrontendResp(io_imem_resp_bits_pc, io_imem_resp_bits_data, fetch_xcpt, io_imem_resp_bits_replay);
+    ibuf.imem := b::Valid[r::FrontendResp](fetched, io_imem_resp_valid);
+    ibuf.kill := take_pc;
+    ibuf.inst_ready := !ctrl_stalld;
+
+    // The registers of the decode stage. A release of the data cache, a take of the PC, and each
+    // 32nd cycle end a pause.
+    let unpause = csr.time[4:0] == 0 || csr.inhibit_cycle || dmem_perf_release || take_pc;
+    id_reg_pause := !unpause && ((!ctrl_killd && id_ctrl.fence && id_fence_succ == 0) || id_reg_pause);
+    id_reg_fence := (!ctrl_killd && id_fence_next) || (id_mem_busy && id_reg_fence);
+    imem_might_request_reg := ex_pc_valid || mem_pc_valid || csr.custom_csrs[0].value[1];
+
+    // The execute stage takes the instruction of the decode stage. An exception gives the ALU the
+    // inputs of the value of `mtval`: the instruction, the PC, or the PC of its second half.
+    let id_take = !ctrl_killd;
+    let xcpt_pc = bpu.xcpt.fetch || xcpt0;
+    let sel_alu1 = if (id_xcpt) { if (xcpt_pc || xcpt1) { A1_PC } else { A1_RS1 } } else { id_ctrl.sel_alu1 };
+    let sel_alu2 = if (id_xcpt) { if (xcpt_pc) { A2_ZERO } else { if (xcpt1) { A2_SIZE } else { A2_ZERO } } } else { id_ctrl.sel_alu2 };
+    ex_ctrl_fp := if (id_take) { id_ctrl.fp } else { ex_ctrl_fp };
+    ex_ctrl_rocc := if (id_take) { id_ctrl.rocc } else { ex_ctrl_rocc };
+    ex_ctrl_branch := if (id_take) { id_ctrl.branch } else { ex_ctrl_branch };
+    ex_ctrl_jal := if (id_take) { id_ctrl.jal } else { ex_ctrl_jal };
+    ex_ctrl_jalr := if (id_take) { id_ctrl.jalr } else { ex_ctrl_jalr };
+    ex_ctrl_rxs2 := if (id_take) { id_ctrl.rxs2 } else { ex_ctrl_rxs2 };
+    ex_ctrl_rxs1 := if (id_take) { id_ctrl.rxs1 } else { ex_ctrl_rxs1 };
+    ex_ctrl_sel_alu2 := if (id_take) { sel_alu2 } else { ex_ctrl_sel_alu2 };
+    ex_ctrl_sel_alu1 := if (id_take) { sel_alu1 } else { ex_ctrl_sel_alu1 };
+    ex_ctrl_sel_imm := if (id_take) { id_ctrl.sel_imm } else { ex_ctrl_sel_imm };
+    ex_ctrl_alu_fn := if (id_take) { if (id_xcpt) { FN_ADD } else { id_ctrl.alu_fn } } else { ex_ctrl_alu_fn };
+    ex_ctrl_mem := if (id_take) { id_ctrl.mem_val } else { ex_ctrl_mem };
+    let fence_cmd = id_ctrl.mem_cmd == M_SFENCE || id_ctrl.mem_cmd == M_HFENCEV || id_ctrl.mem_cmd == M_HFENCEG || id_ctrl.mem_cmd == M_FLUSH_ALL;
+    let id_mem_cmd = if (id_ctrl.mem_cmd == M_SFENCE && csr.status.v) { M_HFENCEV } else { id_ctrl.mem_cmd };
+    ex_ctrl_mem_cmd := if (id_take) { id_mem_cmd } else { ex_ctrl_mem_cmd };
+    ex_ctrl_rfs1 := if (id_take) { id_ctrl.rfs1 } else { ex_ctrl_rfs1 };
+    ex_ctrl_rfs2 := if (id_take) { id_ctrl.rfs2 } else { ex_ctrl_rfs2 };
+    ex_ctrl_wfd := if (id_take) { id_ctrl.wfd } else { ex_ctrl_wfd };
+    ex_ctrl_mul := if (id_take) { id_ctrl.mul } else { ex_ctrl_mul };
+    ex_ctrl_div := if (id_take) { id_ctrl.div } else { ex_ctrl_div };
+    ex_ctrl_wxd := if (id_take) { id_ctrl.wxd } else { ex_ctrl_wxd };
+    ex_ctrl_csr := if (id_take) { id_csr } else { ex_ctrl_csr };
+    ex_ctrl_fence_i := if (id_take) { id_ctrl.fence_i } else { ex_ctrl_fence_i };
+    ex_reg_rvc := if (id_take) { id_rvc || (id_xcpt && xcpt1) } else { ex_reg_rvc };
+    ex_reg_flush_pipe := if (id_take) { id_ctrl.fence_i || id_csr_flush } else { ex_reg_flush_pipe };
+    ex_reg_load_use := if (id_take) { id_load_use } else { ex_reg_load_use };
+    let id_mem_size = if (fence_cmd) { (id_raddr2 != 0) ## (id_raddr1 != 0) } else { id_inst[13:12] };
+    ex_reg_mem_size := if (id_take) { id_mem_size } else { ex_reg_mem_size };
+
+    // The operands of the execute stage: a bypass source, or the read of the register file. An
+    // illegal instruction puts its bits into the first operand, for `mtval`.
+    let bad_inst = if (id_rvc) { resize(UInt[32], id_raw_inst[15:0]) } else { id_raw_inst };
+    let id_bad = id_illegal_insn || id_virtual_insn;
+    let op0 = operand(id_raddr1, id_ctrl.rxs1, id_rs[0], bypass_valid, bypass_addr);
+    let op1 = operand(id_raddr2, id_ctrl.rxs2, id_rs[1], bypass_valid, bypass_addr);
+    ex_reg_rs_bypass := if (id_take) { [op0.bypass && !id_bad, op1.bypass] } else { ex_reg_rs_bypass };
+    let lsb0 = if (id_bad) { bad_inst[1:0] } else { op0.lsb };
+    ex_reg_rs_lsb := if (id_take) { [lsb0, op1.lsb] } else { ex_reg_rs_lsb };
+    let msb0 = if (id_take && id_bad) {
+        bad_inst[31:2]
+    } else {
+        if (id_take && op0.from_rf) { op0.msb } else { ex_reg_rs_msb[0] }
+    };
+    let msb1 = if (id_take && op1.from_rf) { op1.msb } else { ex_reg_rs_msb[1] };
+    ex_reg_rs_msb := [msb0, msb1];
+
+    ex_reg_valid := !ctrl_killd;
+    ex_reg_replay := !take_pc && ibuf.inst.valid && id.replay;
+    ex_reg_xcpt := !ctrl_killd && id_xcpt;
+    ex_reg_xcpt_interrupt := !take_pc && ibuf.inst.valid && csr.interrupt.valid;
+    let ex_take = !ctrl_killd || csr.interrupt.valid || id.replay;
+    ex_reg_cause := if (ex_take) { id_cause } else { ex_reg_cause };
+    ex_reg_inst := if (ex_take) { id_inst } else { ex_reg_inst };
+    ex_reg_raw_inst := if (ex_take) { id_raw_inst } else { ex_reg_raw_inst };
+    ex_reg_pc := if (ex_take) { ibuf.pc } else { ex_reg_pc };
+
+    // The memory stage takes the instruction of the execute stage. On a flush of the pipe, it keeps
+    // its own, so `mem_npc` gives the next PC in sequence.
+    mem_reg_valid := !ctrl_killx;
+    mem_reg_replay := !take_pc && replay_ex;
+    mem_reg_xcpt := !ctrl_killx && ex_xcpt;
+    mem_reg_xcpt_interrupt := !take_pc && ex_reg_xcpt_interrupt;
+    let mem_take = !(mem_reg_valid && mem_reg_flush_pipe) && ex_pc_valid;
+    let debug_jalr = ex_ctrl_jalr && csr.status.debug;
+    mem_ctrl_fp := if (mem_take) { ex_ctrl_fp } else { mem_ctrl_fp };
+    mem_ctrl_rocc := if (mem_take) { ex_ctrl_rocc } else { mem_ctrl_rocc };
+    mem_ctrl_branch := if (mem_take) { ex_ctrl_branch } else { mem_ctrl_branch };
+    mem_ctrl_jal := if (mem_take) { ex_ctrl_jal } else { mem_ctrl_jal };
+    mem_ctrl_jalr := if (mem_take) { ex_ctrl_jalr } else { mem_ctrl_jalr };
+    mem_ctrl_rxs2 := if (mem_take) { ex_ctrl_rxs2 } else { mem_ctrl_rxs2 };
+    mem_ctrl_rxs1 := if (mem_take) { ex_ctrl_rxs1 } else { mem_ctrl_rxs1 };
+    mem_ctrl_mem := if (mem_take) { ex_ctrl_mem } else { mem_ctrl_mem };
+    mem_ctrl_rfs1 := if (mem_take) { ex_ctrl_rfs1 } else { mem_ctrl_rfs1 };
+    mem_ctrl_rfs2 := if (mem_take) { ex_ctrl_rfs2 } else { mem_ctrl_rfs2 };
+    mem_ctrl_wfd := if (mem_take) { ex_ctrl_wfd } else { mem_ctrl_wfd };
+    mem_ctrl_mul := if (mem_take) { ex_ctrl_mul } else { mem_ctrl_mul };
+    mem_ctrl_div := if (mem_take) { ex_ctrl_div } else { mem_ctrl_div };
+    mem_ctrl_wxd := if (mem_take) { ex_ctrl_wxd } else { mem_ctrl_wxd };
+    mem_ctrl_csr := if (mem_take) { ex_ctrl_csr } else { mem_ctrl_csr };
+    mem_ctrl_fence_i := if (mem_take) { ex_ctrl_fence_i || debug_jalr } else { mem_ctrl_fence_i };
+    // The execute stage has no vector instruction in this configuration.
+    mem_ctrl_vec := if (mem_take) { false } else { mem_ctrl_vec };
+    mem_reg_rvc := if (mem_take) { ex_reg_rvc } else { mem_reg_rvc };
+    mem_reg_load := if (mem_take) { ex_ctrl_mem && is_read(ex_ctrl_mem_cmd) } else { mem_reg_load };
+    mem_reg_store := if (mem_take) { ex_ctrl_mem && is_write(ex_ctrl_mem_cmd) } else { mem_reg_store };
+    mem_reg_flush_pipe := if (mem_take) { ex_reg_flush_pipe || debug_jalr } else { mem_reg_flush_pipe };
+    mem_reg_slow_bypass := if (mem_take) { ex_slow_bypass } else { mem_reg_slow_bypass };
+    mem_reg_cause := if (mem_take) { ex_reg_cause } else { mem_reg_cause };
+    mem_reg_inst := if (mem_take) { ex_reg_inst } else { mem_reg_inst };
+    mem_reg_raw_inst := if (mem_take) { ex_reg_raw_inst } else { mem_reg_raw_inst };
+    mem_reg_hls_or_dv := if (mem_take) { csr.status.dv } else { mem_reg_hls_or_dv };
+    mem_reg_pc := if (mem_take) { ex_reg_pc } else { mem_reg_pc };
+    mem_reg_wdata := if (mem_take) { alu.out } else { mem_reg_wdata };
+    mem_br_taken := if (mem_take) { alu.cmp_out } else { mem_br_taken };
+    let store_size = if (ex_ctrl_rocc) { 2 } else { ex_reg_mem_size };
+    mem_reg_rs2 := if (mem_take && ex_ctrl_rxs2 && (ex_ctrl_mem || ex_ctrl_rocc)) { store_data(store_size, ex_rs[1]) } else { mem_reg_rs2 };
+    div_io_kill_REG := div.req_ready && div_req_valid;
+
+    // The write-back stage takes the instruction of the memory stage.
+    wb_reg_valid := !ctrl_killm;
+    wb_reg_replay := replay_mem && !take_pc_wb;
+    wb_reg_xcpt := mem_xcpt && !take_pc_wb;
+    wb_reg_flush_pipe := !ctrl_killm && mem_reg_flush_pipe;
+    wb_ctrl_rocc := if (mem_pc_valid) { mem_ctrl_rocc } else { wb_ctrl_rocc };
+    wb_ctrl_rxs2 := if (mem_pc_valid) { mem_ctrl_rxs2 } else { wb_ctrl_rxs2 };
+    wb_ctrl_rxs1 := if (mem_pc_valid) { mem_ctrl_rxs1 } else { wb_ctrl_rxs1 };
+    wb_ctrl_mem := if (mem_pc_valid) { mem_ctrl_mem } else { wb_ctrl_mem };
+    wb_ctrl_rfs1 := if (mem_pc_valid) { mem_ctrl_rfs1 } else { wb_ctrl_rfs1 };
+    wb_ctrl_rfs2 := if (mem_pc_valid) { mem_ctrl_rfs2 } else { wb_ctrl_rfs2 };
+    wb_ctrl_wfd := if (mem_pc_valid) { mem_ctrl_wfd } else { wb_ctrl_wfd };
+    wb_ctrl_div := if (mem_pc_valid) { mem_ctrl_div } else { wb_ctrl_div };
+    wb_ctrl_wxd := if (mem_pc_valid) { mem_ctrl_wxd } else { wb_ctrl_wxd };
+    wb_ctrl_csr := if (mem_pc_valid) { mem_ctrl_csr } else { wb_ctrl_csr };
+    wb_ctrl_fence_i := if (mem_pc_valid) { mem_ctrl_fence_i } else { wb_ctrl_fence_i };
+    wb_ctrl_vec := if (mem_pc_valid) { mem_ctrl_vec } else { wb_ctrl_vec };
+    let fp_wdata = !mem_reg_xcpt && mem_ctrl_fp && mem_ctrl_wxd;
+    wb_reg_wdata := if (mem_pc_valid) { if (fp_wdata) { fpu_toint_data } else { mem_int_wdata } } else { wb_reg_wdata };
+    wb_reg_cause := if (mem_pc_valid) { mem_cause } else { wb_reg_cause };
+    wb_reg_inst := if (mem_pc_valid) { mem_reg_inst } else { wb_reg_inst };
+    wb_reg_raw_inst := if (mem_pc_valid) { mem_reg_raw_inst } else { wb_reg_raw_inst };
+    wb_reg_hls_or_dv := if (mem_pc_valid) { mem_reg_hls_or_dv } else { wb_reg_hls_or_dv };
+    wb_reg_pc := if (mem_pc_valid) { mem_reg_pc } else { wb_reg_pc };
+
+    // The scoreboard of the late writes: a write-back that the divider or a missed load finishes
+    // later sets the bit of its register, and the late write clears it.
+    let clear_mask = if (ll_wen) { 1.u(32) << ll_waddr } else { 0 };
+    let set_en = wb_set_sboard && wb_wen;
+    let set_mask = if (set_en) { 1.u(32) << wb_waddr } else { 0 };
+    _r := if (ll_wen || set_en) { (sboard & ~clear_mask) | set_mask } else { _r };
+
+    // The CSR file.
+    let tval_dmem_addr = !wb_reg_xcpt;
+    let tval_any_addr = tval_dmem_addr || wb_reg_cause == 3 || wb_reg_cause == 1 || wb_reg_cause == 12 || wb_reg_cause == 20;
+    let tval_inst = wb_reg_cause == 2;
+    let tval_valid = wb_xcpt && (tval_any_addr || tval_inst);
+    csr.interrupts := r::CoreInterrupts {
+        debug: io_interrupts_debug,
+        mtip: io_interrupts_mtip,
+        msip: io_interrupts_msip,
+        meip: io_interrupts_meip,
+    };
+    csr.hartid := io_hartid;
+    let csr_cmd = reinterpret(r::CSRCommand, wb_ctrl_csr & (if (wb_reg_valid) { 7 } else { 3 }));
+    csr.rw := r::CSRAccess { cmd: csr_cmd, addr: wb_reg_inst[31:20], wdata: wb_reg_wdata };
+    csr.decode_inst := [id_inst];
+    let gva = wb_xcpt && ((tval_any_addr && csr.status.v) || (tval_dmem_addr && wb_reg_hls_or_dv));
+    let tval = if (tval_valid) { wb_reg_wdata } else { 0 };
+    let xcpt = r::CoreException { cause: wb_cause, tval, gva };
+    csr.exception := b::Valid[r::CoreException](xcpt, wb_xcpt);
+    csr.retire := wb_valid;
+    csr.pc := wb_reg_pc;
+    let full_inst = wb_reg_raw_inst[1:0] == 3;
+    csr.inst := [(if (full_inst) { wb_reg_inst[31:16] } else { 0 }) ## wb_reg_raw_inst[15:0]];
+    // Without a hypervisor, an FPU, a vector unit, and RoCC, these inputs of the CSR file are 0. The
+    // page table walker drives the custom CSRs with no stall and no write from outside.
+    csr.htval := 0;
+    csr.mhtinst_read_pseudo := false;
+    csr.fcsr_flags := b::Valid[UInt[5]](0, false);
+    csr.rocc_interrupt := false;
+    csr.custom_csrs_back := [r::CustomCSRRequest; 4]();
+
+    // The outputs.
+    io_imem_might_request := imem_might_request_reg;
+    io_imem_req_valid := take_pc;
+    io_imem_req_bits_pc := if (wb_xcpt || csr.eret) { csr.evec } else { if (replay_wb) { wb_reg_pc } else { mem_npc } };
+    io_imem_req_bits_speculative := !take_pc_wb;
+    io_imem_resp_ready := ibuf.imem_ready;
+    io_imem_btb_update_valid := mem_reg_valid && !take_pc_wb && mem_wrong_npc && (!mem_cfi || mem_cfi_taken);
+    io_imem_bht_update_valid := mem_reg_valid && !take_pc_wb;
+    io_imem_flush_icache := wb_reg_valid && wb_ctrl_fence_i && !io_dmem_s2_nack;
+    io_dmem_req_valid := ex_reg_valid && ex_ctrl_mem;
+    io_dmem_req_bits_addr := alu.adder_out;
+    io_dmem_req_bits_tag := resize(UInt[7], ex_waddr ## ex_ctrl_fp);
+    io_dmem_req_bits_cmd := ex_ctrl_mem_cmd;
+    io_dmem_req_bits_size := ex_reg_mem_size;
+    io_dmem_req_bits_signed := !ex_reg_inst[14];
+    io_dmem_req_bits_dv := csr.status.dv;
+    io_dmem_s1_kill := killm_common || mem_ldst_xcpt;
+    io_dmem_s1_data_data := mem_reg_rs2;
+    io_ptw_status_debug := csr.status.debug;
+    comptime for i in 0..8 {
+        ptw_pmp_out(i, csr.pmp[i]);
+    }
+    io_ptw_customCSRs_csrs_0_value := csr.custom_csrs[0].value;
+    io_wfi := csr.status.wfi;
+}
+
+// The decode of `Rocket`: the decode tables of src/main/scala/rocket/IDecode.scala (Apache-2.0 AND
+// BSD-3-Clause), the codes of src/main/scala/rocket/Consts.scala (BSD-3-Clause), and the
+// instruction encodings of src/main/scala/rocket/Instructions.scala, Instructions32.scala, and
+// CustomInstructions.scala (Apache-2.0 AND BSD-3-Clause).
+
+// The control signals of one instruction: the Chisel bundle `IntCtrlSigs`, with its fields in the
+// order of the Chisel source. `legal` is 0 for each encoding that no row of the table names.
+pub struct IntCtrlSigs {
+    legal: Bool,
+    fp: Bool,
+    rocc: Bool,
+    branch: Bool,
+    jal: Bool,
+    jalr: Bool,
+    rxs2: Bool,
+    rxs1: Bool,
+    sel_alu2: UInt[3],
+    sel_alu1: UInt[2],
+    sel_imm: UInt[3],
+    alu_dw: Bool,
+    alu_fn: r::AluFn,
+    mem_val: Bool,
+    mem_cmd: UInt[5],
+    rfs1: Bool,
+    rfs2: Bool,
+    rfs3: Bool,
+    wfd: Bool,
+    mul: Bool,
+    div: Bool,
+    wxd: Bool,
+    csr: UInt[3],
+    fence_i: Bool,
+    fence: Bool,
+    amo: Bool,
+    dp: Bool,
+    vec: Bool,
+}
+
+// The values of a column of the decode table. The Chisel table marks a value that does not matter
+// with `X`, and its minimizer chooses the value. The port has no free value: `ANY` and each code
+// with the suffix `_X` are 0.
+const YES: Bool = true;
+const NO: Bool = false;
+const ANY: Bool = false;
+
+// The first operand of the ALU: 0, `rs1`, or the PC.
+const A1_X: UInt[2] = 0;
+const A1_ZERO: UInt[2] = 0;
+const A1_RS1: UInt[2] = 1;
+const A1_PC: UInt[2] = 2;
+// The second operand of the ALU: 0, the size of the instruction (2 or 4), `rs2`, or the immediate.
+const A2_X: UInt[3] = 0;
+const A2_ZERO: UInt[3] = 0;
+const A2_SIZE: UInt[3] = 1;
+const A2_RS2: UInt[3] = 2;
+const A2_IMM: UInt[3] = 3;
+// The format of the immediate: S, SB (a branch), U, UJ (a jump), I, and Z (the 5-bit CSR immediate).
+const IMM_X: UInt[3] = 0;
+const IMM_S: UInt[3] = 0;
+const IMM_SB: UInt[3] = 1;
+const IMM_U: UInt[3] = 2;
+const IMM_UJ: UInt[3] = 3;
+const IMM_I: UInt[3] = 4;
+const IMM_Z: UInt[3] = 5;
+// The word width of the ALU: `DW_XPR` is the full width. The ALU of 32 bits does not read it.
+const DW_X: Bool = false;
+const DW_XPR: Bool = true;
+// The functions of the ALU with the names of the Chisel table. The multiplier and the divider read
+// the same column, and the Chisel source names their operations after the ALU codes with the same
+// value. The divider reads the low three bits.
+const FN_X: r::AluFn = r::AluFn::Add;
+const FN_ADD: r::AluFn = r::AluFn::Add;
+const FN_SL: r::AluFn = r::AluFn::Sl;
+const FN_SEQ: r::AluFn = r::AluFn::Seq;
+const FN_SNE: r::AluFn = r::AluFn::Sne;
+const FN_XOR: r::AluFn = r::AluFn::Xor;
+const FN_SR: r::AluFn = r::AluFn::Sr;
+const FN_OR: r::AluFn = r::AluFn::Or;
+const FN_AND: r::AluFn = r::AluFn::And;
+const FN_SUB: r::AluFn = r::AluFn::Sub;
+const FN_SRA: r::AluFn = r::AluFn::Sra;
+const FN_SLT: r::AluFn = r::AluFn::Slt;
+const FN_SGE: r::AluFn = r::AluFn::Sge;
+const FN_SLTU: r::AluFn = r::AluFn::Sltu;
+const FN_SGEU: r::AluFn = r::AluFn::Sgeu;
+const FN_MUL: r::AluFn = r::AluFn::Add;
+const FN_MULH: r::AluFn = r::AluFn::Sl;
+const FN_MULHSU: r::AluFn = r::AluFn::Seq;
+const FN_MULHU: r::AluFn = r::AluFn::Sne;
+const FN_DIV: r::AluFn = r::AluFn::Xor;
+const FN_DIVU: r::AluFn = r::AluFn::Sr;
+const FN_REM: r::AluFn = r::AluFn::Or;
+const FN_REMU: r::AluFn = r::AluFn::And;
+// The commands of the data cache.
+const M_X: UInt[5] = 0;
+const M_XRD: UInt[5] = 0;
+const M_XWR: UInt[5] = 1;
+const M_XA_SWAP: UInt[5] = 4;
+const M_XLR: UInt[5] = 6;
+const M_XSC: UInt[5] = 7;
+const M_XA_ADD: UInt[5] = 8;
+const M_XA_XOR: UInt[5] = 9;
+const M_XA_OR: UInt[5] = 10;
+const M_XA_AND: UInt[5] = 11;
+const M_XA_MIN: UInt[5] = 12;
+const M_XA_MAX: UInt[5] = 13;
+const M_XA_MINU: UInt[5] = 14;
+const M_XA_MAXU: UInt[5] = 15;
+const M_FLUSH_ALL: UInt[5] = 5;
+const M_HLVX: UInt[5] = 16;
+const M_PWR: UInt[5] = 17;
+const M_SFENCE: UInt[5] = 20;
+const M_HFENCEV: UInt[5] = 21;
+const M_HFENCEG: UInt[5] = 22;
+// The CSR command of an instruction, as `io_rw_cmd` of the CSR file reads it: none, a read, a system
+// instruction, a write, a set, or a clear.
+const CSR_X: UInt[3] = 0;
+const CSR_N: UInt[3] = 0;
+const CSR_R: UInt[3] = 2;
+const CSR_I: UInt[3] = reinterpret(UInt[3], r::CSRCommand::System);
+const CSR_W: UInt[3] = reinterpret(UInt[3], r::CSRCommand::Write);
+const CSR_S: UInt[3] = reinterpret(UInt[3], r::CSRCommand::Set);
+const CSR_C: UInt[3] = reinterpret(UInt[3], r::CSRCommand::Clear);
+
+// One row of the Chisel table, with its columns in the order of the table.
+fn sigs(legal: Bool, fp: Bool, rocc: Bool, branch: Bool, jal: Bool, jalr: Bool, rxs2: Bool, rxs1: Bool, sel_alu2: UInt[3],
+    sel_alu1: UInt[2], sel_imm: UInt[3], alu_dw: Bool, alu_fn: r::AluFn, mem_val: Bool, mem_cmd: UInt[5], rfs1: Bool, rfs2: Bool,
+    rfs3: Bool, wfd: Bool, mul: Bool, div: Bool, wxd: Bool, csr: UInt[3], fence_i: Bool, fence: Bool, amo: Bool,
+    dp: Bool) -> IntCtrlSigs {
+    return IntCtrlSigs(legal, fp, rocc, branch, jal, jalr, rxs2, rxs1, sel_alu2, sel_alu1, sel_imm, alu_dw, alu_fn, mem_val,
+        mem_cmd, rfs1, rfs2, rfs3, wfd, mul, div, wxd, csr, fence_i, fence, amo, dp, false);
+}
+
+// The bits of an instruction that a row compares, and their values.
+struct Encoding {
+    mask: UInt[32],
+    value: UInt[32],
+}
+
+// The major opcodes of RV32IMAC.
+const OP_LOAD: UInt[7] = 0x03;
+const OP_MISC_MEM: UInt[7] = 0x0F;
+const OP_IMM: UInt[7] = 0x13;
+const OP_AUIPC: UInt[7] = 0x17;
+const OP_STORE: UInt[7] = 0x23;
+const OP_AMO: UInt[7] = 0x2F;
+const OP_OP: UInt[7] = 0x33;
+const OP_LUI: UInt[7] = 0x37;
+const OP_BRANCH: UInt[7] = 0x63;
+const OP_JALR: UInt[7] = 0x67;
+const OP_JAL: UInt[7] = 0x6F;
+const OP_SYSTEM: UInt[7] = 0x73;
+// The R format of the base instruction set: `r_type` of the member `isa`, which is not public.
+fn r_type(opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], funct7: UInt[7]) -> UInt[32] {
+    return funct7 ## rs2 ## rs1 ## funct3 ## rd ## opcode;
+}
+
+// An encoding by its opcode only, by its opcode and `funct3`, by these and `funct7`, by the `funct5`
+// of an AMO, or by each bit.
+fn by_opcode(opcode: UInt[7]) -> Encoding {
+    return Encoding(0x7F, resize(UInt[32], opcode));
+}
+fn by_funct3(opcode: UInt[7], funct3: UInt[3]) -> Encoding {
+    return Encoding(0x707F, r_type(opcode, 0, funct3, 0, 0, 0));
+}
+fn by_funct7(opcode: UInt[7], funct3: UInt[3], funct7: UInt[7]) -> Encoding {
+    return Encoding(0xFE00707F, r_type(opcode, 0, funct3, 0, 0, funct7));
+}
+fn by_funct5(funct5: UInt[5]) -> Encoding {
+    return Encoding(0xF800707F, r_type(OP_AMO, 0, 2, 0, 0, funct5 ## 0.u(2)));
+}
+fn exact(word: UInt[32]) -> Encoding {
+    return Encoding(0xFFFFFFFF, word);
+}
+
+struct DecodeRow {
+    encoding: Encoding,
+    sigs: IntCtrlSigs,
+}
+
+const DECODE_ROWS: Nat = 70;
+
+// The rows of the decode table of this configuration, in the order of the Chisel source: `MDecode`
+// without a pipelined multiplier, `ADecode`, `I32Decode`, `DebugDecode`, `FenceIDecode` without a
+// flush of the data cache, `CeaseDecode`, and `IDecode`. The encodings are those of the RISC-V
+// specification: no two rows name one encoding.
+fn decode_table() -> [DecodeRow; DECODE_ROWS] {
+    return [
+        // MDecode: the divider computes each product and each quotient.
+        DecodeRow(by_funct7(OP_OP, 0, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_MUL, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 1, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_MULH, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 3, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_MULHU, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 2, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_MULHSU, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 4, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_DIV, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 5, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_DIVU, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 6, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_REM, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 7, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_REMU, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        // ADecode: LR.W also needs `rs2` 0.
+        DecodeRow(by_funct5(0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_ADD, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x04), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_XOR, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x01), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_SWAP, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x0C), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_AND, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x08), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_OR, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x10), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MIN, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x18), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MINU, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x14), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MAX, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x1C), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MAXU, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(Encoding(0xF9F0707F, r_type(OP_AMO, 0, 2, 0, 0, 0x08)), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XLR, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x03), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XSC, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        // I32Decode: the shifts by an immediate of RV32, with a 5-bit shift count.
+        DecodeRow(by_funct7(OP_IMM, 1, 0x00), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_SL, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_IMM, 5, 0x00), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_SR, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_IMM, 5, 0x20), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_SRA, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        // DebugDecode: DRET.
+        DecodeRow(exact(0x7B200073), sigs(YES, NO, NO, NO, NO, NO, NO, ANY, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_I, NO, NO, NO, NO)),
+        // FenceIDecode: the data cache of this configuration is a scratchpad, so FENCE.I does not
+        // flush it.
+        DecodeRow(by_funct3(OP_MISC_MEM, 1), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, YES, YES, NO, NO)),
+        // CeaseDecode: CEASE, a custom instruction of Rocket.
+        DecodeRow(exact(0x30500073), sigs(YES, NO, NO, NO, NO, NO, NO, ANY, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_I, NO, NO, NO, NO)),
+        // IDecode: the branches.
+        DecodeRow(by_funct3(OP_BRANCH, 1), sigs(YES, NO, NO, YES, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_SB, DW_XPR, FN_SNE, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_BRANCH, 0), sigs(YES, NO, NO, YES, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_SB, DW_XPR, FN_SEQ, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_BRANCH, 4), sigs(YES, NO, NO, YES, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_SB, DW_XPR, FN_SLT, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_BRANCH, 6), sigs(YES, NO, NO, YES, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_SB, DW_XPR, FN_SLTU, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_BRANCH, 5), sigs(YES, NO, NO, YES, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_SB, DW_XPR, FN_SGE, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_BRANCH, 7), sigs(YES, NO, NO, YES, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_SB, DW_XPR, FN_SGEU, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        // The jumps and AUIPC.
+        DecodeRow(by_opcode(OP_JAL), sigs(YES, NO, NO, NO, YES, NO, NO, NO, A2_SIZE, A1_PC, IMM_UJ, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_JALR, 0), sigs(YES, NO, NO, NO, NO, YES, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_opcode(OP_AUIPC), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_IMM, A1_PC, IMM_U, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        // The loads and the stores.
+        DecodeRow(by_funct3(OP_LOAD, 0), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, YES, M_XRD, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_LOAD, 1), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, YES, M_XRD, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_LOAD, 2), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, YES, M_XRD, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_LOAD, 4), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, YES, M_XRD, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_LOAD, 5), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, YES, M_XRD, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_STORE, 0), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_IMM, A1_RS1, IMM_S, DW_XPR, FN_ADD, YES, M_XWR, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_STORE, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_IMM, A1_RS1, IMM_S, DW_XPR, FN_ADD, YES, M_XWR, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_STORE, 2), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_IMM, A1_RS1, IMM_S, DW_XPR, FN_ADD, YES, M_XWR, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        // LUI and the operations with an immediate.
+        DecodeRow(by_opcode(OP_LUI), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_IMM, A1_ZERO, IMM_U, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_IMM, 0), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_IMM, 2), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_SLT, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_IMM, 3), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_SLTU, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_IMM, 7), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_AND, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_IMM, 6), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_OR, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_IMM, 4), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_XOR, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        // The operations of two registers.
+        DecodeRow(by_funct7(OP_OP, 0, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 0, 0x20), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_SUB, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 2, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_SLT, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 3, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_SLTU, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 7, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_AND, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 6, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_OR, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 4, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_XOR, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 1, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_SL, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 5, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_SR, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 5, 0x20), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_SRA, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        // FENCE, the system instructions, and the CSR instructions.
+        DecodeRow(by_funct3(OP_MISC_MEM, 0), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, YES, NO, NO)),
+        DecodeRow(exact(0x00000073), sigs(YES, NO, NO, NO, NO, NO, NO, ANY, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_I, NO, NO, NO, NO)),
+        DecodeRow(exact(0x00100073), sigs(YES, NO, NO, NO, NO, NO, NO, ANY, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_I, NO, NO, NO, NO)),
+        DecodeRow(exact(0x30200073), sigs(YES, NO, NO, NO, NO, NO, NO, ANY, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_I, NO, NO, NO, NO)),
+        DecodeRow(exact(0x10500073), sigs(YES, NO, NO, NO, NO, NO, NO, ANY, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_I, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_SYSTEM, 1), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_W, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_SYSTEM, 2), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_S, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_SYSTEM, 3), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_C, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_SYSTEM, 5), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_IMM, A1_ZERO, IMM_Z, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_W, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_SYSTEM, 6), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_IMM, A1_ZERO, IMM_Z, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_S, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_SYSTEM, 7), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_IMM, A1_ZERO, IMM_Z, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_C, NO, NO, NO, NO)),
+    ];
+}
+
+// The control signals of the 32-bit instruction `inst`. A row matches when the bits of its mask
+// have its values. The Chisel source minimizes the table, and the port takes the row that matches.
+// No row matches an illegal encoding, and then each signal is 0.
+pub fn decode(inst: UInt[32]) -> IntCtrlSigs {
+    let rows = decode_table();
+    let mut hits = [Bool; DECODE_ROWS]();
+    let mut values = [IntCtrlSigs; DECODE_ROWS]();
+    comptime for i in 0..DECODE_ROWS {
+        hits[i] = (inst & rows[i].encoding.mask) == rows[i].encoding.value;
+        values[i] = rows[i].sigs;
+    }
+    return b::onehot_select(IntCtrlSigs, DECODE_ROWS, values, hits);
+}
+
+// The don't-care completion of the decode for `TinyRocketConfig`. The Chisel minimizer chose these
+// values for the free signals of the illegal encodings. They are a fact about the reference function,
+// which a tool read from the reference netlist. They change no signal of a legal instruction. Another
+// configuration or another version of the generator has another completion. The core reads some of
+// these signals also for an illegal instruction, for example for the stalls of a hazard.
+
+// The signals that the completion gives. Each other signal of an illegal encoding is 0.
+struct Completion {
+    rxs1: Bool,
+    rxs2: Bool,
+    wxd: Bool,
+    sel_alu1: UInt[2],
+    mem_cmd: UInt[5],
+    csr: UInt[3],
+    amo: Bool,
+}
+
+struct CompletionRow {
+    encoding: Encoding,
+    signals: Completion,
+}
+
+const COMPLETION_ROWS: Nat = 17;
+
+// The cubes of the completion. The first three rows are LR.W with a `funct3` other than 2: the
+// minimizer decodes them as LR.W. The other rows are the codes of ECALL, EBREAK, MRET, DRET, WFI, and
+// CEASE with other values in the low four bits of the opcode: the minimizer gives them the CSR command
+// of a system instruction. A scratch tool computed the cubes from the reference function: it removed the
+// legal encodings from each cube of each signal, then it merged the cubes. A row sets the OR of its
+// signals.
+fn completion_table() -> [CompletionRow; COMPLETION_ROWS] {
+    return [
+        CompletionRow(Encoding(0xF9F0307F, 0x1000002F), Completion(YES, YES, YES, A1_RS1, M_XLR, CSR_N, YES)),
+        CompletionRow(Encoding(0xF9F0107F, 0x1000102F), Completion(YES, YES, YES, A1_RS1, M_XLR, CSR_N, YES)),
+        CompletionRow(Encoding(0xF9F0707F, 0x1000602F), Completion(YES, YES, YES, A1_RS1, M_XLR, CSR_N, YES)),
+        CompletionRow(Encoding(0xFFFFFFF1, 0x30200070), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF1, 0x7B200070), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFEFFFF3, 0x00000071), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xDFFFFFF3, 0x10500071), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF3, 0x30200071), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF3, 0x7B200071), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFEFFFF7, 0x00000077), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xDFFFFFF7, 0x10500077), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF7, 0x30200077), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF7, 0x7B200077), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFEFFFFF, 0x0000007B), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xDFFFFFFF, 0x1050007B), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFFF, 0x3020007B), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFFF, 0x7B20007B), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+    ];
+}
+
+// The decode of `inst` with the completion: `decode` for a legal encoding, and the values of the
+// reference for an illegal one. The core uses this function, so it equals the reference in each
+// cycle, also with an illegal instruction.
+pub fn decode_completed(inst: UInt[32]) -> IntCtrlSigs {
+    let rows = completion_table();
+    let mut hits = [Bool; COMPLETION_ROWS]();
+    let mut values = [Completion; COMPLETION_ROWS]();
+    comptime for i in 0..COMPLETION_ROWS {
+        hits[i] = (inst & rows[i].encoding.mask) == rows[i].encoding.value;
+        values[i] = rows[i].signals;
+    }
+    let c = b::onehot_select(Completion, COMPLETION_ROWS, values, hits);
+    let s = decode(inst);
+    let l = s.legal;
+    return IntCtrlSigs(l, s.fp, s.rocc, s.branch, s.jal, s.jalr, if (l) { s.rxs2 } else { c.rxs2 },
+        if (l) { s.rxs1 } else { c.rxs1 }, s.sel_alu2, if (l) { s.sel_alu1 } else { c.sel_alu1 }, s.sel_imm, s.alu_dw, s.alu_fn,
+        s.mem_val, if (l) { s.mem_cmd } else { c.mem_cmd }, s.rfs1, s.rfs2, s.rfs3, s.wfd, s.mul, s.div,
+        if (l) { s.wxd } else { c.wxd }, if (l) { s.csr } else { c.csr }, s.fence_i, s.fence, if (l) { s.amo } else { c.amo }, s.dp,
+        s.vec);
+}

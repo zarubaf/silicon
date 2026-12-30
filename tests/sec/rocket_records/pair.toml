@@ -1,0 +1,19 @@
+# The flat `Rocket` of 971f0e7f, frozen in `rocket_flat.si`, against the `Rocket` of the package,
+# with the package directory as the root of the subject. The `port` lines of the map pair each
+# port, the `child` lines make each child a stand-in, and the `shared` lines pair each register
+# leaf of the core.
+map = "map.txt"
+
+[reference]
+file = "../designs/rocket_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../../../lib/rocket/"
+deps = "../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"

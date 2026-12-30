@@ -1,0 +1,12 @@
+# `decode_records` against a top whose row of ADDI gives the ALU function of SUB.
+map = "map.txt"
+
+[reference]
+file = "../designs/decode_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "Decode()"
+
+[subject]
+file = "../designs/decode_records_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Decode()"

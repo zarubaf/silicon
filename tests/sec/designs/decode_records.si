@@ -1,0 +1,8 @@
+// The subject of the pair `decode_records`: `decode_completed` of the package `rocket` as a top
+// with no register.
+import rocket as r;
+module Decode() domains() {
+    input word: UInt[32];
+    output sigs: r::IntCtrlSigs;
+    sigs := r::decode_completed(word);
+}

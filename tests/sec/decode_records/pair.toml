@@ -1,0 +1,13 @@
+# The decode of 971f0e7f, frozen in `decode_flat.si`, against `decode_completed` of the package in
+# the top `decode_records.si`. The `port` lines of the map pair each port. The tops have no clock.
+map = "map.txt"
+
+[reference]
+file = "../designs/decode_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "Decode()"
+
+[subject]
+file = "../designs/decode_records.si"
+deps = "../../../lib/rocket.deps"
+top = "Decode()"
