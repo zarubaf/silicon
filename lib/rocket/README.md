@@ -473,13 +473,15 @@ The completion is a table of 17 cubes: a mask, a value, and the signals that the
 
 The register file is a register array `rf` of 31 words, because a Silicon memory has no read in the same cycle ([issue #698](https://github.com/zarubaf/silicon/issues/698)). The register `xN` is the word `rf[~N]`, as the Chisel `RegFile` indexes its memory. Thus the word `i` pairs with the word `i` of the reference memory `rf_ext`. Nothing writes `x0`, and a read of `x0` takes the bypass source 0.
 
-The registers have the names of the reference. A Chisel bundle register is one register for each field, for example `ex_ctrl_jalr`. Two kinds of Chisel registers are not in the port:
+The registers have the upstream names. The state of each of the execute, memory, and write-back stages is two record registers. `ex_ctrl`, `mem_ctrl`, and `wb_ctrl` are each one `decode::IntCtrlSigs`, as the Chisel bundle registers are. `ex_reg`, `mem_reg`, and `wb_reg` hold the registers with the prefixes `ex_reg_`, `mem_reg_`, and `wb_reg_`. Thus the reference register `ex_reg_pc` is the leaf `ex_reg.pc` of the port. `mem_reg.br_taken` is `mem_br_taken` upstream. These Chisel registers are not in the port:
 
-- A register that nothing reads in this configuration, for example `wb_reg_rs2`, `mem_ctrl_sel_alu1`, and `ex_reg_btb_resp`. The reference does not have them either.
+- A register with a prefix `ex_reg_`, `mem_reg_`, or `wb_reg_` that nothing reads in this configuration, for example `wb_reg_rs2` and `ex_reg_btb_resp`. The reference does not have them either.
 - The four registers of the trace, `coreMonitorBundle_rd0val_REG` and the three others. The reference declares and updates them, but it reads them only outside `SYNTHESIS`. Thus a proof map has them as bits of the reference with no line.
-- A register with no reset that only takes a constant, for example `ex_ctrl_vec`, `ex_reg_hls`, and `mem_reg_sfence`. `firtool` gives such a register its constant.
+- A register with such a prefix and no reset that only takes a constant, for example `ex_reg_hls` and `mem_reg_sfence`. `firtool` gives such a register its constant.
 
-`mem_reg_slow_bypass` is `mem_mem_cmd_bh` in the reference, because `firtool` names it after the value that reads it.
+The fields of `IntCtrlSigs` that nothing reads, for example `mem_ctrl.sel_alu1`, are in the port, and the reference does not have them. The field `vec` of `mem_ctrl` takes the constant 0 at the copy from `ex_ctrl`, because the execute stage has no vector instruction. `firtool` keeps the fields that nothing reads, so a proof map has them as bits of the port with no line.
+
+Three registers have names that `firtool` made in the reference. The port gives each a name of its role: `sboard` is `_r`, the register of the upstream class `Scoreboard`. `div_req_fired` is `div_io_kill_REG`, a `RegNext` with no upstream name. `dcache_blocked_reg` is `dcache_blocked_blocked`, the local `blocked` of the upstream block `dcache_blocked`. `mem_reg.slow_bypass` is `mem_mem_cmd_bh` in the reference, because `firtool` names it after the value that reads it.
 
 This version has the ports of the reference module `Rocket`. The Chisel class has more ports: the other fields of `io_imem`, `io_dmem`, and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector`. A later version adds them ([issue #813](https://github.com/zarubaf/silicon/issues/813)). The core reads some inputs of these groups. The port gives them the value that the tile gives them in this configuration:
 
