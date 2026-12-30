@@ -41,13 +41,13 @@ module Decode() domains() {
     jalr := s.jalr;
     rxs2 := s.rxs2;
     rxs1 := s.rxs1;
-    sel_alu2 := s.sel_alu2;
-    sel_alu1 := s.sel_alu1;
-    sel_imm := s.sel_imm;
+    sel_alu2 := reinterpret(UInt[3], s.sel_alu2);
+    sel_alu1 := reinterpret(UInt[2], s.sel_alu1);
+    sel_imm := reinterpret(UInt[3], s.sel_imm);
     alu_dw := s.alu_dw;
     alu_fn := reinterpret(UInt[5], s.alu_fn);
     mem_val := s.mem_val;
-    mem_cmd := s.mem_cmd;
+    mem_cmd := reinterpret(UInt[5], s.mem_cmd);
     rfs1 := s.rfs1;
     rfs2 := s.rfs2;
     rfs3 := s.rfs3;
@@ -55,7 +55,7 @@ module Decode() domains() {
     mul := s.mul;
     div := s.div;
     wxd := s.wxd;
-    csr := s.csr;
+    csr := reinterpret(UInt[3], s.csr);
     fence_i := s.fence_i;
     fence := s.fence;
     amo := s.amo;
