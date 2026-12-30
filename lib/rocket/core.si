@@ -35,18 +35,6 @@ fn imm_gen(sel: UInt[3], inst: UInt[32]) -> UInt[32] {
     return sign ## b30_20 ## b19_12 ## b11 ## b10_5 ## b4_1 ## b0;
 }
 
-// Whether the data cache command `cmd` reads or writes memory: `isRead` and `isWrite` of the Chisel
-// source. An AMO does both, and so does SC.
-fn is_amo(cmd: UInt[5]) -> Bool {
-    return cmd == decode::M_XA_SWAP || (cmd >= decode::M_XA_ADD && cmd <= decode::M_XA_MAXU);
-}
-fn is_read(cmd: UInt[5]) -> Bool {
-    return cmd == decode::M_XRD || cmd == decode::M_HLVX || cmd == decode::M_XLR || cmd == decode::M_XSC || is_amo(cmd);
-}
-fn is_write(cmd: UInt[5]) -> Bool {
-    return cmd == decode::M_XWR || cmd == decode::M_PWR || cmd == decode::M_XSC || is_amo(cmd);
-}
-
 // The data of a store in each byte lane: the Chisel `StoreGen(size, 0, data, 4).data`.
 fn store_data(size: UInt[2], x: UInt[32]) -> UInt[32] {
     let byte = x[7:0];
@@ -666,8 +654,11 @@ pub module Rocket() {
     // The execute stage has no vector instruction in this configuration.
     mem_ctrl_vec := if (mem_take) { false } else { mem_ctrl_vec };
     mem_reg_rvc := if (mem_take) { ex_reg_rvc } else { mem_reg_rvc };
-    mem_reg_load := if (mem_take) { ex_ctrl_mem && is_read(ex_ctrl_mem_cmd) } else { mem_reg_load };
-    mem_reg_store := if (mem_take) { ex_ctrl_mem && is_write(ex_ctrl_mem_cmd) } else { mem_reg_store };
+    let ex_cmd = reinterpret(hellacache::MemoryCommand, ex_ctrl_mem_cmd);
+    let ex_load = ex_ctrl_mem && hellacache::is_read(ex_cmd);
+    let ex_store = ex_ctrl_mem && hellacache::is_write(ex_cmd);
+    mem_reg_load := if (mem_take) { ex_load } else { mem_reg_load };
+    mem_reg_store := if (mem_take) { ex_store } else { mem_reg_store };
     mem_reg_flush_pipe := if (mem_take) { ex_reg_flush_pipe || debug_jalr } else { mem_reg_flush_pipe };
     mem_reg_slow_bypass := if (mem_take) { ex_slow_bypass } else { mem_reg_slow_bypass };
     mem_reg_cause := if (mem_take) { ex_reg_cause } else { mem_reg_cause };
