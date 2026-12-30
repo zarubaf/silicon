@@ -1,20 +1,30 @@
-// The package `rocket`: the outputs of `Rocket` that the reference of `TinyRocketConfig` does not have, so that no proof checks them. A short program runs through the core: a write of `mstatus` that sets MIE, a store, a load into x6, a load into x0, and a load of a byte. The Chisel source of `RocketCore.scala` and the RISC-V privileged specification give the expected values, not the reference. `no_resp` of each request that the core does not kill, oldest first, is 1, 0, 1, 0: a store and a load into x0 need no response. Each request has the privilege `dprv` of machine mode. `keep_clock_enabled` is true in one cycle for each of the four memory instructions, because no hazard stalls them in the decode stage. The constant fields of the request, of the store data, and `s2_kill` stay 0. The status of `ptw` has MIE set and the privilege of machine mode. The outputs show only the end state, when `observe` is true.
+// The package `rocket`: the outputs of `Rocket` that the reference of `TinyRocketConfig` does not have, so that no proof checks them. The Chisel source of `RocketCore.scala`, the RISC-V specifications, and the CSR file give the expected values, not the reference. The program: x8 = 0x1000, `mie` gets MEIE, WFI, a load into x6, a store with the offset 4, a load into x0, AMOSWAP into x9, a load of a byte, a write of `mstatus` that sets MIE, a jump over a load, and a loop. The front end holds the word of the byte load invalid for 3 cycles, and the test raises MEIP after 4 cycles of WFI, which stall the load after the WFI for 5 cycles. `no_resp` of each request that the core does not kill, oldest first, is 0, 1, 1, 0, 0: a store, whose bits 11:7 are not 0, and a load into x0 need no response, and the AMO reads. `keep_clock_enabled` is true in 7 cycles: one for each memory instruction in the decode stage that is valid and has no WFI stall, the load after the WFI also once before the flush of the WFI, and the load after the jump, which the decode stage holds when the jump redirects the fetch. It is false while the front end holds the byte load invalid and while the WFI stalls the load. The privilege of each request is machine mode; this CSR file has no MPRV, so `dprv` equals `prv`. The status of `ptw` has MIE set and SIE clear, and the four custom CSRs hold their reset values 8, 1, 0, and 0x20181004. The constant fields of the request, of the store data, and `s2_kill` stay 0. The outputs show only the end state, when `observe` is true.
 // TOP Ports()
 // DEPS ../../../../lib/rocket.deps
 import base as b;
 import rocket as r;
-const PROG: [UInt[32]; 32] = [0x00001437, 0x30046073, 0x00000013, 0x00000013, 0x00000013, 0x05500293, 0x00000013, 0x00542023, 0x00000013, 0x00042303, 0x00000013, 0x00042003, 0x00000013, 0x00144383, 0x00000013, 0x0000006F, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000];
+const PROG: [UInt[32]; 32] = [0x00001437, 0x00100293, 0x00B29293, 0x3042A073, 0x00000013, 0x00000013, 0x00000013, 0x10500073, 0x00042303, 0x00000013, 0x00000013, 0x00542223, 0x00000013, 0x00042003, 0x00000013, 0x085424AF, 0x00000013, 0x00144383, 0x00000013, 0x30046073, 0x00000013, 0x00000013, 0x00000013, 0x00C0006F, 0x00000013, 0x00042503, 0x0000006F, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000];
+// The fetch address of the byte load.
+const HELD_PC: UInt[32] = 0x44;
 module Ports() {
     input observe: Bool;
     output requests: UInt[4];
-    output no_resp: UInt[4];
+    output no_resp: UInt[8];
     output dprv: UInt[2];
     output keep_cycles: UInt[4];
     output constants: Bool;
     output mie: Bool;
+    output sie: Bool;
     output prv: UInt[2];
+    output custom0: UInt[32];
+    output custom1: UInt[32];
+    output custom2: UInt[32];
+    output custom3: UInt[32];
     instance core = r::Rocket();
     reg fpc: UInt[32] = 0;
+    reg held_cycles: UInt[2] = 0;
+    reg held_done: Bool = false;
+    reg wfi_cycles: UInt[3] = 0;
     reg s1_valid: Bool = false;
     reg s1_cmd: UInt[5] = 0;
     reg s1_tag: UInt[7] = 0;
@@ -24,16 +34,20 @@ module Ports() {
     reg s2_cmd: UInt[5] = 0;
     reg s2_tag: UInt[7] = 0;
     reg n_requests: UInt[4] = 0;
-    reg r_no_resp: UInt[4] = 0;
+    reg r_no_resp: UInt[8] = 0;
     reg r_dprv: UInt[2] = 0;
     reg n_keep: UInt[4] = 0;
     reg r_constants: Bool = false;
 
-    // The front end: each cycle, the word of `fpc`. A redirect of the core moves `fpc`.
+    // The front end: each cycle, the word of `fpc`. It holds the word of the byte load invalid for
+    // 3 cycles, the first time. A redirect of the core moves `fpc`.
     let word = b::select(UInt[32], 5, PROG, fpc[6:2]);
+    let held = fpc == HELD_PC && !held_done;
+    held_cycles := if (held) { held_cycles +% 1 } else { held_cycles };
+    held_done := held_done || (held && held_cycles == 2);
     let fetched = r::FrontendResp { pc: fpc, data: word, xcpt: r::FrontendExceptions(), replay: false };
-    core.imem_resp := b::Valid[r::FrontendResp](fetched, true);
-    fpc := if (core.imem.req.valid) { core.imem.req.data.pc } else { if (core.imem.resp_ready) { (fpc & 0xFFFFFFFC) +% 4 } else { fpc } };
+    core.imem_resp := b::Valid[r::FrontendResp](fetched, !held);
+    fpc := if (core.imem.req.valid) { core.imem.req.data.pc } else { if (core.imem.resp_ready && !held) { (fpc & 0xFFFFFFFC) +% 4 } else { fpc } };
 
     // The data cache: stage 1 takes the request, and stage 2 answers each request with the data 0.
     let req = core.dmem.req;
@@ -47,7 +61,7 @@ module Ports() {
     s2_tag := s1_tag;
     let taken = s1_valid && !core.dmem.s1_kill;
     n_requests := if (taken) { n_requests +% 1 } else { n_requests };
-    let no_resp_bit: UInt[4] = if (s1_no_resp) { 1 } else { 0 };
+    let no_resp_bit: UInt[8] = if (s1_no_resp) { 1 } else { 0 };
     r_no_resp := if (taken) { (r_no_resp << 1) | no_resp_bit } else { r_no_resp };
     r_dprv := if (taken) { s1_dprv } else { r_dprv };
     n_keep := if (core.dmem.keep_clock_enabled) { n_keep +% 1 } else { n_keep };
@@ -62,8 +76,11 @@ module Ports() {
         clock_enabled: true,
         ..r::FromHellaCache()
     };
+    // MEIP rises after 4 cycles of WFI and wakes the core. `mstatus.MIE` is still clear, so no trap
+    // follows.
+    wfi_cycles := if (core.wfi) { if (wfi_cycles == 4) { wfi_cycles } else { wfi_cycles +% 1 } } else { 0 };
     core.hartid := 0;
-    core.interrupts := r::CoreInterrupts();
+    core.interrupts := r::CoreInterrupts { debug: false, mtip: false, msip: false, meip: wfi_cycles == 4 };
 
     requests := if (observe) { n_requests } else { 0 };
     no_resp := if (observe) { r_no_resp } else { 0 };
@@ -71,66 +88,111 @@ module Ports() {
     keep_cycles := if (observe) { n_keep } else { 0 };
     constants := observe && r_constants;
     mie := observe && core.ptw.status.mie;
+    sie := observe && core.ptw.status.sie;
     prv := if (observe) { reinterpret(UInt[2], core.ptw.status.prv) } else { 0 };
+    custom0 := if (observe) { core.ptw.custom_csrs[0].value } else { 0 };
+    custom1 := if (observe) { core.ptw.custom_csrs[1].value } else { 0 };
+    custom2 := if (observe) { core.ptw.custom_csrs[2].value } else { 0 };
+    custom3 := if (observe) { core.ptw.custom_csrs[3].value } else { 0 };
 }
-// STEP in=(clock$0rst true observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
-// STEP in=(clock$0rst false observe true) out=(constants false dprv 3 keep_cycles 4 mie true no_resp 10 prv 3 requests 4)
+// STEP in=(clock$0rst true observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe false) out=(constants false custom0 0 custom1 0 custom2 0 custom3 0 dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0 sie false)
+// STEP in=(clock$0rst false observe true) out=(constants false custom0 8 custom1 1 custom2 0 custom3 538447876 dprv 3 keep_cycles 7 mie true no_resp 12 prv 3 requests 5 sie false)
