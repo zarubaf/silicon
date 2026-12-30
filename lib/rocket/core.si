@@ -12,14 +12,33 @@ import util as util;
 // `StoreGen` of src/main/scala/rocket/AMOALU.scala (Apache-2.0 AND BSD-3-Clause). Its decode is
 // in the member `decode`.
 
+// Whether the format `sel` is `format`, and whether the memory command `cmd` is `command`. An enum
+// has no `==`, so the compare reads the tags.
+fn is_format(sel: decode::ImmSel, format: decode::ImmSel) -> Bool {
+    return reinterpret(UInt[3], sel) == reinterpret(UInt[3], format);
+}
+fn is_cmd(cmd: hellacache::MemoryCommand, command: hellacache::MemoryCommand) -> Bool {
+    return reinterpret(UInt[5], cmd) == reinterpret(UInt[5], command);
+}
+
+// Whether the CSR command `c` sets or clears bits. With `rs1` x0, such an instruction only reads.
+// TODO(#936): one arm for the two commands.
+fn sets_or_clears(c: csr::CSRCommand) -> Bool {
+    return match (c) {
+        csr::CSRCommand::Set => true,
+        csr::CSRCommand::Clear => true,
+        _ => false,
+    };
+}
+
 // The immediate of an instruction in the format `sel`: the Chisel object `ImmGen`.
-fn imm_gen(sel: UInt[3], inst: UInt[32]) -> UInt[32] {
-    let is_s = sel == decode::IMM_S;
-    let is_sb = sel == decode::IMM_SB;
-    let is_u = sel == decode::IMM_U;
-    let is_uj = sel == decode::IMM_UJ;
-    let is_i = sel == decode::IMM_I;
-    let is_z = sel == decode::IMM_Z;
+fn imm_gen(sel: decode::ImmSel, inst: UInt[32]) -> UInt[32] {
+    let is_s = is_format(sel, decode::ImmSel::S);
+    let is_sb = is_format(sel, decode::ImmSel::SB);
+    let is_u = is_format(sel, decode::ImmSel::U);
+    let is_uj = is_format(sel, decode::ImmSel::UJ);
+    let is_i = is_format(sel, decode::ImmSel::I);
+    let is_z = is_format(sel, decode::ImmSel::Z);
     let sign = !is_z && inst[31];
     let sign_bits: UInt[11] = if (sign) { 0x7FF } else { 0 };
     let b30_20 = if (is_u) { inst[30:20] } else { sign_bits };
@@ -212,19 +231,19 @@ pub module Rocket() {
     reg ex_ctrl_jalr: Bool = _;
     reg ex_ctrl_rxs2: Bool = _;
     reg ex_ctrl_rxs1: Bool = _;
-    reg ex_ctrl_sel_alu2: UInt[3] = _;
-    reg ex_ctrl_sel_alu1: UInt[2] = _;
-    reg ex_ctrl_sel_imm: UInt[3] = _;
+    reg ex_ctrl_sel_alu2: decode::Alu2Sel = _;
+    reg ex_ctrl_sel_alu1: decode::Alu1Sel = _;
+    reg ex_ctrl_sel_imm: decode::ImmSel = _;
     reg ex_ctrl_alu_fn: alu::AluFn = _;
     reg ex_ctrl_mem: Bool = _;
-    reg ex_ctrl_mem_cmd: UInt[5] = _;
+    reg ex_ctrl_mem_cmd: hellacache::MemoryCommand = _;
     reg ex_ctrl_rfs1: Bool = _;
     reg ex_ctrl_rfs2: Bool = _;
     reg ex_ctrl_wfd: Bool = _;
     reg ex_ctrl_mul: Bool = _;
     reg ex_ctrl_div: Bool = _;
     reg ex_ctrl_wxd: Bool = _;
-    reg ex_ctrl_csr: UInt[3] = _;
+    reg ex_ctrl_csr: csr::CSRCommand = _;
     reg ex_ctrl_fence_i: Bool = _;
     reg mem_ctrl_fp: Bool = _;
     reg mem_ctrl_rocc: Bool = _;
@@ -240,7 +259,7 @@ pub module Rocket() {
     reg mem_ctrl_mul: Bool = _;
     reg mem_ctrl_div: Bool = _;
     reg mem_ctrl_wxd: Bool = _;
-    reg mem_ctrl_csr: UInt[3] = _;
+    reg mem_ctrl_csr: csr::CSRCommand = _;
     reg mem_ctrl_fence_i: Bool = _;
     reg mem_ctrl_vec: Bool = _;
     reg wb_ctrl_rocc: Bool = _;
@@ -252,7 +271,7 @@ pub module Rocket() {
     reg wb_ctrl_wfd: Bool = _;
     reg wb_ctrl_div: Bool = _;
     reg wb_ctrl_wxd: Bool = _;
-    reg wb_ctrl_csr: UInt[3] = _;
+    reg wb_ctrl_csr: csr::CSRCommand = _;
     reg wb_ctrl_fence_i: Bool = _;
     reg wb_ctrl_vec: Bool = _;
     // The execute stage.
@@ -327,10 +346,14 @@ pub module Rocket() {
     let id_raddr2 = id.inst.rs2;
     let id_waddr = id.inst.rd;
     let misa = csr.status.isa;
-    let id_csr_en = id_ctrl.csr == decode::CSR_S || id_ctrl.csr == decode::CSR_C || id_ctrl.csr == decode::CSR_W;
-    let id_system_insn = id_ctrl.csr == decode::CSR_I;
-    let id_csr_ren = (id_ctrl.csr == decode::CSR_S || id_ctrl.csr == decode::CSR_C) && id_raddr1 == 0;
-    let id_csr = if (id_system_insn && id_ctrl.mem_val) { decode::CSR_N } else { if (id_csr_ren) { decode::CSR_R } else { id_ctrl.csr } };
+    let id_csr_en = csr::writes(id_ctrl.csr);
+    let id_system_insn = csr::is_system(id_ctrl.csr);
+    let id_csr_ren = sets_or_clears(id_ctrl.csr) && id_raddr1 == 0;
+    let id_csr = if (id_system_insn && id_ctrl.mem_val) {
+        csr::CSRCommand::None
+    } else {
+        if (id_csr_ren) { csr::CSRCommand::Read } else { id_ctrl.csr }
+    };
     let id_csr_flush = id_system_insn || (id_csr_en && !id_csr_ren && csr.decode[0].write_flush);
     let write_illegal = !id_csr_ren && csr.decode[0].write_illegal;
     let id_illegal_insn = !id_ctrl.legal || ((id_ctrl.mul || id_ctrl.div) && !misa[12])
@@ -384,14 +407,14 @@ pub module Rocket() {
     ];
     let ex_imm = imm_gen(ex_ctrl_sel_imm, ex_reg_inst);
     let ex_op1 = match (ex_ctrl_sel_alu1) {
-        1 => ex_rs[0],
-        2 => ex_reg_pc,
+        decode::Alu1Sel::Rs1 => ex_rs[0],
+        decode::Alu1Sel::Pc => ex_reg_pc,
         _ => 0,
     };
     let ex_op2 = match (ex_ctrl_sel_alu2) {
-        1 => if (ex_reg_rvc) { 2 } else { 4 },
-        2 => ex_rs[1],
-        3 => ex_imm,
+        decode::Alu2Sel::Size => if (ex_reg_rvc) { 2 } else { 4 },
+        decode::Alu2Sel::Rs2 => ex_rs[1],
+        decode::Alu2Sel::Imm => ex_imm,
         _ => 0,
     };
     alu.func := ex_ctrl_alu_fn;
@@ -412,15 +435,15 @@ pub module Rocket() {
     let replay_ex_structural = (ex_ctrl_mem && !io_dmem_req_ready) || (ex_ctrl_div && !div.req_ready);
     let replay_ex_load_use = wb_dcache_miss && ex_reg_load_use;
     let replay_ex = ex_reg_replay || (ex_reg_valid && (replay_ex_structural || replay_ex_load_use));
-    let ex_slow_bypass = ex_ctrl_mem_cmd == decode::M_XSC || ex_reg_mem_size < 2;
+    let ex_slow_bypass = is_cmd(ex_ctrl_mem_cmd, hellacache::MemoryCommand::Xsc) || ex_reg_mem_size < 2;
     let ex_xcpt = ex_reg_xcpt_interrupt || ex_reg_xcpt;
 
     // The memory stage.
     let mem_pc_valid = mem_reg_valid || mem_reg_replay || mem_reg_xcpt_interrupt;
     let mem_br_offset = if (mem_ctrl_branch && mem_br_taken) {
-        imm_gen(decode::IMM_SB, mem_reg_inst)
+        imm_gen(decode::ImmSel::SB, mem_reg_inst)
     } else {
-        if (mem_ctrl_jal) { imm_gen(decode::IMM_UJ, mem_reg_inst) } else { if (mem_reg_rvc) { 2 } else { 4 } }
+        if (mem_ctrl_jal) { imm_gen(decode::ImmSel::UJ, mem_reg_inst) } else { if (mem_reg_rvc) { 2 } else { 4 } }
     };
     let mem_br_target = mem_reg_pc +% mem_br_offset;
     let mem_npc_full = if (mem_ctrl_jalr) { mem_reg_wdata } else { mem_br_target };
@@ -511,7 +534,7 @@ pub module Rocket() {
     let rf_wdata = if (dmem_resp_valid && dmem_resp_xpu) {
         io_dmem_resp_bits_data
     } else {
-        if (ll_wen) { ll_wdata } else { if (wb_ctrl_csr != decode::CSR_N) { csr.rw_rdata } else { wb_reg_wdata } }
+        if (ll_wen) { ll_wdata } else { if (csr::is_command(wb_ctrl_csr)) { csr.rw_rdata } else { wb_reg_wdata } }
     };
     rf := b::update(UInt[32], 31, 5, rf, ~rf_waddr, rf_wdata, rf_wen && rf_waddr != 0);
     // A read gives the data of a write in the same cycle. The read of x0 has no use: the bypass
@@ -527,10 +550,10 @@ pub module Rocket() {
     let sboard = _r & 0xFFFFFFFE;
     let id_sboard_hazard = (t_rs1 && pending(sboard, ll_wen, ll_waddr, id_raddr1))
         || (t_rs2 && pending(sboard, ll_wen, ll_waddr, id_raddr2)) || (t_rd && pending(sboard, ll_wen, ll_waddr, id_waddr));
-    let ex_cannot_bypass = ex_ctrl_csr != decode::CSR_N || ex_ctrl_jalr || ex_ctrl_mem || ex_ctrl_mul || ex_ctrl_div || ex_ctrl_fp || ex_ctrl_rocc;
+    let ex_cannot_bypass = csr::is_command(ex_ctrl_csr) || ex_ctrl_jalr || ex_ctrl_mem || ex_ctrl_mul || ex_ctrl_div || ex_ctrl_fp || ex_ctrl_rocc;
     let data_hazard_ex = ex_ctrl_wxd && hazard;
     let id_ex_hazard = ex_reg_valid && data_hazard_ex && ex_cannot_bypass;
-    let mem_cannot_bypass = mem_ctrl_csr != decode::CSR_N || (mem_ctrl_mem && mem_reg_slow_bypass) || mem_ctrl_mul || mem_ctrl_div || mem_ctrl_fp
+    let mem_cannot_bypass = csr::is_command(mem_ctrl_csr) || (mem_ctrl_mem && mem_reg_slow_bypass) || mem_ctrl_mul || mem_ctrl_div || mem_ctrl_fp
         || mem_ctrl_rocc || mem_ctrl_vec;
     let data_hazard_mem = mem_ctrl_wxd && hits(t_rs1, id_raddr1, t_rs2, id_raddr2, t_rd, id_waddr, mem_waddr);
     let id_mem_hazard = mem_reg_valid && data_hazard_mem && mem_cannot_bypass;
@@ -569,8 +592,20 @@ pub module Rocket() {
     // inputs of the value of `mtval`: the instruction, the PC, or the PC of its second half.
     let id_take = !ctrl_killd;
     let xcpt_pc = bpu.xcpt.fetch || xcpt0;
-    let sel_alu1 = if (id_xcpt) { if (xcpt_pc || xcpt1) { decode::A1_PC } else { decode::A1_RS1 } } else { id_ctrl.sel_alu1 };
-    let sel_alu2 = if (id_xcpt) { if (xcpt_pc) { decode::A2_ZERO } else { if (xcpt1) { decode::A2_SIZE } else { decode::A2_ZERO } } } else { id_ctrl.sel_alu2 };
+    let sel_alu1 = if (id_xcpt) {
+        if (xcpt_pc || xcpt1) { decode::Alu1Sel::Pc } else { decode::Alu1Sel::Rs1 }
+    } else {
+        id_ctrl.sel_alu1
+    };
+    let sel_alu2 = if (id_xcpt) {
+        if (xcpt_pc) {
+            decode::Alu2Sel::Zero
+        } else {
+            if (xcpt1) { decode::Alu2Sel::Size } else { decode::Alu2Sel::Zero }
+        }
+    } else {
+        id_ctrl.sel_alu2
+    };
     ex_ctrl_fp := if (id_take) { id_ctrl.fp } else { ex_ctrl_fp };
     ex_ctrl_rocc := if (id_take) { id_ctrl.rocc } else { ex_ctrl_rocc };
     ex_ctrl_branch := if (id_take) { id_ctrl.branch } else { ex_ctrl_branch };
@@ -581,10 +616,17 @@ pub module Rocket() {
     ex_ctrl_sel_alu2 := if (id_take) { sel_alu2 } else { ex_ctrl_sel_alu2 };
     ex_ctrl_sel_alu1 := if (id_take) { sel_alu1 } else { ex_ctrl_sel_alu1 };
     ex_ctrl_sel_imm := if (id_take) { id_ctrl.sel_imm } else { ex_ctrl_sel_imm };
-    ex_ctrl_alu_fn := if (id_take) { if (id_xcpt) { decode::FN_ADD } else { id_ctrl.alu_fn } } else { ex_ctrl_alu_fn };
+    ex_ctrl_alu_fn := if (id_take) { if (id_xcpt) { alu::AluFn::Add } else { id_ctrl.alu_fn } } else { ex_ctrl_alu_fn };
     ex_ctrl_mem := if (id_take) { id_ctrl.mem_val } else { ex_ctrl_mem };
-    let fence_cmd = id_ctrl.mem_cmd == decode::M_SFENCE || id_ctrl.mem_cmd == decode::M_HFENCEV || id_ctrl.mem_cmd == decode::M_HFENCEG || id_ctrl.mem_cmd == decode::M_FLUSH_ALL;
-    let id_mem_cmd = if (id_ctrl.mem_cmd == decode::M_SFENCE && csr.status.v) { decode::M_HFENCEV } else { id_ctrl.mem_cmd };
+    let fence_cmd = is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::Sfence)
+        || is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::Hfencev)
+        || is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::Hfenceg)
+        || is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::FlushAll);
+    let id_mem_cmd = if (is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::Sfence) && csr.status.v) {
+        hellacache::MemoryCommand::Hfencev
+    } else {
+        id_ctrl.mem_cmd
+    };
     ex_ctrl_mem_cmd := if (id_take) { id_mem_cmd } else { ex_ctrl_mem_cmd };
     ex_ctrl_rfs1 := if (id_take) { id_ctrl.rfs1 } else { ex_ctrl_rfs1 };
     ex_ctrl_rfs2 := if (id_take) { id_ctrl.rfs2 } else { ex_ctrl_rfs2 };
@@ -654,9 +696,8 @@ pub module Rocket() {
     // The execute stage has no vector instruction in this configuration.
     mem_ctrl_vec := if (mem_take) { false } else { mem_ctrl_vec };
     mem_reg_rvc := if (mem_take) { ex_reg_rvc } else { mem_reg_rvc };
-    let ex_cmd = reinterpret(hellacache::MemoryCommand, ex_ctrl_mem_cmd);
-    let ex_load = ex_ctrl_mem && hellacache::is_read(ex_cmd);
-    let ex_store = ex_ctrl_mem && hellacache::is_write(ex_cmd);
+    let ex_load = ex_ctrl_mem && hellacache::is_read(ex_ctrl_mem_cmd);
+    let ex_store = ex_ctrl_mem && hellacache::is_write(ex_ctrl_mem_cmd);
     mem_reg_load := if (mem_take) { ex_load } else { mem_reg_load };
     mem_reg_store := if (mem_take) { ex_store } else { mem_reg_store };
     mem_reg_flush_pipe := if (mem_take) { ex_reg_flush_pipe || debug_jalr } else { mem_reg_flush_pipe };
@@ -719,7 +760,7 @@ pub module Rocket() {
         meip: io_interrupts_meip,
     };
     csr.hartid := io_hartid;
-    let csr_cmd = reinterpret(csr::CSRCommand, wb_ctrl_csr & (if (wb_reg_valid) { 7 } else { 3 }));
+    let csr_cmd = reinterpret(csr::CSRCommand, reinterpret(UInt[3], wb_ctrl_csr) & (if (wb_reg_valid) { 7 } else { 3 }));
     csr.rw := csr::CSRAccess { cmd: csr_cmd, addr: wb_reg_inst[31:20], wdata: wb_reg_wdata };
     csr.decode_inst := [id_inst];
     let gva = wb_xcpt && ((tval_any_addr && csr.status.v) || (tval_dmem_addr && wb_reg_hls_or_dv));
@@ -750,7 +791,7 @@ pub module Rocket() {
     io_dmem_req_valid := ex_reg_valid && ex_ctrl_mem;
     io_dmem_req_bits_addr := alu.adder_out;
     io_dmem_req_bits_tag := resize(UInt[7], ex_waddr ## ex_ctrl_fp);
-    io_dmem_req_bits_cmd := ex_ctrl_mem_cmd;
+    io_dmem_req_bits_cmd := reinterpret(UInt[5], ex_ctrl_mem_cmd);
     io_dmem_req_bits_size := ex_reg_mem_size;
     io_dmem_req_bits_signed := !ex_reg_inst[14];
     io_dmem_req_bits_dv := csr.status.dv;
