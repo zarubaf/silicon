@@ -35,19 +35,22 @@ def runWith (parse : Typed.Module → String → Except String (List (String × 
     let m := top d noExterns
     let stdin ← IO.getStdin
     let stdout ← IO.getStdout
-    let mut state := Interp.zeroState d env noExterns m.val m.property
-    repeat
-      let line ← stdin.getLine
-      if line.isEmpty then return 0
-      let line := if line.endsWith "\n" then (line.dropEnd 1).toString else line
-      match parse m.val line with
-      | .error message => return ← usageError message
-      | .ok (values, event) =>
-        let result := Interp.step d env m.val m.property state (inputValues m.val values) event
-        stdout.putStr (print (outputValues m.val result.2))
-        stdout.flush
-        state := result.1
-    return 0
+    -- `withTick_eq` makes each tick a `step`, with the preparation of the hierarchy done once.
+    Interp.withTick d env m.val m.property (Interp.zeroState d env noExterns m.val m.property)
+      fun start tick => do
+        let mut state := start
+        repeat
+          let line ← stdin.getLine
+          if line.isEmpty then return 0
+          let line := if line.endsWith "\n" then (line.dropEnd 1).toString else line
+          match parse m.val line with
+          | .error message => return ← usageError message
+          | .ok (values, event) =>
+            let result := tick state (inputValues m.val values) event
+            stdout.putStr (print (outputValues m.val result.2))
+            stdout.flush
+            state := result.1
+        return 0
   else
     match lowest : Check.lowest (d.design.externs.map fun e =>
         ⟨.E014, e.pos, "no environment for extern"⟩) with
