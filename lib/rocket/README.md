@@ -46,7 +46,7 @@ A port keeps four things of its Rocket module (the Chipyard equivalence design, 
 - The registers: the same registers with the same widths and the same encoding. Thus a `shared` line of a register map can pair each register with its partner.
 - The instance names of the children, for example `csr` in `Rocket`.
 
-`IBuf`, `HellaCacheArbiter`, `RocketALU`, `BreakpointUnit`, `PMPChecker`, `RVCExpander`, and `MulDiv` follow [the hardware style guide](../../doc/guide/hardware-style.md). Their ports and their state are records or enums, as the bundles of the Chisel source are. The map of each proof pairs each flat port and each register of the reference with a leaf of a record. The other modules follow in later changes.
+Each module of the package follows [the hardware style guide](../../doc/guide/hardware-style.md), with the gaps of the section [Open](#open). The ports and the state are records or enums, as the bundles of the Chisel source are. The map of each proof pairs each flat port and each register of the reference with a leaf of a record.
 
 `IBuf` does not keep the registers of the reference: its registers have 53 bits, and those of the reference have 69 bits. The pair `ibuf_records` proves only the control of the buffer. Both sides use the expansion of the library: [`ibuf_flat.si`](../../tests/sec/designs/ibuf_flat.si) instantiates `r::RVCExpander`, and `IBuf` calls `expand`, the function that `r::RVCExpander` also calls.
 
@@ -422,19 +422,26 @@ The outputs of the port fall in three groups:
 
 ## `Rocket`
 
-`Rocket` is the core of the tile. It has the configuration of `TinyRocketConfig`:
+`Rocket` is the core of the tile. It has the configuration of `TinyRocketConfig`. The table names the value of [`config.si`](config.si) for each parameter that has one:
 
-| Parameter | Value |
-| -- | -- |
-| Instruction set | RV32IMAC with the custom extension X (CEASE) |
-| Extensions F, D, V, RoCC, and the hypervisor | None |
-| Privilege modes | Machine mode and debug mode. No supervisor mode, no user mode, and no virtual memory |
-| Breakpoints and PMP entries | 1 and 8, as in `CSRFile` |
-| `fastLoadWord`, `fastLoadByte` | True, false: a load of a word goes to the bypass from the data cache in its stage 2 |
-| `mulDiv` | `MulDiv` with 8 multiplier bits in each step, 1 quotient bit in each step, and no early end |
-| Branch prediction | No branch target buffer |
-| Clock gate | None. The gated clock of the Chisel source is the clock |
-| Trace and checks of the Chisel source | The commit log, the `coreMonitorBundle`, the covers, and the assertions are not in the port |
+| Parameter | Value | Name in `config.si` |
+| -- | -- | -- |
+| Instruction set | RV32IMAC with the custom extension X (CEASE) | `XLEN`, `USE_MULDIV`, `USE_ATOMICS`, `USE_COMPRESSED`, `CUSTOM_ISA_EXTENSION` |
+| Extensions F, D, V, RoCC, and the hypervisor | None | None |
+| Privilege modes | Machine mode and debug mode. No supervisor mode, no user mode, and no virtual memory | None |
+| Physical address | 32 bits, the width of the ALU sum | `PADDR_BITS` |
+| Tag of a request to the data cache | 6 bits: the record `CoreTag` | `CORE_TAG_BITS` |
+| Breakpoints and PMP entries | 1 and 8, as in `CSRFile` | `BREAKPOINTS`, `PMP_ENTRIES` |
+| Lanes | 1 decode lane and 1 retire lane | `DECODE_WIDTH`, `RETIRE_WIDTH` |
+| Hart ID | 1 bit | `HART_ID_BITS` |
+| Pause of a FENCE with no successor | It ends at the latest when the low 5 bits of `time` are 0 | `LG_PAUSE_CYCLES` |
+| `fastLoadWord`, `fastLoadByte` | True, false: a load of a word goes to the bypass from the data cache in its stage 2 | None |
+| `mulDiv` | `MulDiv` with 8 multiplier bits in each step, 1 quotient bit in each step, and no early end | `MUL_UNROLL`, `DIV_UNROLL` |
+| Branch prediction | No branch target buffer | None |
+| Clock gate | None. The gated clock of the Chisel source is the clock | None |
+| Trace and checks of the Chisel source | The commit log, the `coreMonitorBundle`, the covers, and the assertions are not in the port | None |
+
+The port does not cover each value. A `static_assert` of `Rocket` rejects a decode width other than 1 and an `LG_PAUSE_CYCLES` outside 1 to XLEN. It also rejects a `CORE_TAG_BITS` other than the width of `CoreTag`, and a `PADDR_BITS` other than XLEN. Without these guards, such a value stops the build at a line that uses it, with a message that does not name the option. The children reject an XLEN other than 32, a count of breakpoints or of retire lanes other than 1, and a false extension flag. The decode rows of A and M and the instance of `MulDiv` do not read the extension flags ([issue #966](https://github.com/zarubaf/silicon/issues/966)). Each value is a constant of the package, so no vector test runs at another value ([issue #968](https://github.com/zarubaf/silicon/issues/968)).
 
 `decode(inst)` gives the control signals of a 32-bit instruction, the Chisel bundle `IntCtrlSigs`. The table has the rows of the Chisel tables of this configuration:
 
@@ -468,7 +475,7 @@ The completion is a table of 17 cubes: a mask, a value, and the signals that the
 | `bpu` | `BreakpointUnit` |  |
 | `alu` | `RocketALU` |  |
 | `div` | `MulDiv` | It computes each multiply and each divide |
-| `ll_arb` | `LLWBArbiter` | The arbiter of the late writes, with `priority_arbiter` of the package `util`. The inputs 1 and 2 (RoCC and the vector unit) are off |
+| `ll_arb` | `LLWBArbiter` | The arbiter of the late writes, with `priority_arbiter` of the package `util`. Its inputs are `requests`, `in` upstream. The inputs 1 and 2 (RoCC and the vector unit) are off |
 | `PlusArgTimeout` | None | The reference has this instance. With `SYNTHESIS`, it has only a reader of a plus argument, and nothing reads its output. The port does not have it |
 
 The register file is a register array `rf` of 31 words, because a Silicon memory has no read in the same cycle ([issue #698](https://github.com/zarubaf/silicon/issues/698)). The register `xN` is the word `rf[~N]`, as the Chisel `RegFile` indexes its memory. Thus the word `i` pairs with the word `i` of the reference memory `rf_ext`. Nothing writes `x0`, and a read of `x0` takes the bypass source 0.
@@ -483,7 +490,19 @@ The fields of `IntCtrlSigs` that nothing reads, for example `mem_ctrl.sel_alu1`,
 
 Three registers have names that `firtool` made in the reference. The port gives each a name of its role: `sboard` is `_r`, the register of the upstream class `Scoreboard`. `div_req_fired` is `div_io_kill_REG`, a `RegNext` with no upstream name. `dcache_blocked_reg` is `dcache_blocked_blocked`, the local `blocked` of the upstream block `dcache_blocked`. `mem_reg.slow_bypass` is `mem_mem_cmd_bh` in the reference, because `firtool` names it after the value that reads it.
 
-The ports are records. `dmem` and `dmem_back` have the full records of `hellacache.si`. `imem`, `imem_resp`, and `ptw` hold the groups of their bundles that the reference has. The Chisel class has more ports: the other fields of `io_imem` and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector`. A later version adds them ([issue #813](https://github.com/zarubaf/silicon/issues/813)). The core reads some inputs of these groups. The port gives them the value that the tile gives them in this configuration:
+The ports are records. Each bundle of the Chisel class is a port with the name of the bundle. A bundle can have fields in both directions. Then the port with the name of the bundle and `_back` holds the fields that the core reads:
+
+| Port | Direction | Type | Chisel |
+| -- | -- | -- | -- |
+| `hartid` | In | `UInt[config::HART_ID_BITS]` | `io.hartid` |
+| `interrupts` | In | `csr::CoreInterrupts` | `io.interrupts` |
+| `imem` | Out | `ToFrontend` | `io.imem`: the redirect `req`, `might_request`, the ready of the response, the flags of the two predictor updates, and `flush_icache` |
+| `imem_back` | In | `FromFrontend` | `io.imem.resp`, the fetch response |
+| `dmem`, `dmem_back` | Out, in | `hellacache::ToHellaCache`, `hellacache::FromHellaCache` | `io.dmem` |
+| `ptw` | Out | `DatapathPTW` | `io.ptw`: the status, the PMP entries, and the custom CSRs |
+| `wfi` | Out | `Bool` | `io.wfi` |
+
+`dmem` and `dmem_back` have the full records of `hellacache.si`. `imem`, `imem_back`, and `ptw` hold the groups of their bundles that the reference has. The Chisel class has more ports: the other fields of `io_imem` and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector`. A later version adds them ([issue #813](https://github.com/zarubaf/silicon/issues/813)). The core reads some inputs of these groups. The port gives them the value that the tile gives them in this configuration:
 
 | Chisel input | Value |
 | -- | -- |
@@ -494,6 +513,30 @@ The ports are records. `dmem` and `dmem_back` have the full records of `hellacac
 The pair `rocket_records` ties each input of `dmem_back` that the flat form does not have. Four of them have the value that the flat form gives them: `s2_xcpt.gf_ld` and `s2_xcpt.gf_st` are 0, `clock_enabled` is 1, and `perf.release` is 0. The core reads none of the other such inputs, and their `tie` lines would hide a later read ([issue #982](https://github.com/zarubaf/silicon/issues/982)). The pair leaves out each output that the flat form does not have. The vectors of [`core_ports.si`](../../tests/source/lib/rocket/core_ports.si) check such outputs that have logic.
 
 The core uses `decode_completed`. It ties the inputs of `csr` that the reference ties. The custom CSRs get no stall and no write from outside. The inputs of the hypervisor, the FPU, and RoCC are 0.
+
+### The logic of `Rocket`
+
+Each rule of priority is one list, in the order of the Chisel source. The first entry with its flag set wins:
+
+| List | Entries in the order of their priority |
+| -- | -- |
+| `bypass_sources` | x0, the execute stage, the memory stage without a memory access, and the load data of the memory stage. The decode stage finds the first source that writes the register, and the execute stage reads its data one cycle later |
+| `hazard_targets` | `rs1`, `rs2`, and `rd` of the instruction in the decode stage. Each target that the instruction uses and that is not x0 counts |
+| The exceptions of the decode stage | The interrupt, a trigger that enters debug mode (the cause 14), and a breakpoint. Then the page fault, the guest page fault, and the access fault of each half of the fetch. Then a virtual instruction and an illegal instruction |
+| The exceptions of the memory stage | The exception of an earlier stage, a misaligned target of a branch or a jump, and a breakpoint of a load or a store. A trigger comes before a breakpoint exception |
+| The exceptions of the write-back stage | The exception of an earlier stage, then the exceptions of the data cache. These are the page fault, the guest page fault, the access fault, and the misaligned address. Each comes first for a store, then for a load |
+
+With no flag set, an exception list gives the cause of its last entry, as the Chisel `PriorityMux` does. A stage register takes that cause. The cause codes are the variants of `isa::Exception`.
+
+The decode stage stalls on a hazard with a later stage that cannot bypass:
+
+| Stage | Instructions that it cannot bypass |
+| -- | -- |
+| Execute | A CSR instruction, JALR, a memory access, an instruction of `MulDiv`, an FPU instruction, and a RoCC instruction |
+| Memory | A CSR instruction, an SC, and a memory access smaller than a word. An instruction of `MulDiv`, an FPU instruction, a RoCC instruction, and a vector instruction |
+| Write-back | An instruction that sets the scoreboard: an instruction of `MulDiv`, a missed load, a RoCC instruction, and a vector instruction |
+
+The scoreboard `sboard` holds the registers of the late writes. The decode stage also stalls for a single step, a blocked data cache, a busy divider, and a fence. A CSR stall and the pause of a FENCE stall it too.
 
 ## What is proven, and where
 
@@ -540,9 +583,14 @@ The core uses `decode_completed`. It ties the inputs of `csr` that the reference
 | The same, with `alu`, `bpu`, `div`, `ibuf`, and `ll_arb` as stand-ins by their own proofs | `PASS` by `abc pdr` in 352 s. Each child proof passes in 2 s or less, and `csr` is flat. The subject of each child proof is the emitted SystemVerilog of the library module. A Silicon top cannot be a module of a package ([issue #801](https://github.com/zarubaf/silicon/issues/801)) | The same |
 | The two rows above ran on the flat `IBuf`. `Rocket` with the `IBuf` of records is equal to `Rocket` with the flat `IBuf`, in each cycle from the reset on | `cargo xtask sec`: `PASS` by `smtbmc yices` in 8.7 s. The register map comes from the names, with 7 lines for the registers of `ibuf`. The bits with no line are 16/0, the high half of `buf_data`. The run was before the Chisel names of the records and the registers | A run in scratch on this change |
 | The register map of `Rocket` finds a change of behavior | `rocket_self` passes, and `rocket_mutant` fails | CI, `tests/sec/` |
+| `Rocket` of the package is equal to the flat `Rocket` of commit `971f0e7f`, in each cycle from the reset on | `rocket_records` passes by `smtbmc yices`, and `rocket_records_pdr` passes by `abc pdr`. [`rocket_flat.si`](../../tests/sec/designs/rocket_flat.si) holds the flat form. The map has 105 `port` lines, 27 `tie` lines, and 61 `drop` lines. It has 133 `shared` lines, one for each register leaf of the core, with the 31 words of `rf`. Five `child` lines make `ibuf`, `csr`, `bpu`, `alu`, and `div` stand-ins: both sides make them from the text of the package, and their own pairs prove them. The bits with no line are 0/60, the fields of #977. `rocket_records_mutant` fails | CI, `tests/sec/` |
+| `decode_completed` is equal to the decode of commit `971f0e7f` on each encoding | `decode_records` passes by `smtbmc yices`, with 29 `port` lines: the input word and each leaf of the control signals. [`decode_flat.si`](../../tests/sec/designs/decode_flat.si) holds the flat form. `decode_records_mutant` fails | CI, `tests/sec/` |
+| `Rocket` as the top of the package is equal to its instance in the proof wrapper | `proven_pkg_rocket` and `proof_pkg_rocket` pass, and `proof_pkg_rocket_mutant` fails | CI, `tests/sec/` |
 | `Rocket` runs a program to the end stores of an ISA model. The program has each class of instruction of RV32IMC, the bypasses, and a use after a load. It also has the multiplies and divides, the branches, the CSR instructions, and three traps | The vectors of [`core.si`](../../tests/source/lib/rocket/core.si) in both front ends and in Verilator. They do not check the cycle of an instruction | CI |
 | `Rocket` takes an external interrupt in WFI and returns with MRET. It replays a load and a store after a nack. It enters and leaves debug mode on a halt request | The vectors of [`core_trap.si`](../../tests/source/lib/rocket/core_trap.si), as above | CI |
 | The outputs of `Rocket` that the reference does not have. `no_resp` is correct for a load into x6 and into x0, a store with an offset, and an AMO. `keep_clock_enabled` is false while the front end holds a load invalid and while WFI stalls it. It comes from the decode stage. `dprv` is machine mode. This CSR file has no MPRV, so no vector separates `dprv` from `prv`. The status of `ptw` separates MIE from SIE, and the four custom CSRs have their values. The other new outputs of the data cache port are 0 | The vectors of [`core_ports.si`](../../tests/source/lib/rocket/core_ports.si), as above | CI |
+| `Rocket` with a guest page fault of the data cache, a release of the data cache, or a data cache with its clock off | Nothing. The pairs tie `dmem_back.s2_xcpt.gf_ld`, `gf_st`, `perf.release`, and `clock_enabled` to the values of the flat form, and the vectors give the same values | None |
+| The flat form of `rocket_flat.si` is equal to the reference | Nothing in CI. The reference text is not in the repository (#673) | None |
 | The completion on its cubes, and `decode` elsewhere | The vectors of [`decode_completed.si`](../../tests/source/lib/rocket/decode_completed.si) in both front ends and in Verilator | CI |
 
 ## Tests
@@ -557,8 +605,14 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of the three fi
 - CI repeats no proof against the reference, because its text is not in the repository (#673).
 - `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
 - `Rocket` does not have the full interface of the Chisel class: the other fields of `io_imem` and `io_ptw`, and the groups of #813.
-- Only `IBuf`, `HellaCacheArbiter`, `RocketALU`, `BreakpointUnit`, `PMPChecker`, `RVCExpander`, and `MulDiv` follow [the hardware style guide](../../doc/guide/hardware-style.md). The other modules keep the flat ports and registers of the reference.
-- The modules that do not follow the style guide yet write some values of the configuration as numbers. The rewrite of each module reads them from `config.si` ([issue #929](https://github.com/zarubaf/silicon/issues/929)). For example, the PMP registers of `CSRFile` are arrays of 8 entries, `[Bool; 8]` and `[UInt[30]; 8]` in `csr.si`. They wait for the rewrite of `CSRFile`, which keeps them as one register `[PMP; config::PMP_ENTRIES]` and gives the core that array.
+- `IBuf` writes the width of an address as `UInt[32]`, not as `config::XWord` ([issue #929](https://github.com/zarubaf/silicon/issues/929)).
+- The decode rows of A and M, the expander, and the instance of `MulDiv` do not read the extension flags of `config.si`. `CSRFile` thus rejects a false flag ([issue #966](https://github.com/zarubaf/silicon/issues/966)).
+- The counts of breakpoints and of PMP entries are constants of `config.si`, not parameters of `CSRFile`. Thus no vector test runs at another count ([issue #968](https://github.com/zarubaf/silicon/issues/968)).
+- The backend keeps the 34 fields of `IntCtrlSigs` in `Rocket` that nothing reads. Thus the `rocket_records*` pairs report 0/60 bits with no line ([issue #977](https://github.com/zarubaf/silicon/issues/977)).
+- The time of `smtbmc yices` on the pairs of `Rocket` changes much for small changes of the structure ([issue #978](https://github.com/zarubaf/silicon/issues/978)).
+- `check_exceptions` of `Rocket` builds the OR of the flags again, because `base` has no public priority select with its flag ([issue #979](https://github.com/zarubaf/silicon/issues/979)).
+- 23 `tie` lines of the `rocket_records*` maps tie inputs that the core does not read. A later read of one of them would show no sign in the pairs ([issue #982](https://github.com/zarubaf/silicon/issues/982)).
+- The `TODO` lines of `core.si` name the gaps of the language that make its text longer: #785, #923, #924, #936, and #954.
 - The vectors of `ibuf.si` and `arbiter.si` keep the flat names, and a wrapper maps them to the records.
-- `csr` cannot be a stand-in of `Rocket` yet. The reference `CSRFile` has two clocks, and the port has one. 17 inputs and 144 outputs of the port have no partner in the reference (#801).
+- In a proof against the reference, `csr` cannot be a stand-in of `Rocket` yet. The reference `CSRFile` has two clocks, and the port has one. 17 inputs and 144 outputs of the port have no partner in the reference (#801).
 - CI repeats no proof of `Rocket` against the reference (#673). The vectors of the core check the end state of a program, not the cycle of each instruction.
