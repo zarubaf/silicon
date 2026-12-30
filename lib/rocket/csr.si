@@ -603,9 +603,9 @@ fn form_tvec(x: config::XWord) -> config::XWord {
 // privilege stays machine mode, and nothing writes the fields of the supervisor and the user.
 // `v`, `mpv`, and `gva` are fields of the hypervisor. Nothing sets `v`, and a trap or a return
 // clears it, so it reads 0 after the reset. A field of a register that has a code holds the bits
-// of the code, as the register of the reference does, so that the pairs of `tests/sec/` pair the
-// leaves bit for bit. TODO(#952): the enum of the code, here and in `DebugStatus`, `BPState`,
-// `BPData`, and `PMPState`.
+// of the code. An enum renames the register leaf, so the `shared` lines of the pairs in
+// `tests/sec/` change with it. TODO(#969): the enum of the code, here and in `DebugStatus`,
+// `BPState`, `BPData`, and `PMPState`.
 struct MachineStatus {
     v: Bool,
     mpv: Bool,

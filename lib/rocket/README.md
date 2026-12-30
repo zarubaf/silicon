@@ -344,7 +344,7 @@ The port has one clock. The Chisel module has two: `clock`, and `io_ungated_cloc
 | `mtvec` at reset | 0 | `MTVEC_INIT` |
 | Lanes | 1 decode lane and 1 retire lane | `DECODE_WIDTH`, `RETIRE_WIDTH` |
 
-The port does not cover each value. A `static_assert` of the module rejects these values: an XLEN other than 32, more than 1 breakpoint, and more than 1 retire lane. It also rejects a PMP granularity other than 4 bytes. The number of PMP entries must be a multiple of 4, and at most 16. The extension flags change only `misa` ([issue #966](https://github.com/zarubaf/silicon/issues/966)). Each value is a constant of the package, so no vector test runs at another value ([issue #955](https://github.com/zarubaf/silicon/issues/955), question 4).
+The port does not cover each value. A `static_assert` of the module rejects an XLEN other than 32. It also rejects a number of breakpoints or of retire lanes other than 1, and a PMP granularity other than 4 bytes. The number of PMP entries must be a multiple of 4, and at most 16. Only `misa` reads the extension flags, so the module also rejects a false flag ([issue #966](https://github.com/zarubaf/silicon/issues/966)). Each value is a constant of the package, so no vector test runs at another value ([issue #968](https://github.com/zarubaf/silicon/issues/968)).
 
 The module has the full interface of the Chisel class for these parameters, as records. The groups of ports:
 
