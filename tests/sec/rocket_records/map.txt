@@ -2,111 +2,203 @@
 # partner of the subject. The five children are stand-ins: both sides make them from the text of
 # the package, so their own pairs prove them. Each register leaf of the core pairs with its partner
 # of the subject, the 31 words of `rf` included.
-port io_hartid io_hartid
-port io_interrupts_debug io_interrupts_debug
-port io_interrupts_mtip io_interrupts_mtip
-port io_interrupts_msip io_interrupts_msip
-port io_interrupts_meip io_interrupts_meip
-port io_imem_might_request io_imem_might_request
-port io_imem_req_valid io_imem_req_valid
-port io_imem_req_bits_pc io_imem_req_bits_pc
-port io_imem_req_bits_speculative io_imem_req_bits_speculative
-port io_imem_resp_ready io_imem_resp_ready
-port io_imem_resp_valid io_imem_resp_valid
-port io_imem_resp_bits_pc io_imem_resp_bits_pc
-port io_imem_resp_bits_data io_imem_resp_bits_data
-port io_imem_resp_bits_xcpt_pf_inst io_imem_resp_bits_xcpt_pf_inst
-port io_imem_resp_bits_xcpt_gf_inst io_imem_resp_bits_xcpt_gf_inst
-port io_imem_resp_bits_xcpt_ae_inst io_imem_resp_bits_xcpt_ae_inst
-port io_imem_resp_bits_replay io_imem_resp_bits_replay
-port io_imem_btb_update_valid io_imem_btb_update_valid
-port io_imem_bht_update_valid io_imem_bht_update_valid
-port io_imem_flush_icache io_imem_flush_icache
-port io_dmem_req_ready io_dmem_req_ready
-port io_dmem_req_valid io_dmem_req_valid
-port io_dmem_req_bits_addr io_dmem_req_bits_addr
-port io_dmem_req_bits_tag io_dmem_req_bits_tag
-port io_dmem_req_bits_cmd io_dmem_req_bits_cmd
-port io_dmem_req_bits_size io_dmem_req_bits_size
-port io_dmem_req_bits_signed io_dmem_req_bits_signed
-port io_dmem_req_bits_dv io_dmem_req_bits_dv
-port io_dmem_s1_kill io_dmem_s1_kill
-port io_dmem_s1_data_data io_dmem_s1_data_data
-port io_dmem_s2_nack io_dmem_s2_nack
-port io_dmem_resp_valid io_dmem_resp_valid
-port io_dmem_resp_bits_tag io_dmem_resp_bits_tag
-port io_dmem_resp_bits_data io_dmem_resp_bits_data
-port io_dmem_resp_bits_replay io_dmem_resp_bits_replay
-port io_dmem_resp_bits_has_data io_dmem_resp_bits_has_data
-port io_dmem_resp_bits_data_word_bypass io_dmem_resp_bits_data_word_bypass
-port io_dmem_replay_next io_dmem_replay_next
-port io_dmem_s2_xcpt_ma_ld io_dmem_s2_xcpt_ma_ld
-port io_dmem_s2_xcpt_ma_st io_dmem_s2_xcpt_ma_st
-port io_dmem_s2_xcpt_pf_ld io_dmem_s2_xcpt_pf_ld
-port io_dmem_s2_xcpt_pf_st io_dmem_s2_xcpt_pf_st
-port io_dmem_s2_xcpt_ae_ld io_dmem_s2_xcpt_ae_ld
-port io_dmem_s2_xcpt_ae_st io_dmem_s2_xcpt_ae_st
-port io_dmem_ordered io_dmem_ordered
-port io_dmem_perf_grant io_dmem_perf_grant
-port io_ptw_status_debug io_ptw_status_debug
-port io_ptw_pmp_0_cfg_l io_ptw_pmp_0_cfg_l
-port io_ptw_pmp_0_cfg_a io_ptw_pmp_0_cfg_a
-port io_ptw_pmp_0_cfg_x io_ptw_pmp_0_cfg_x
-port io_ptw_pmp_0_cfg_w io_ptw_pmp_0_cfg_w
-port io_ptw_pmp_0_cfg_r io_ptw_pmp_0_cfg_r
-port io_ptw_pmp_0_addr io_ptw_pmp_0_addr
-port io_ptw_pmp_0_mask io_ptw_pmp_0_mask
-port io_ptw_pmp_1_cfg_l io_ptw_pmp_1_cfg_l
-port io_ptw_pmp_1_cfg_a io_ptw_pmp_1_cfg_a
-port io_ptw_pmp_1_cfg_x io_ptw_pmp_1_cfg_x
-port io_ptw_pmp_1_cfg_w io_ptw_pmp_1_cfg_w
-port io_ptw_pmp_1_cfg_r io_ptw_pmp_1_cfg_r
-port io_ptw_pmp_1_addr io_ptw_pmp_1_addr
-port io_ptw_pmp_1_mask io_ptw_pmp_1_mask
-port io_ptw_pmp_2_cfg_l io_ptw_pmp_2_cfg_l
-port io_ptw_pmp_2_cfg_a io_ptw_pmp_2_cfg_a
-port io_ptw_pmp_2_cfg_x io_ptw_pmp_2_cfg_x
-port io_ptw_pmp_2_cfg_w io_ptw_pmp_2_cfg_w
-port io_ptw_pmp_2_cfg_r io_ptw_pmp_2_cfg_r
-port io_ptw_pmp_2_addr io_ptw_pmp_2_addr
-port io_ptw_pmp_2_mask io_ptw_pmp_2_mask
-port io_ptw_pmp_3_cfg_l io_ptw_pmp_3_cfg_l
-port io_ptw_pmp_3_cfg_a io_ptw_pmp_3_cfg_a
-port io_ptw_pmp_3_cfg_x io_ptw_pmp_3_cfg_x
-port io_ptw_pmp_3_cfg_w io_ptw_pmp_3_cfg_w
-port io_ptw_pmp_3_cfg_r io_ptw_pmp_3_cfg_r
-port io_ptw_pmp_3_addr io_ptw_pmp_3_addr
-port io_ptw_pmp_3_mask io_ptw_pmp_3_mask
-port io_ptw_pmp_4_cfg_l io_ptw_pmp_4_cfg_l
-port io_ptw_pmp_4_cfg_a io_ptw_pmp_4_cfg_a
-port io_ptw_pmp_4_cfg_x io_ptw_pmp_4_cfg_x
-port io_ptw_pmp_4_cfg_w io_ptw_pmp_4_cfg_w
-port io_ptw_pmp_4_cfg_r io_ptw_pmp_4_cfg_r
-port io_ptw_pmp_4_addr io_ptw_pmp_4_addr
-port io_ptw_pmp_4_mask io_ptw_pmp_4_mask
-port io_ptw_pmp_5_cfg_l io_ptw_pmp_5_cfg_l
-port io_ptw_pmp_5_cfg_a io_ptw_pmp_5_cfg_a
-port io_ptw_pmp_5_cfg_x io_ptw_pmp_5_cfg_x
-port io_ptw_pmp_5_cfg_w io_ptw_pmp_5_cfg_w
-port io_ptw_pmp_5_cfg_r io_ptw_pmp_5_cfg_r
-port io_ptw_pmp_5_addr io_ptw_pmp_5_addr
-port io_ptw_pmp_5_mask io_ptw_pmp_5_mask
-port io_ptw_pmp_6_cfg_l io_ptw_pmp_6_cfg_l
-port io_ptw_pmp_6_cfg_a io_ptw_pmp_6_cfg_a
-port io_ptw_pmp_6_cfg_x io_ptw_pmp_6_cfg_x
-port io_ptw_pmp_6_cfg_w io_ptw_pmp_6_cfg_w
-port io_ptw_pmp_6_cfg_r io_ptw_pmp_6_cfg_r
-port io_ptw_pmp_6_addr io_ptw_pmp_6_addr
-port io_ptw_pmp_6_mask io_ptw_pmp_6_mask
-port io_ptw_pmp_7_cfg_l io_ptw_pmp_7_cfg_l
-port io_ptw_pmp_7_cfg_a io_ptw_pmp_7_cfg_a
-port io_ptw_pmp_7_cfg_x io_ptw_pmp_7_cfg_x
-port io_ptw_pmp_7_cfg_w io_ptw_pmp_7_cfg_w
-port io_ptw_pmp_7_cfg_r io_ptw_pmp_7_cfg_r
-port io_ptw_pmp_7_addr io_ptw_pmp_7_addr
-port io_ptw_pmp_7_mask io_ptw_pmp_7_mask
-port io_ptw_customCSRs_csrs_0_value io_ptw_customCSRs_csrs_0_value
-port io_wfi io_wfi
+port io_hartid hartid
+port io_interrupts_debug interrupts$debug
+port io_interrupts_mtip interrupts$mtip
+port io_interrupts_msip interrupts$msip
+port io_interrupts_meip interrupts$meip
+port io_imem_might_request imem$might_request
+port io_imem_req_valid imem$req$valid
+port io_imem_req_bits_pc imem$req$data$pc
+port io_imem_req_bits_speculative imem$req$data$speculative
+port io_imem_resp_ready imem$resp_ready
+port io_imem_resp_valid imem_resp$valid
+port io_imem_resp_bits_pc imem_resp$data$pc
+port io_imem_resp_bits_data imem_resp$data$data
+port io_imem_resp_bits_xcpt_pf_inst imem_resp$data$xcpt$pf
+port io_imem_resp_bits_xcpt_gf_inst imem_resp$data$xcpt$gf
+port io_imem_resp_bits_xcpt_ae_inst imem_resp$data$xcpt$ae
+port io_imem_resp_bits_replay imem_resp$data$replay
+port io_imem_btb_update_valid imem$btb_update_valid
+port io_imem_bht_update_valid imem$bht_update_valid
+port io_imem_flush_icache imem$flush_icache
+port io_dmem_req_ready dmem_back$req_ready
+port io_dmem_req_valid dmem$req$valid
+port io_dmem_req_bits_addr dmem$req$data$addr
+port io_dmem_req_bits_tag dmem$req$data$tag
+port io_dmem_req_bits_cmd dmem$req$data$cmd$tag
+port io_dmem_req_bits_size dmem$req$data$size
+port io_dmem_req_bits_signed dmem$req$data$signed
+port io_dmem_req_bits_dv dmem$req$data$dv
+port io_dmem_s1_kill dmem$s1_kill
+port io_dmem_s1_data_data dmem$s1_data$data
+port io_dmem_s2_nack dmem_back$s2_nack
+port io_dmem_resp_valid dmem_back$resp$valid
+port io_dmem_resp_bits_tag dmem_back$resp$data$tag
+port io_dmem_resp_bits_data dmem_back$resp$data$data
+port io_dmem_resp_bits_replay dmem_back$resp$data$replay
+port io_dmem_resp_bits_has_data dmem_back$resp$data$has_data
+port io_dmem_resp_bits_data_word_bypass dmem_back$resp$data$data_word_bypass
+port io_dmem_replay_next dmem_back$replay_next
+port io_dmem_s2_xcpt_ma_ld dmem_back$s2_xcpt$ma_ld
+port io_dmem_s2_xcpt_ma_st dmem_back$s2_xcpt$ma_st
+port io_dmem_s2_xcpt_pf_ld dmem_back$s2_xcpt$pf_ld
+port io_dmem_s2_xcpt_pf_st dmem_back$s2_xcpt$pf_st
+port io_dmem_s2_xcpt_ae_ld dmem_back$s2_xcpt$ae_ld
+port io_dmem_s2_xcpt_ae_st dmem_back$s2_xcpt$ae_st
+port io_dmem_ordered dmem_back$ordered
+port io_dmem_perf_grant dmem_back$perf$grant
+port io_ptw_status_debug ptw$status$debug
+port io_ptw_pmp_0_cfg_l ptw$pmp$0e$cfg$l
+port io_ptw_pmp_0_cfg_a ptw$pmp$0e$cfg$a$tag
+port io_ptw_pmp_0_cfg_x ptw$pmp$0e$cfg$x
+port io_ptw_pmp_0_cfg_w ptw$pmp$0e$cfg$w
+port io_ptw_pmp_0_cfg_r ptw$pmp$0e$cfg$r
+port io_ptw_pmp_0_addr ptw$pmp$0e$addr
+port io_ptw_pmp_0_mask ptw$pmp$0e$mask
+port io_ptw_pmp_1_cfg_l ptw$pmp$1e$cfg$l
+port io_ptw_pmp_1_cfg_a ptw$pmp$1e$cfg$a$tag
+port io_ptw_pmp_1_cfg_x ptw$pmp$1e$cfg$x
+port io_ptw_pmp_1_cfg_w ptw$pmp$1e$cfg$w
+port io_ptw_pmp_1_cfg_r ptw$pmp$1e$cfg$r
+port io_ptw_pmp_1_addr ptw$pmp$1e$addr
+port io_ptw_pmp_1_mask ptw$pmp$1e$mask
+port io_ptw_pmp_2_cfg_l ptw$pmp$2e$cfg$l
+port io_ptw_pmp_2_cfg_a ptw$pmp$2e$cfg$a$tag
+port io_ptw_pmp_2_cfg_x ptw$pmp$2e$cfg$x
+port io_ptw_pmp_2_cfg_w ptw$pmp$2e$cfg$w
+port io_ptw_pmp_2_cfg_r ptw$pmp$2e$cfg$r
+port io_ptw_pmp_2_addr ptw$pmp$2e$addr
+port io_ptw_pmp_2_mask ptw$pmp$2e$mask
+port io_ptw_pmp_3_cfg_l ptw$pmp$3e$cfg$l
+port io_ptw_pmp_3_cfg_a ptw$pmp$3e$cfg$a$tag
+port io_ptw_pmp_3_cfg_x ptw$pmp$3e$cfg$x
+port io_ptw_pmp_3_cfg_w ptw$pmp$3e$cfg$w
+port io_ptw_pmp_3_cfg_r ptw$pmp$3e$cfg$r
+port io_ptw_pmp_3_addr ptw$pmp$3e$addr
+port io_ptw_pmp_3_mask ptw$pmp$3e$mask
+port io_ptw_pmp_4_cfg_l ptw$pmp$4e$cfg$l
+port io_ptw_pmp_4_cfg_a ptw$pmp$4e$cfg$a$tag
+port io_ptw_pmp_4_cfg_x ptw$pmp$4e$cfg$x
+port io_ptw_pmp_4_cfg_w ptw$pmp$4e$cfg$w
+port io_ptw_pmp_4_cfg_r ptw$pmp$4e$cfg$r
+port io_ptw_pmp_4_addr ptw$pmp$4e$addr
+port io_ptw_pmp_4_mask ptw$pmp$4e$mask
+port io_ptw_pmp_5_cfg_l ptw$pmp$5e$cfg$l
+port io_ptw_pmp_5_cfg_a ptw$pmp$5e$cfg$a$tag
+port io_ptw_pmp_5_cfg_x ptw$pmp$5e$cfg$x
+port io_ptw_pmp_5_cfg_w ptw$pmp$5e$cfg$w
+port io_ptw_pmp_5_cfg_r ptw$pmp$5e$cfg$r
+port io_ptw_pmp_5_addr ptw$pmp$5e$addr
+port io_ptw_pmp_5_mask ptw$pmp$5e$mask
+port io_ptw_pmp_6_cfg_l ptw$pmp$6e$cfg$l
+port io_ptw_pmp_6_cfg_a ptw$pmp$6e$cfg$a$tag
+port io_ptw_pmp_6_cfg_x ptw$pmp$6e$cfg$x
+port io_ptw_pmp_6_cfg_w ptw$pmp$6e$cfg$w
+port io_ptw_pmp_6_cfg_r ptw$pmp$6e$cfg$r
+port io_ptw_pmp_6_addr ptw$pmp$6e$addr
+port io_ptw_pmp_6_mask ptw$pmp$6e$mask
+port io_ptw_pmp_7_cfg_l ptw$pmp$7e$cfg$l
+port io_ptw_pmp_7_cfg_a ptw$pmp$7e$cfg$a$tag
+port io_ptw_pmp_7_cfg_x ptw$pmp$7e$cfg$x
+port io_ptw_pmp_7_cfg_w ptw$pmp$7e$cfg$w
+port io_ptw_pmp_7_cfg_r ptw$pmp$7e$cfg$r
+port io_ptw_pmp_7_addr ptw$pmp$7e$addr
+port io_ptw_pmp_7_mask ptw$pmp$7e$mask
+port io_ptw_customCSRs_csrs_0_value ptw$custom_csrs$0e$value
+port io_wfi wfi
+# The inputs of the data cache port that the flat form does not have. The flat form gives four of
+# them a constant in its body (`rocket_flat.si`, lines 216 to 219), and each tie has that value.
+tie subject dmem_back$s2_xcpt$gf_ld 0
+tie subject dmem_back$s2_xcpt$gf_st 0
+tie subject dmem_back$clock_enabled 1
+tie subject dmem_back$perf$release 0
+# Neither form reads the other inputs.
+tie subject dmem_back$s2_nack_cause_raw 0
+tie subject dmem_back$s2_uncached 0
+tie subject dmem_back$s2_paddr 0
+tie subject dmem_back$resp$data$addr 0
+tie subject dmem_back$resp$data$cmd$tag 0
+tie subject dmem_back$resp$data$size 0
+tie subject dmem_back$resp$data$signed 0
+tie subject dmem_back$resp$data$dprv$tag 0
+tie subject dmem_back$resp$data$dv 0
+tie subject dmem_back$resp$data$mask 0
+tie subject dmem_back$resp$data$data_raw 0
+tie subject dmem_back$resp$data$store_data 0
+tie subject dmem_back$s2_gpa 0
+tie subject dmem_back$s2_gpa_is_pte 0
+tie subject dmem_back$store_pending 0
+tie subject dmem_back$perf$acquire 0
+tie subject dmem_back$perf$tlb_miss 0
+tie subject dmem_back$perf$blocked 0
+tie subject dmem_back$perf$can_accept_store_then_load 0
+tie subject dmem_back$perf$can_accept_store_then_rmw 0
+tie subject dmem_back$perf$can_accept_load_then_load 0
+tie subject dmem_back$perf$store_buffer_empty_after_load 0
+tie subject dmem_back$perf$store_buffer_empty_after_store 0
+# The outputs that the flat form does not have. `core_ports.si` checks those with logic.
+drop subject dmem$req$data$dprv$tag
+drop subject dmem$req$data$phys
+drop subject dmem$req$data$no_resp
+drop subject dmem$req$data$no_alloc
+drop subject dmem$req$data$no_xcpt
+drop subject dmem$req$data$data
+drop subject dmem$req$data$mask
+drop subject dmem$s1_data$mask
+drop subject dmem$s2_kill
+drop subject dmem$keep_clock_enabled
+drop subject ptw$status$cease
+drop subject ptw$status$wfi
+drop subject ptw$status$isa
+drop subject ptw$status$dprv$tag
+drop subject ptw$status$dv
+drop subject ptw$status$prv$tag
+drop subject ptw$status$v
+drop subject ptw$status$sd
+drop subject ptw$status$zero2
+drop subject ptw$status$mpv
+drop subject ptw$status$gva
+drop subject ptw$status$mbe
+drop subject ptw$status$sbe
+drop subject ptw$status$sxl
+drop subject ptw$status$uxl
+drop subject ptw$status$sd_rv32
+drop subject ptw$status$zero1
+drop subject ptw$status$tsr
+drop subject ptw$status$tw
+drop subject ptw$status$tvm
+drop subject ptw$status$mxr
+drop subject ptw$status$sum
+drop subject ptw$status$mprv
+drop subject ptw$status$xs
+drop subject ptw$status$fs
+drop subject ptw$status$mpp$tag
+drop subject ptw$status$vs
+drop subject ptw$status$spp
+drop subject ptw$status$mpie
+drop subject ptw$status$ube
+drop subject ptw$status$spie
+drop subject ptw$status$upie
+drop subject ptw$status$mie
+drop subject ptw$status$hie
+drop subject ptw$status$sie
+drop subject ptw$status$uie
+drop subject ptw$custom_csrs$0e$ren
+drop subject ptw$custom_csrs$0e$wen
+drop subject ptw$custom_csrs$0e$wdata
+drop subject ptw$custom_csrs$1e$ren
+drop subject ptw$custom_csrs$1e$wen
+drop subject ptw$custom_csrs$1e$wdata
+drop subject ptw$custom_csrs$1e$value
+drop subject ptw$custom_csrs$2e$ren
+drop subject ptw$custom_csrs$2e$wen
+drop subject ptw$custom_csrs$2e$wdata
+drop subject ptw$custom_csrs$2e$value
+drop subject ptw$custom_csrs$3e$ren
+drop subject ptw$custom_csrs$3e$wen
+drop subject ptw$custom_csrs$3e$wdata
+drop subject ptw$custom_csrs$3e$value
 child ibuf ibuf
 child csr csr
 child bpu bpu
