@@ -1,0 +1,136 @@
+// The package `rocket`: the outputs of `Rocket` that the reference of `TinyRocketConfig` does not have, so that no proof checks them. A short program runs through the core: a write of `mstatus` that sets MIE, a store, a load into x6, a load into x0, and a load of a byte. The Chisel source of `RocketCore.scala` and the RISC-V privileged specification give the expected values, not the reference. `no_resp` of each request that the core does not kill, oldest first, is 1, 0, 1, 0: a store and a load into x0 need no response. Each request has the privilege `dprv` of machine mode. `keep_clock_enabled` is true in one cycle for each of the four memory instructions, because no hazard stalls them in the decode stage. The constant fields of the request, of the store data, and `s2_kill` stay 0. The status of `ptw` has MIE set and the privilege of machine mode. The outputs show only the end state, when `observe` is true.
+// TOP Ports()
+// DEPS ../../../../lib/rocket.deps
+import base as b;
+import rocket as r;
+const PROG: [UInt[32]; 32] = [0x00001437, 0x30046073, 0x00000013, 0x00000013, 0x00000013, 0x05500293, 0x00000013, 0x00542023, 0x00000013, 0x00042303, 0x00000013, 0x00042003, 0x00000013, 0x00144383, 0x00000013, 0x0000006F, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000];
+module Ports() {
+    input observe: Bool;
+    output requests: UInt[4];
+    output no_resp: UInt[4];
+    output dprv: UInt[2];
+    output keep_cycles: UInt[4];
+    output constants: Bool;
+    output mie: Bool;
+    output prv: UInt[2];
+    instance core = r::Rocket();
+    reg fpc: UInt[32] = 0;
+    reg s1_valid: Bool = false;
+    reg s1_cmd: UInt[5] = 0;
+    reg s1_tag: UInt[7] = 0;
+    reg s1_no_resp: Bool = false;
+    reg s1_dprv: UInt[2] = 0;
+    reg s2_valid: Bool = false;
+    reg s2_cmd: UInt[5] = 0;
+    reg s2_tag: UInt[7] = 0;
+    reg n_requests: UInt[4] = 0;
+    reg r_no_resp: UInt[4] = 0;
+    reg r_dprv: UInt[2] = 0;
+    reg n_keep: UInt[4] = 0;
+    reg r_constants: Bool = false;
+
+    // The front end: each cycle, the word of `fpc`. A redirect of the core moves `fpc`.
+    let word = b::select(UInt[32], 5, PROG, fpc[6:2]);
+    let fetched = r::FrontendResp { pc: fpc, data: word, xcpt: r::FrontendExceptions(), replay: false };
+    core.imem_resp := b::Valid[r::FrontendResp](fetched, true);
+    fpc := if (core.imem.req.valid) { core.imem.req.data.pc } else { if (core.imem.resp_ready) { (fpc & 0xFFFFFFFC) +% 4 } else { fpc } };
+
+    // The data cache: stage 1 takes the request, and stage 2 answers each request with the data 0.
+    let req = core.dmem.req;
+    s1_valid := req.valid;
+    s1_cmd := reinterpret(UInt[5], req.data.cmd);
+    s1_tag := req.data.tag;
+    s1_no_resp := req.data.no_resp;
+    s1_dprv := reinterpret(UInt[2], req.data.dprv);
+    s2_valid := s1_valid && !core.dmem.s1_kill;
+    s2_cmd := s1_cmd;
+    s2_tag := s1_tag;
+    let taken = s1_valid && !core.dmem.s1_kill;
+    n_requests := if (taken) { n_requests +% 1 } else { n_requests };
+    let no_resp_bit: UInt[4] = if (s1_no_resp) { 1 } else { 0 };
+    r_no_resp := if (taken) { (r_no_resp << 1) | no_resp_bit } else { r_no_resp };
+    r_dprv := if (taken) { s1_dprv } else { r_dprv };
+    n_keep := if (core.dmem.keep_clock_enabled) { n_keep +% 1 } else { n_keep };
+    let constant_bits = req.data.phys || req.data.no_alloc || req.data.no_xcpt || req.data.data != 0
+        || req.data.mask != 0 || core.dmem.s1_data.mask != 0 || core.dmem.s2_kill;
+    r_constants := r_constants || constant_bits;
+    let resp = r::HellaCacheResp { tag: s2_tag, has_data: s2_cmd == 0, ..r::HellaCacheResp() };
+    core.dmem_back := r::FromHellaCache {
+        req_ready: true,
+        resp: b::Valid[r::HellaCacheResp](resp, s2_valid),
+        ordered: !s1_valid && !s2_valid,
+        clock_enabled: true,
+        ..r::FromHellaCache()
+    };
+    core.hartid := 0;
+    core.interrupts := r::CoreInterrupts();
+
+    requests := if (observe) { n_requests } else { 0 };
+    no_resp := if (observe) { r_no_resp } else { 0 };
+    dprv := if (observe) { r_dprv } else { 0 };
+    keep_cycles := if (observe) { n_keep } else { 0 };
+    constants := observe && r_constants;
+    mie := observe && core.ptw.status.mie;
+    prv := if (observe) { reinterpret(UInt[2], core.ptw.status.prv) } else { 0 };
+}
+// STEP in=(clock$0rst true observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe false) out=(constants false dprv 0 keep_cycles 0 mie false no_resp 0 prv 0 requests 0)
+// STEP in=(clock$0rst false observe true) out=(constants false dprv 3 keep_cycles 4 mie true no_resp 10 prv 3 requests 4)
