@@ -14,11 +14,14 @@ pub struct FrontendExceptions {
     ae: Bool,
 }
 
+// A fetch word of the front end, `fetchWidth * coreInstBits` bits upstream: two parcels of 16 bits.
+type FetchWord = UInt[32];
+
 // A fetch word from the front end. The configuration has no branch target buffer, and no module
 // reads the mask, so the record has neither.
 pub struct FrontendResp {
     pc: UInt[32],
-    data: UInt[32],
+    data: FetchWord,
     xcpt: FrontendExceptions,
     replay: Bool,
 }
