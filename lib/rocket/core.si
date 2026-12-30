@@ -137,19 +137,6 @@ fn mask_cmd(valid: Bool, cmd: csr::CSRCommand) -> csr::CSRCommand {
     return reinterpret(csr::CSRCommand, (valid && code[2]) ## code[1:0]);
 }
 
-// Whether the memory command `cmd` fences the TLB or flushes the data cache. The size of such a
-// request holds whether `rs2` and `rs1` are other than x0.
-// TODO(#936): one arm for the four commands.
-fn is_fence_cmd(cmd: hellacache::MemoryCommand) -> Bool {
-    return match (cmd) {
-        hellacache::MemoryCommand::Sfence => true,
-        hellacache::MemoryCommand::Hfencev => true,
-        hellacache::MemoryCommand::Hfenceg => true,
-        hellacache::MemoryCommand::FlushAll => true,
-        _ => false,
-    };
-}
-
 // The size of an instruction in bytes: 2 for a compressed instruction, else 4.
 fn inst_bytes(rvc: Bool) -> config::XWord {
     return if (rvc) { 2 } else { 4 };
@@ -756,7 +743,17 @@ pub module Rocket() {
     } else {
         decoded
     };
-    let id_mem_size = if (is_fence_cmd(id_ctrl.mem_cmd)) {
+    // A command that fences the TLB or flushes the data cache has no size. Its size holds whether
+    // `rs2` and `rs1` are other than x0.
+    // TODO(#936): one arm for the four commands.
+    let id_fence_cmd = match (id_ctrl.mem_cmd) {
+        hellacache::MemoryCommand::Sfence => true,
+        hellacache::MemoryCommand::Hfencev => true,
+        hellacache::MemoryCommand::Hfenceg => true,
+        hellacache::MemoryCommand::FlushAll => true,
+        _ => false,
+    };
+    let id_mem_size = if (id_fence_cmd) {
         (id_raddr[1] != 0) ## (id_raddr[0] != 0)
     } else {
         id_inst[13:12]
