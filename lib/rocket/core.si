@@ -104,6 +104,13 @@ struct Operand {
     msb: OperandMsb,
 }
 
+// What an exception of a stage before the write-back writes to `mtval`: an address
+// (`tval_any_addr` upstream) or the bits of the instruction (`tval_inst`). The ALU computed it.
+struct TvalSource {
+    address: Bool,
+    inst: Bool,
+}
+
 // Whether the format `sel` is `format`, and whether the memory command `cmd` is `command`. An enum
 // has no `==`, so the compare reads the tags.
 fn is_format(sel: decode::ImmSel, format: decode::ImmSel) -> Bool {
@@ -216,6 +223,46 @@ fn any_in(targets: HazardTargets, regs: UInt[isa::REGISTERS]) -> Bool {
         hit = hit || (targets[i].valid && (regs >> targets[i].data)[0]);
     }
     return hit;
+}
+
+// An entry of a cause list: the cause of the exception `e`, with its flag.
+fn exception(e: isa::Exception, valid: Bool) -> b::Valid[config::XWord] {
+    return b::Valid[config::XWord](isa::cause(e), valid);
+}
+
+// The first exception of `causes` in the order of their priority: `checkExceptions` upstream. Its
+// flag is the OR of the flags. With no flag, the cause is that of the last entry, as the Chisel
+// `PriorityMux` gives it, and a stage takes that cause.
+// TODO(#924): the causes and the flags as projections. TODO(#923): the OR of the flags.
+fn check_exceptions(comptime N: Nat, causes: [b::Valid[config::XWord]; N])
+    -> b::Valid[config::XWord] {
+    let mut codes = [config::XWord; N]();
+    let mut flags = [Bool; N]();
+    let mut any = false;
+    comptime for i in 0..N {
+        codes[i] = causes[i].data;
+        flags[i] = causes[i].valid || i == N - 1;
+        any = any || causes[i].valid;
+    }
+    return b::Valid[config::XWord](b::priority_select(codes, flags), any);
+}
+
+// What an exception with the cause `cause` writes to `mtval`. A breakpoint and a fault of the fetch
+// write an address, and an illegal instruction writes its bits. An interrupt sets a bit above the
+// code of an exception, so it writes nothing.
+// TODO(#936): one arm for the four causes of an address.
+fn tval_source(cause: config::XWord) -> TvalSource {
+    let none = TvalSource { address: false, inst: false };
+    let code = resize(UInt[data_bits(isa::Exception)], cause);
+    let source = match (reinterpret(isa::Exception, code)) {
+        isa::Exception::Breakpoint => TvalSource { address: true, ..none },
+        isa::Exception::InstructionAccessFault => TvalSource { address: true, ..none },
+        isa::Exception::InstructionPageFault => TvalSource { address: true, ..none },
+        isa::Exception::InstructionGuestPageFault => TvalSource { address: true, ..none },
+        isa::Exception::IllegalInstruction => TvalSource { inst: true, ..none },
+        _ => none,
+    };
+    return if (resize(config::XWord, code) == cause) { source } else { none };
 }
 
 // The PMP entry `i` of the CSR file as the outputs `io_ptw_pmp_i_*`.
@@ -406,22 +453,23 @@ pub module Rocket() {
     bpu.pc := ibuf.pc;
     bpu.ea := mem_reg.wdata;
 
-    // The exception of the decode stage and its cause, in the order of their priority.
+    // The exceptions of the decode stage, in the order of their priority. The fetch of each half of
+    // the instruction can fault.
     let xcpt0 = id.xcpt0.pf || id.xcpt0.gf || id.xcpt0.ae;
     let xcpt1 = id.xcpt1.pf || id.xcpt1.gf || id.xcpt1.ae;
-    let id_xcpt = csr.interrupt.valid || bpu.debug.fetch || bpu.xcpt.fetch || xcpt0 || xcpt1 || id_virtual_insn || id_illegal_insn;
-    let id_cause = b::priority_select(UInt[32], 11, [csr.interrupt.data, csr::DEBUG_TRIGGER_CAUSE,
-        isa::cause(isa::Exception::Breakpoint),
-        isa::cause(isa::Exception::InstructionPageFault),
-        isa::cause(isa::Exception::InstructionGuestPageFault),
-        isa::cause(isa::Exception::InstructionAccessFault),
-        isa::cause(isa::Exception::InstructionPageFault),
-        isa::cause(isa::Exception::InstructionGuestPageFault),
-        isa::cause(isa::Exception::InstructionAccessFault),
-        isa::cause(isa::Exception::VirtualInstruction),
-        isa::cause(isa::Exception::IllegalInstruction)], [csr.interrupt.valid,
-        bpu.debug.fetch, bpu.xcpt.fetch, id.xcpt0.pf, id.xcpt0.gf, id.xcpt0.ae, id.xcpt1.pf, id.xcpt1.gf, id.xcpt1.ae,
-        id_virtual_insn, true]);
+    let id_xcpt = check_exceptions([
+        csr.interrupt,
+        b::Valid[config::XWord](csr::DEBUG_TRIGGER_CAUSE, bpu.debug.fetch),
+        exception(isa::Exception::Breakpoint, bpu.xcpt.fetch),
+        exception(isa::Exception::InstructionPageFault, id.xcpt0.pf),
+        exception(isa::Exception::InstructionGuestPageFault, id.xcpt0.gf),
+        exception(isa::Exception::InstructionAccessFault, id.xcpt0.ae),
+        exception(isa::Exception::InstructionPageFault, id.xcpt1.pf),
+        exception(isa::Exception::InstructionGuestPageFault, id.xcpt1.gf),
+        exception(isa::Exception::InstructionAccessFault, id.xcpt1.ae),
+        exception(isa::Exception::VirtualInstruction, id_virtual_insn),
+        exception(isa::Exception::IllegalInstruction, id_illegal_insn),
+    ]);
 
     // The sources of a bypass, in the order of their priority. The decode stage finds the writer of
     // a register among the later stages. The execute stage reads the data one cycle later, when the
@@ -508,57 +556,48 @@ pub module Rocket() {
     // Without a branch target buffer, each taken branch or jump is a misprediction.
     let take_pc_mem = mem_reg.valid && !mem_reg.xcpt && mem_cfi_taken;
 
+    // The exceptions of the memory stage, in the order of their priority. A breakpoint of a load or
+    // a store has a list of its own, because the data cache reads it.
     let mem_breakpoint = (mem_reg.load && bpu.xcpt.load) || (mem_reg.store && bpu.xcpt.store);
     let mem_debug_breakpoint = (mem_reg.load && bpu.debug.load)
         || (mem_reg.store && bpu.debug.store);
-    let mem_ldst_xcpt = mem_debug_breakpoint || mem_breakpoint;
-    let mem_ldst_cause = if (mem_debug_breakpoint) {
-        csr::DEBUG_TRIGGER_CAUSE
-    } else {
-        isa::cause(isa::Exception::Breakpoint)
-    };
-    let mem_xcpt = mem_reg.xcpt_interrupt || mem_reg.xcpt || (mem_reg.valid && mem_npc_misaligned)
-        || (mem_reg.valid && mem_ldst_xcpt);
-    let mem_cause = if (mem_reg.xcpt_interrupt || mem_reg.xcpt) {
-        mem_reg.cause
-    } else {
-        if (mem_reg.valid && mem_npc_misaligned) {
-            isa::cause(isa::Exception::InstructionAddressMisaligned)
-        } else {
-            mem_ldst_cause
-        }
-    };
+    let mem_ldst_xcpt = check_exceptions([
+        b::Valid[config::XWord](csr::DEBUG_TRIGGER_CAUSE, mem_debug_breakpoint),
+        exception(isa::Exception::Breakpoint, mem_breakpoint),
+    ]);
+    let mem_valid_misaligned = mem_reg.valid && mem_npc_misaligned;
+    let mem_xcpt = check_exceptions([
+        b::Valid[config::XWord](mem_reg.cause, mem_reg.xcpt_interrupt || mem_reg.xcpt),
+        exception(isa::Exception::InstructionAddressMisaligned, mem_valid_misaligned),
+        b::Valid[config::XWord](mem_ldst_xcpt.data, mem_reg.valid && mem_ldst_xcpt.valid),
+    ]);
     let dcache_kill_mem = mem_reg.valid && mem_ctrl.wxd && io_dmem_replay_next;
     let replay_mem = dcache_kill_mem || mem_reg.replay;
 
-    // The write-back stage.
+    // The write-back stage, with the exceptions of the data cache in the order of their priority.
     let wb_mem = wb_reg.valid && wb_ctrl.mem_val;
-    let wb_xcpt = wb_reg.xcpt || (wb_mem && (io_dmem_s2_xcpt_pf_st || io_dmem_s2_xcpt_pf_ld
-        || dmem_s2_xcpt_gf_st || dmem_s2_xcpt_gf_ld || io_dmem_s2_xcpt_ae_st
-        || io_dmem_s2_xcpt_ae_ld || io_dmem_s2_xcpt_ma_st || io_dmem_s2_xcpt_ma_ld));
-    let wb_cause = b::priority_select(UInt[32], 9, [wb_reg.cause,
-        isa::cause(isa::Exception::StorePageFault),
-        isa::cause(isa::Exception::LoadPageFault),
-        isa::cause(isa::Exception::StoreGuestPageFault),
-        isa::cause(isa::Exception::LoadGuestPageFault),
-        isa::cause(isa::Exception::StoreAccessFault),
-        isa::cause(isa::Exception::LoadAccessFault),
-        isa::cause(isa::Exception::StoreAddressMisaligned),
-        isa::cause(isa::Exception::LoadAddressMisaligned)],
-        [wb_reg.xcpt, wb_mem && io_dmem_s2_xcpt_pf_st,
-        wb_mem && io_dmem_s2_xcpt_pf_ld, wb_mem && dmem_s2_xcpt_gf_st, wb_mem && dmem_s2_xcpt_gf_ld,
-        wb_mem && io_dmem_s2_xcpt_ae_st, wb_mem && io_dmem_s2_xcpt_ae_ld, wb_mem && io_dmem_s2_xcpt_ma_st, true]);
+    let wb_xcpt = check_exceptions([
+        b::Valid[config::XWord](wb_reg.cause, wb_reg.xcpt),
+        exception(isa::Exception::StorePageFault, wb_mem && io_dmem_s2_xcpt_pf_st),
+        exception(isa::Exception::LoadPageFault, wb_mem && io_dmem_s2_xcpt_pf_ld),
+        exception(isa::Exception::StoreGuestPageFault, wb_mem && dmem_s2_xcpt_gf_st),
+        exception(isa::Exception::LoadGuestPageFault, wb_mem && dmem_s2_xcpt_gf_ld),
+        exception(isa::Exception::StoreAccessFault, wb_mem && io_dmem_s2_xcpt_ae_st),
+        exception(isa::Exception::LoadAccessFault, wb_mem && io_dmem_s2_xcpt_ae_ld),
+        exception(isa::Exception::StoreAddressMisaligned, wb_mem && io_dmem_s2_xcpt_ma_st),
+        exception(isa::Exception::LoadAddressMisaligned, wb_mem && io_dmem_s2_xcpt_ma_ld),
+    ]);
     let wb_wxd = wb_reg.valid && wb_ctrl.wxd;
     let wb_set_sboard = wb_ctrl.div || wb_dcache_miss || wb_ctrl.rocc || wb_ctrl.vec;
     let replay_wb_common = io_dmem_s2_nack || wb_reg.replay;
     let replay_wb_rocc = wb_reg.valid && wb_ctrl.rocc && !rocc_cmd_ready;
     let replay_wb_csr = wb_reg.valid && csr.rw_stall;
     let replay_wb = replay_wb_common || replay_wb_rocc || replay_wb_csr;
-    let take_pc_wb = replay_wb || wb_xcpt || csr.eret || wb_reg.flush_pipe;
+    let take_pc_wb = replay_wb || wb_xcpt.valid || csr.eret || wb_reg.flush_pipe;
     let take_pc = take_pc_wb || take_pc_mem;
 
     let killm_common = dcache_kill_mem || take_pc_wb || mem_reg.xcpt || !mem_reg.valid;
-    let ctrl_killm = killm_common || mem_xcpt;
+    let ctrl_killm = killm_common || mem_xcpt.valid;
     let ctrl_killx = take_pc || replay_ex || !ex_reg.valid;
     div.kill := killm_common && div_req_fired;
 
@@ -578,7 +617,7 @@ pub module Rocket() {
     let ll_waddr = if (ll_replay) { dmem_resp_waddr } else { ll_arb.io_out_bits_tag };
     let ll_wen = ll_replay || (!wb_wxd && ll_arb.io_out_valid);
 
-    let wb_valid = wb_reg.valid && !replay_wb && !wb_xcpt;
+    let wb_valid = wb_reg.valid && !replay_wb && !wb_xcpt.valid;
     let wb_wen = wb_valid && wb_ctrl.wxd;
     let rf_wen = wb_wen || ll_wen;
     let rf_waddr = if (ll_wen) { ll_waddr } else { wb_waddr };
@@ -655,18 +694,18 @@ pub module Rocket() {
     imem_might_request_reg := ex_pc_valid || mem_pc_valid || csr.custom_csrs[0].value[1];
     dcache_blocked_reg := !io_dmem_req_ready && dmem_clock_enabled && !io_dmem_perf_grant
         && (dcache_blocked_reg || io_dmem_req_valid || io_dmem_s2_nack);
-    rocc_blocked := !wb_xcpt && !rocc_cmd_ready && (rocc_cmd_valid || rocc_blocked);
+    rocc_blocked := !wb_xcpt.valid && !rocc_cmd_ready && (rocc_cmd_valid || rocc_blocked);
 
     // The execute stage takes the instruction of the decode stage. An exception gives the ALU the
     // inputs of the value of `mtval`: the instruction, the PC, or the PC of its second half.
     let id_take = !ctrl_killd;
     let xcpt_pc = bpu.xcpt.fetch || xcpt0;
-    let sel_alu1 = if (id_xcpt) {
+    let sel_alu1 = if (id_xcpt.valid) {
         if (xcpt_pc || xcpt1) { decode::Alu1Sel::Pc } else { decode::Alu1Sel::Rs1 }
     } else {
         id_ctrl.sel_alu1
     };
-    let sel_alu2 = if (id_xcpt) {
+    let sel_alu2 = if (id_xcpt.valid) {
         if (xcpt_pc) {
             decode::Alu2Sel::Zero
         } else {
@@ -684,7 +723,7 @@ pub module Rocket() {
     } else {
         id_ctrl.mem_cmd
     };
-    let alu_fn = if (id_xcpt) { alu::AluFn::Add } else { id_ctrl.alu_fn };
+    let alu_fn = if (id_xcpt.valid) { alu::AluFn::Add } else { id_ctrl.alu_fn };
     let ex_ctrl_next = decode::IntCtrlSigs {
         sel_alu2,
         sel_alu1,
@@ -715,19 +754,19 @@ pub module Rocket() {
     let ex_flags = ExReg {
         valid: !ctrl_killd,
         replay: !take_pc && ibuf.inst.valid && id.replay,
-        xcpt: !ctrl_killd && id_xcpt,
+        xcpt: !ctrl_killd && id_xcpt.valid,
         xcpt_interrupt: !take_pc && ibuf.inst.valid && csr.interrupt.valid,
         ..ex_reg
     };
     let ex_caught = if (ex_take) {
-        ExReg { cause: id_cause, inst: id_inst, raw_inst: id_raw_inst, pc: ibuf.pc, ..ex_flags }
+        ExReg { cause: id_xcpt.data, inst: id_inst, raw_inst: id_raw_inst, pc: ibuf.pc, ..ex_flags }
     } else {
         ex_flags
     };
     // TODO(#924): the fields of the operands as projections.
     ex_reg := if (id_take) {
         ExReg {
-            rvc: id_rvc || (id_xcpt && xcpt1),
+            rvc: id_rvc || (id_xcpt.valid && xcpt1),
             flush_pipe: id_ctrl.fence_i || id_csr_flush,
             load_use: id_load_use,
             mem_size: id_mem_size,
@@ -792,14 +831,14 @@ pub module Rocket() {
     let wb_flags = WbReg {
         valid: !ctrl_killm,
         replay: replay_mem && !take_pc_wb,
-        xcpt: mem_xcpt && !take_pc_wb,
+        xcpt: mem_xcpt.valid && !take_pc_wb,
         flush_pipe: !ctrl_killm && mem_reg.flush_pipe,
         ..wb_reg
     };
     wb_reg := if (mem_pc_valid) {
         WbReg {
             wdata: if (fp_wdata) { fpu_toint_data } else { mem_int_wdata },
-            cause: mem_cause,
+            cause: mem_xcpt.data,
             inst: mem_reg.inst,
             raw_inst: mem_reg.raw_inst,
             hls_or_dv: mem_reg.hls_or_dv,
@@ -815,14 +854,12 @@ pub module Rocket() {
     let set_mask = if (set_en) { 1.u(isa::REGISTERS) << wb_waddr } else { 0 };
     sboard := if (ll_wen || set_en) { sboard_cleared | set_mask } else { sboard };
 
-    // The CSR file.
+    // The CSR file. `mtval` takes the address of an access of the data cache, or the value that the
+    // ALU computed for an exception of an earlier stage.
+    let tval_of = tval_source(wb_reg.cause);
     let tval_dmem_addr = !wb_reg.xcpt;
-    let tval_any_addr = tval_dmem_addr || wb_reg.cause == isa::cause(isa::Exception::Breakpoint)
-        || wb_reg.cause == isa::cause(isa::Exception::InstructionAccessFault)
-        || wb_reg.cause == isa::cause(isa::Exception::InstructionPageFault)
-        || wb_reg.cause == isa::cause(isa::Exception::InstructionGuestPageFault);
-    let tval_inst = wb_reg.cause == isa::cause(isa::Exception::IllegalInstruction);
-    let tval_valid = wb_xcpt && (tval_any_addr || tval_inst);
+    let tval_any_addr = tval_dmem_addr || tval_of.address;
+    let tval_valid = wb_xcpt.valid && (tval_any_addr || tval_of.inst);
     csr.interrupts := csr::CoreInterrupts {
         debug: io_interrupts_debug,
         mtip: io_interrupts_mtip,
@@ -834,10 +871,10 @@ pub module Rocket() {
         reinterpret(UInt[3], wb_ctrl.csr) & (if (wb_reg.valid) { 7 } else { 3 }));
     csr.rw := csr::CSRAccess { cmd: csr_cmd, addr: wb_reg.inst[31:20], wdata: wb_reg.wdata };
     csr.decode_inst := [id_inst];
-    let gva = wb_xcpt && ((tval_any_addr && csr.status.v) || (tval_dmem_addr && wb_reg.hls_or_dv));
+    let gva = wb_xcpt.valid && ((tval_any_addr && csr.status.v) || (tval_dmem_addr && wb_reg.hls_or_dv));
     let tval = if (tval_valid) { wb_reg.wdata } else { 0 };
-    let xcpt = csr::CoreException { cause: wb_cause, tval, gva };
-    csr.exception := b::Valid[csr::CoreException](xcpt, wb_xcpt);
+    let xcpt = csr::CoreException { cause: wb_xcpt.data, tval, gva };
+    csr.exception := b::Valid[csr::CoreException](xcpt, wb_xcpt.valid);
     csr.retire := wb_valid;
     csr.pc := wb_reg.pc;
     let full_inst = wb_reg.raw_inst[1:0] == 3;
@@ -853,7 +890,7 @@ pub module Rocket() {
     // The outputs.
     io_imem_might_request := imem_might_request_reg;
     io_imem_req_valid := take_pc;
-    io_imem_req_bits_pc := if (wb_xcpt || csr.eret) {
+    io_imem_req_bits_pc := if (wb_xcpt.valid || csr.eret) {
         csr.evec
     } else {
         if (replay_wb) { wb_reg.pc } else { mem_npc }
@@ -871,7 +908,7 @@ pub module Rocket() {
     io_dmem_req_bits_size := ex_reg.mem_size;
     io_dmem_req_bits_signed := !ex_reg.inst[14];
     io_dmem_req_bits_dv := csr.status.dv;
-    io_dmem_s1_kill := killm_common || mem_ldst_xcpt;
+    io_dmem_s1_kill := killm_common || mem_ldst_xcpt.valid;
     io_dmem_s1_data_data := mem_reg.rs2;
     io_ptw_status_debug := csr.status.debug;
     comptime for i in 0..config::PMP_ENTRIES {
