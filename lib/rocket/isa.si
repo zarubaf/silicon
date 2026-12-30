@@ -24,6 +24,33 @@ pub enum Privilege: UInt[2] {
     Machine = 3,
 }
 
+// A cause of an exception, with the code of the privileged specification as its tag. The enum has
+// the causes that the core and the CSR file raise.
+pub enum Exception: UInt[5] {
+    InstructionAddressMisaligned = 0,
+    InstructionAccessFault = 1,
+    IllegalInstruction = 2,
+    Breakpoint = 3,
+    LoadAddressMisaligned = 4,
+    LoadAccessFault = 5,
+    StoreAddressMisaligned = 6,
+    StoreAccessFault = 7,
+    EcallFromVirtualSupervisor = 10,
+    EcallFromMachine = 11,
+    InstructionPageFault = 12,
+    LoadPageFault = 13,
+    StorePageFault = 15,
+    InstructionGuestPageFault = 20,
+    LoadGuestPageFault = 21,
+    VirtualInstruction = 22,
+    StoreGuestPageFault = 23,
+}
+
+// The value of `mcause` for the exception `e`: its code, and the interrupt bit 0.
+fn cause(e: Exception) -> config::XWord {
+    return resize(config::XWord, reinterpret(UInt[5], e));
+}
+
 // The major opcodes that the decode and the expander of compressed instructions name.
 const OP_LOAD: Opcode = 0x03;
 const OP_LOAD_FP: Opcode = 0x07;

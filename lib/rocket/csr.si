@@ -365,6 +365,12 @@ struct MCauseBits {
     interrupt: Bool,
 }
 
+// The cause of the halt request of the debugger, an interrupt, and of a trigger that enters debug
+// mode, an exception: `debugIntCause` and `debugTriggerCause` upstream. Upstream takes for both
+// the code 14, which the privileged specification does not use.
+const DEBUG_INT_CAUSE: config::XWord = 14;
+const DEBUG_TRIGGER_CAUSE: config::XWord = DEBUG_INT_CAUSE;
+
 // `mcountinhibit`: the bits that stop `cycle` and `instret`, and the bit of `time`, which no
 // counter of this hart has. The bits of the counters 3 to 31 follow.
 struct MCountInhibitBits {
@@ -1203,7 +1209,8 @@ pub module CSRFile() {
     comptime for k in 0..16 {
         flags[k] = m_interrupts[order[k]] || k == 15;
     }
-    let which = if (interrupts.debug) { 14 } else { b::priority_select(order, flags) };
+    let debug_code = resize(UInt[CAUSE_CODE_BITS], DEBUG_INT_CAUSE);
+    let which = if (interrupts.debug) { debug_code } else { b::priority_select(order, flags) };
     let any = m_interrupts != 0 || interrupts.debug;
 
     // The system instruction of a command, and the cause of a trap.
@@ -1215,18 +1222,23 @@ pub module CSRFile() {
     let insn_ret = dret || (system && is_instruction(op, SystemInstruction::Mret));
     let insn_cease = system && is_instruction(op, SystemInstruction::Cease);
     let insn_wfi = system && is_instruction(op, SystemInstruction::Wfi);
-    // An ECALL from machine mode has the cause 11. With the hypervisor bit `v`, the Chisel source
-    // gives 10, the cause of an ECALL from the virtual supervisor mode.
-    let call_cause: config::XWord = if (st.v) { 10 } else { 11 };
-    let cause = if (insn_call) {
-        call_cause
+    // An ECALL from machine mode. With the hypervisor bit `v`, the Chisel source gives the cause of
+    // an ECALL from the virtual supervisor mode.
+    let call = if (st.v) {
+        isa::Exception::EcallFromVirtualSupervisor
     } else {
-        if (insn_break) { 3 } else { exception.data.cause }
+        isa::Exception::EcallFromMachine
+    };
+    let cause = if (insn_call) {
+        isa::cause(call)
+    } else {
+        if (insn_break) { isa::cause(isa::Exception::Breakpoint) } else { exception.data.cause }
     };
     let cause_is_interrupt = reinterpret(MCauseBits, cause).interrupt;
     let cause_lsbs = cause[7:0];
-    let cause_debug_int = cause_is_interrupt && cause_lsbs == 14;
-    let cause_debug_trigger = !cause_is_interrupt && cause_lsbs == 14;
+    let cause_lsbs_word = resize(config::XWord, cause_lsbs);
+    let cause_debug_int = cause_is_interrupt && cause_lsbs_word == DEBUG_INT_CAUSE;
+    let cause_debug_trigger = !cause_is_interrupt && cause_lsbs_word == DEBUG_TRIGGER_CAUSE;
     let cause_debug_break = !cause_is_interrupt && insn_break && state.reg_dcsr.ebreakm;
     let trap_to_debug = data.reg_single_stepped || cause_debug_int || cause_debug_trigger
         || cause_debug_break || state.reg_debug;

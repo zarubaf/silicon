@@ -338,15 +338,16 @@ pub module Rocket() {
     let id_raddr1 = id.inst.rs1;
     let id_raddr2 = id.inst.rs2;
     let id_waddr = id.inst.rd;
-    let isa = csr.status.isa;
+    let misa = csr.status.isa;
     let id_csr_en = id_ctrl.csr == decode::CSR_S || id_ctrl.csr == decode::CSR_C || id_ctrl.csr == decode::CSR_W;
     let id_system_insn = id_ctrl.csr == decode::CSR_I;
     let id_csr_ren = (id_ctrl.csr == decode::CSR_S || id_ctrl.csr == decode::CSR_C) && id_raddr1 == 0;
     let id_csr = if (id_system_insn && id_ctrl.mem_val) { decode::CSR_N } else { if (id_csr_ren) { decode::CSR_R } else { id_ctrl.csr } };
     let id_csr_flush = id_system_insn || (id_csr_en && !id_csr_ren && csr.decode[0].write_flush);
     let write_illegal = !id_csr_ren && csr.decode[0].write_illegal;
-    let id_illegal_insn = !id_ctrl.legal || ((id_ctrl.mul || id_ctrl.div) && !isa[12]) || (id_ctrl.amo && !isa[0])
-        || (id_rvc && !isa[2]) || (id_csr_en && (csr.decode[0].read_illegal || write_illegal))
+    let id_illegal_insn = !id_ctrl.legal || ((id_ctrl.mul || id_ctrl.div) && !misa[12])
+        || (id_ctrl.amo && !misa[0])
+        || (id_rvc && !misa[2]) || (id_csr_en && (csr.decode[0].read_illegal || write_illegal))
         || (!id_rvc && id_system_insn && csr.decode[0].system_illegal);
     let id_virtual_insn = id_ctrl.legal && ((id_csr_en && !write_illegal && csr.decode[0].virtual_access_illegal)
         || (!id_rvc && id_system_insn && csr.decode[0].virtual_system_illegal));
@@ -366,8 +367,16 @@ pub module Rocket() {
     let xcpt0 = id.xcpt0.pf || id.xcpt0.gf || id.xcpt0.ae;
     let xcpt1 = id.xcpt1.pf || id.xcpt1.gf || id.xcpt1.ae;
     let id_xcpt = csr.interrupt.valid || bpu.debug.fetch || bpu.xcpt.fetch || xcpt0 || xcpt1 || id_virtual_insn || id_illegal_insn;
-    let id_cause = b::priority_select(UInt[32], 11, [csr.interrupt.data, 14, 3, 12, 20, 1,
-        12, 20, 1, 22, 2], [csr.interrupt.valid,
+    let id_cause = b::priority_select(UInt[32], 11, [csr.interrupt.data, csr::DEBUG_TRIGGER_CAUSE,
+        isa::cause(isa::Exception::Breakpoint),
+        isa::cause(isa::Exception::InstructionPageFault),
+        isa::cause(isa::Exception::InstructionGuestPageFault),
+        isa::cause(isa::Exception::InstructionAccessFault),
+        isa::cause(isa::Exception::InstructionPageFault),
+        isa::cause(isa::Exception::InstructionGuestPageFault),
+        isa::cause(isa::Exception::InstructionAccessFault),
+        isa::cause(isa::Exception::VirtualInstruction),
+        isa::cause(isa::Exception::IllegalInstruction)], [csr.interrupt.valid,
         bpu.debug.fetch, bpu.xcpt.fetch, id.xcpt0.pf, id.xcpt0.gf, id.xcpt0.ae, id.xcpt1.pf, id.xcpt1.gf, id.xcpt1.ae,
         id_virtual_insn, true]);
 
@@ -433,7 +442,7 @@ pub module Rocket() {
     } else {
         if (ibuf.inst.valid || io_imem_resp_valid) { mem_npc != ibuf.pc } else { true }
     };
-    let mem_npc_misaligned = !isa[2] && mem_npc[1];
+    let mem_npc_misaligned = !misa[2] && mem_npc[1];
     let mem_int_wdata = if (!mem_reg_xcpt && (mem_ctrl_jalr != mem_npc_misaligned)) { mem_br_target } else { mem_reg_wdata };
     let mem_cfi = mem_ctrl_branch || mem_ctrl_jalr || mem_ctrl_jal;
     let mem_cfi_taken = (mem_ctrl_branch && mem_br_taken) || mem_ctrl_jalr || mem_ctrl_jal;
@@ -443,12 +452,20 @@ pub module Rocket() {
     let mem_breakpoint = (mem_reg_load && bpu.xcpt.load) || (mem_reg_store && bpu.xcpt.store);
     let mem_debug_breakpoint = (mem_reg_load && bpu.debug.load) || (mem_reg_store && bpu.debug.store);
     let mem_ldst_xcpt = mem_debug_breakpoint || mem_breakpoint;
-    let mem_ldst_cause: UInt[32] = if (mem_debug_breakpoint) { 14 } else { 3 };
+    let mem_ldst_cause = if (mem_debug_breakpoint) {
+        csr::DEBUG_TRIGGER_CAUSE
+    } else {
+        isa::cause(isa::Exception::Breakpoint)
+    };
     let mem_xcpt = mem_reg_xcpt_interrupt || mem_reg_xcpt || (mem_reg_valid && mem_npc_misaligned) || (mem_reg_valid && mem_ldst_xcpt);
     let mem_cause = if (mem_reg_xcpt_interrupt || mem_reg_xcpt) {
         mem_reg_cause
     } else {
-        if (mem_reg_valid && mem_npc_misaligned) { 0 } else { mem_ldst_cause }
+        if (mem_reg_valid && mem_npc_misaligned) {
+            isa::cause(isa::Exception::InstructionAddressMisaligned)
+        } else {
+            mem_ldst_cause
+        }
     };
     let dcache_kill_mem = mem_reg_valid && mem_ctrl_wxd && io_dmem_replay_next;
     let replay_mem = dcache_kill_mem || mem_reg_replay;
@@ -457,8 +474,16 @@ pub module Rocket() {
     let wb_mem = wb_reg_valid && wb_ctrl_mem;
     let wb_xcpt = wb_reg_xcpt || (wb_mem && (io_dmem_s2_xcpt_pf_st || io_dmem_s2_xcpt_pf_ld || dmem_s2_xcpt_gf_st
         || dmem_s2_xcpt_gf_ld || io_dmem_s2_xcpt_ae_st || io_dmem_s2_xcpt_ae_ld || io_dmem_s2_xcpt_ma_st || io_dmem_s2_xcpt_ma_ld));
-    let wb_cause = b::priority_select(UInt[32], 9, [read(wb_reg_cause), 15, 13, 23, 21, 7, 5,
-        6, 4], [read(wb_reg_xcpt), wb_mem && io_dmem_s2_xcpt_pf_st,
+    let wb_cause = b::priority_select(UInt[32], 9, [read(wb_reg_cause),
+        isa::cause(isa::Exception::StorePageFault),
+        isa::cause(isa::Exception::LoadPageFault),
+        isa::cause(isa::Exception::StoreGuestPageFault),
+        isa::cause(isa::Exception::LoadGuestPageFault),
+        isa::cause(isa::Exception::StoreAccessFault),
+        isa::cause(isa::Exception::LoadAccessFault),
+        isa::cause(isa::Exception::StoreAddressMisaligned),
+        isa::cause(isa::Exception::LoadAddressMisaligned)],
+        [read(wb_reg_xcpt), wb_mem && io_dmem_s2_xcpt_pf_st,
         wb_mem && io_dmem_s2_xcpt_pf_ld, wb_mem && dmem_s2_xcpt_gf_st, wb_mem && dmem_s2_xcpt_gf_ld,
         wb_mem && io_dmem_s2_xcpt_ae_st, wb_mem && io_dmem_s2_xcpt_ae_ld, wb_mem && io_dmem_s2_xcpt_ma_st, true]);
     let wb_wxd = wb_reg_valid && wb_ctrl_wxd;
@@ -690,8 +715,11 @@ pub module Rocket() {
 
     // The CSR file.
     let tval_dmem_addr = !wb_reg_xcpt;
-    let tval_any_addr = tval_dmem_addr || wb_reg_cause == 3 || wb_reg_cause == 1 || wb_reg_cause == 12 || wb_reg_cause == 20;
-    let tval_inst = wb_reg_cause == 2;
+    let tval_any_addr = tval_dmem_addr || wb_reg_cause == isa::cause(isa::Exception::Breakpoint)
+        || wb_reg_cause == isa::cause(isa::Exception::InstructionAccessFault)
+        || wb_reg_cause == isa::cause(isa::Exception::InstructionPageFault)
+        || wb_reg_cause == isa::cause(isa::Exception::InstructionGuestPageFault);
+    let tval_inst = wb_reg_cause == isa::cause(isa::Exception::IllegalInstruction);
     let tval_valid = wb_xcpt && (tval_any_addr || tval_inst);
     csr.interrupts := csr::CoreInterrupts {
         debug: io_interrupts_debug,
