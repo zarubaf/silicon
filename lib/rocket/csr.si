@@ -1168,7 +1168,13 @@ pub module CSRFile() {
 
     // The options of the configuration that this port has (see the module comment).
     static_assert(config::XLEN == 32, "CSRFile: the CSRs of the high counter halves are RV32");
+    // TODO(#968): the breakpoint count as a parameter, with `tselect`.
     static_assert(config::BREAKPOINTS == 1, "CSRFile: one trigger, no `tselect` register");
+    // Only `misa` reads the extension flags, and the core always has A, C, M, and CEASE (X).
+    // TODO(#966): the decode, the expander, and `MulDiv` read the flags, and this guard goes.
+    static_assert(config::USE_ATOMICS && config::USE_COMPRESSED && config::USE_MULDIV,
+        "CSRFile: the core has A, C, and M");
+    static_assert(config::CUSTOM_ISA_EXTENSION, "CSRFile: the core has CEASE, the extension X");
     static_assert(config::RETIRE_WIDTH == 1, "CSRFile: `retire` is one flag, not a count");
     static_assert(config::PMP_ENTRIES % PMP_CFG_ENTRIES == 0, "CSRFile: whole `pmpcfg` CSRs");
     static_assert(config::PMP_ENTRIES <= PMP_MAX_ENTRIES, "CSRFile: at most 16 PMP entries");
