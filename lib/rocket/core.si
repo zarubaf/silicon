@@ -22,6 +22,11 @@ type BypassIndex = UInt[BYPASS_INDEX_BITS];
 // The bits of a register read above the bits that share a register with a bypass index.
 type OperandMsb = UInt[config::XLEN - BYPASS_INDEX_BITS];
 
+// The registers that an instruction in decode reads or writes, `hazard_targets` upstream: `rs1`,
+// `rs2`, and `rd`.
+const HAZARD_TARGETS: Nat = 3;
+type HazardTargets = [b::Valid[isa::RegisterIndex]; HAZARD_TARGETS];
+
 // The registers of the execute stage, `ex_reg_*` upstream, with the fields that this configuration
 // reads.
 struct ExReg {
@@ -159,17 +164,6 @@ fn rf_read(rf: [UInt[32]; 31], wen: Bool, waddr: UInt[5], wdata: UInt[32], addr:
     return if (wen && waddr != 0 && waddr == addr) { wdata } else { stored };
 }
 
-// Whether one of the three register fields that `t1`, `t2`, and `t3` name is `w`.
-fn hits(t1: Bool, a1: UInt[5], t2: Bool, a2: UInt[5], t3: Bool, a3: UInt[5], w: UInt[5]) -> Bool {
-    return (t1 && a1 == w) || (t2 && a2 == w) || (t3 && a3 == w);
-}
-
-// Whether the scoreboard `sboard` has a late write of `rd` pending, and the late write of this
-// cycle does not clear it.
-fn pending(sboard: UInt[32], ll_wen: Bool, ll_waddr: UInt[5], rd: UInt[5]) -> Bool {
-    return (sboard >> rd)[0] && !(ll_wen && ll_waddr == rd);
-}
-
 // The first bypass source that holds a write of `raddr`: its index, and whether one does. With no
 // such source the index is the last, as the Chisel `PriorityEncoder` gives it.
 // TODO(#924): the flags as a projection of the sources.
@@ -201,6 +195,27 @@ fn operand(sources: [BypassSource; BYPASS_SOURCES], raddr: isa::RegisterIndex, r
     let hit = bypass_hit(sources, raddr);
     let bypassed = Operand { bypass: hit.valid, lsb: hit.data, msb };
     return if (ren && !hit.valid) { word_operand(rs) } else { bypassed };
+}
+
+// Whether a valid target is the register `rd`: `checkHazards` upstream with a compare.
+// TODO(#923): an OR of the flags.
+fn hits(targets: HazardTargets, rd: isa::RegisterIndex) -> Bool {
+    let mut hit = false;
+    comptime for i in 0..HAZARD_TARGETS {
+        hit = hit || (targets[i].valid && targets[i].data == rd);
+    }
+    return hit;
+}
+
+// Whether a valid target is a register of `regs`, one bit for each register: `checkHazards`
+// upstream with a read of the scoreboard.
+// TODO(#923): an OR of the flags.
+fn any_in(targets: HazardTargets, regs: UInt[isa::REGISTERS]) -> Bool {
+    let mut hit = false;
+    comptime for i in 0..HAZARD_TARGETS {
+        hit = hit || (targets[i].valid && (regs >> targets[i].data)[0]);
+    }
+    return hit;
 }
 
 // The PMP entry `i` of the CSR file as the outputs `io_ptw_pmp_i_*`.
@@ -578,44 +593,52 @@ pub module Rocket() {
     };
     rf := b::update(UInt[32], 31, 5, rf, ~rf_waddr, rf_wdata, rf_wen && rf_waddr != 0);
 
-    // The hazards of the decode stage.
-    let t_rs1 = id_ctrl.rxs1 && id_raddr[0] != 0;
-    let t_rs2 = id_ctrl.rxs2 && id_raddr[1] != 0;
-    let t_rd = id_ctrl.wxd && id_waddr != 0;
-    let hazard = hits(t_rs1, id_raddr[0], t_rs2, id_raddr[1], t_rd, id_waddr, ex_waddr);
-    // The scoreboard reads 0 for x0.
-    let sboard_read = sboard & 0xFFFFFFFE;
-    let id_sboard_hazard = (t_rs1 && pending(sboard_read, ll_wen, ll_waddr, id_raddr[0]))
-        || (t_rs2 && pending(sboard_read, ll_wen, ll_waddr, id_raddr[1]))
-        || (t_rd && pending(sboard_read, ll_wen, ll_waddr, id_waddr));
+    // The hazards of the decode stage: a register that the instruction reads or writes, and that a
+    // later stage writes and cannot bypass yet.
+    let hazard_targets = [
+        b::Valid[isa::RegisterIndex](id_raddr[0], id_ctrl.rxs1 && id_raddr[0] != 0),
+        b::Valid[isa::RegisterIndex](id_raddr[1], id_ctrl.rxs2 && id_raddr[1] != 0),
+        b::Valid[isa::RegisterIndex](id_waddr, id_ctrl.wxd && id_waddr != 0),
+    ];
     let ex_cannot_bypass = csr::is_command(ex_ctrl.csr) || ex_ctrl.jalr || ex_ctrl.mem_val
         || ex_ctrl.mul || ex_ctrl.div || ex_ctrl.fp || ex_ctrl.rocc;
-    let data_hazard_ex = ex_ctrl.wxd && hazard;
+    let data_hazard_ex = ex_ctrl.wxd && hits(hazard_targets, ex_waddr);
     let id_ex_hazard = ex_reg.valid && data_hazard_ex && ex_cannot_bypass;
     let mem_cannot_bypass = csr::is_command(mem_ctrl.csr)
         || (mem_ctrl.mem_val && mem_reg.slow_bypass) || mem_ctrl.mul || mem_ctrl.div || mem_ctrl.fp
         || mem_ctrl.rocc || mem_ctrl.vec;
-    let data_hazard_mem = mem_ctrl.wxd
-        && hits(t_rs1, id_raddr[0], t_rs2, id_raddr[1], t_rd, id_waddr, mem_waddr);
+    let data_hazard_mem = mem_ctrl.wxd && hits(hazard_targets, mem_waddr);
     let id_mem_hazard = mem_reg.valid && data_hazard_mem && mem_cannot_bypass;
     let id_load_use = mem_reg.valid && data_hazard_mem && mem_ctrl.mem_val;
-    let data_hazard_wb = wb_ctrl.wxd
-        && hits(t_rs1, id_raddr[0], t_rs2, id_raddr[1], t_rd, id_waddr, wb_waddr);
+    let data_hazard_wb = wb_ctrl.wxd && hits(hazard_targets, wb_waddr);
     let id_wb_hazard = wb_reg.valid && data_hazard_wb && wb_set_sboard;
+
+    // The scoreboard of the late writes: a write-back that the divider or a missed load finishes
+    // later sets the bit of its register, and the late write clears it. The decode stage reads it
+    // after the clear of this cycle. The bit of x0 reads 0.
+    let sboard_read = sboard[isa::REGISTERS - 1:1] ## false;
+    let clear_mask = if (ll_wen) { 1.u(isa::REGISTERS) << ll_waddr } else { 0 };
+    let sboard_cleared = sboard_read & ~clear_mask;
+    let id_sboard_hazard = any_in(hazard_targets, sboard_cleared);
 
     // The data cache counts as blocked from a refused request until the cycle after a grant.
     let dcache_blocked = dcache_blocked_reg && !io_dmem_perf_grant;
-    dcache_blocked_reg := !io_dmem_req_ready && dmem_clock_enabled && !io_dmem_perf_grant
-        && (dcache_blocked_reg || io_dmem_req_valid || io_dmem_s2_nack);
     let rocc_cmd_valid = wb_reg.valid && wb_ctrl.rocc && !replay_wb_common;
-    rocc_blocked := !wb_xcpt && !rocc_cmd_ready && (rocc_cmd_valid || rocc_blocked);
+    let id_div_busy = !(div.req_ready || (div.resp.valid && !wb_wxd)) || div_req_valid;
 
-    let ctrl_stalld = id_ex_hazard || id_mem_hazard || id_wb_hazard || id_sboard_hazard
+    // The stall of the decode stage, one cause on each line.
+    let ctrl_stalld = id_ex_hazard
+        || id_mem_hazard
+        || id_wb_hazard
+        || id_sboard_hazard
         || (csr.single_step && (ex_reg.valid || mem_reg.valid || wb_reg.valid))
         || (id_ctrl.mem_val && dcache_blocked)
         || (id_ctrl.rocc && rocc_blocked)
-        || (id_ctrl.div && (!(div.req_ready || (div.resp.valid && !wb_wxd)) || div_req_valid)) || id_do_fence
-        || csr.csr_stall || id_reg_pause || trace_stall;
+        || (id_ctrl.div && id_div_busy)
+        || id_do_fence
+        || csr.csr_stall
+        || id_reg_pause
+        || trace_stall;
     let ctrl_killd = !ibuf.inst.valid || id.replay || take_pc || ctrl_stalld || csr.interrupt.valid;
 
     let fetch_xcpt = ibuf::FrontendExceptions(io_imem_resp_bits_xcpt_pf_inst, io_imem_resp_bits_xcpt_gf_inst, io_imem_resp_bits_xcpt_ae_inst);
@@ -630,6 +653,9 @@ pub module Rocket() {
     id_reg_pause := !unpause && ((!ctrl_killd && id_ctrl.fence && id_fence_succ == 0) || id_reg_pause);
     id_reg_fence := (!ctrl_killd && id_fence_next) || (id_mem_busy && id_reg_fence);
     imem_might_request_reg := ex_pc_valid || mem_pc_valid || csr.custom_csrs[0].value[1];
+    dcache_blocked_reg := !io_dmem_req_ready && dmem_clock_enabled && !io_dmem_perf_grant
+        && (dcache_blocked_reg || io_dmem_req_valid || io_dmem_s2_nack);
+    rocc_blocked := !wb_xcpt && !rocc_cmd_ready && (rocc_cmd_valid || rocc_blocked);
 
     // The execute stage takes the instruction of the decode stage. An exception gives the ALU the
     // inputs of the value of `mtval`: the instruction, the PC, or the PC of its second half.
@@ -785,12 +811,9 @@ pub module Rocket() {
     };
     wb_ctrl := if (mem_pc_valid) { mem_ctrl } else { wb_ctrl };
 
-    // The scoreboard of the late writes: a write-back that the divider or a missed load finishes
-    // later sets the bit of its register, and the late write clears it.
-    let clear_mask = if (ll_wen) { 1.u(32) << ll_waddr } else { 0 };
     let set_en = wb_set_sboard && wb_wen;
-    let set_mask = if (set_en) { 1.u(32) << wb_waddr } else { 0 };
-    sboard := if (ll_wen || set_en) { (sboard_read & ~clear_mask) | set_mask } else { sboard };
+    let set_mask = if (set_en) { 1.u(isa::REGISTERS) << wb_waddr } else { 0 };
+    sboard := if (ll_wen || set_en) { sboard_cleared | set_mask } else { sboard };
 
     // The CSR file.
     let tval_dmem_addr = !wb_reg.xcpt;
