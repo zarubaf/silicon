@@ -113,7 +113,8 @@ tie subject dmem_back$s2_xcpt$gf_ld 0
 tie subject dmem_back$s2_xcpt$gf_st 0
 tie subject dmem_back$clock_enabled 1
 tie subject dmem_back$perf$release 0
-# Neither form reads the other inputs.
+# Neither form reads the other inputs. A tie of such an input hides a later read of it: a map line
+# for an input that the proof leaves free is #982.
 tie subject dmem_back$s2_nack_cause_raw 0
 tie subject dmem_back$s2_uncached 0
 tie subject dmem_back$s2_paddr 0
