@@ -21,8 +21,8 @@ const DCACHE_TAG_BITS: Nat = config::CORE_TAG_BITS + b::index_width(config::DCAC
 type DCacheTag = UInt[DCACHE_TAG_BITS];
 
 // The code of a memory operation: the constants `M_*` of src/main/scala/rocket/Consts.scala
-// (BSD-3-Clause), with the upstream value as the tag. The enum has the codes that the decode of
-// `Rocket` gives. Upstream also names the code of `Hlvx` `M_FLUSH`.
+// (BSD-3-Clause), with the upstream value as the tag. The enum has the codes that the decode and
+// the core of `Rocket` name. Upstream also names the code of `Hlvx` `M_FLUSH`.
 pub enum MemoryCommand: UInt[5] {
     Xrd = 0,
     Xwr = 1,
