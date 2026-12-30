@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
 // A member of the package `rocket`, ported from Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
-// The package `rocket`, version 0.1.0: modules of the Rocket core, ported from the algorithm of their
-// public Chisel source. Each section names its upstream file and the license of that file.
+// The package `rocket`, version 0.1.0: modules of the Rocket core, ported from the algorithm of
+// their public Chisel source. Each section names its upstream file and the license of that file.
 // `../NOTICE` holds the upstream licenses. `README.md` states what each port keeps and what is
 // proven.
 import base as b;
@@ -21,11 +21,13 @@ const BYPASS_INDEX_BITS: Nat = b::index_width(BYPASS_SOURCES);
 type BypassIndex = UInt[BYPASS_INDEX_BITS];
 // The bits of a register read above the bits that share a register with a bypass index.
 type OperandMsb = UInt[config::XLEN - BYPASS_INDEX_BITS];
-
 // The registers that an instruction in decode reads or writes, `hazard_targets` upstream: `rs1`,
 // `rs2`, and `rd`.
 const HAZARD_TARGETS: Nat = 3;
 type HazardTargets = [b::Valid[isa::RegisterIndex]; HAZARD_TARGETS];
+// The size of a word of 32 bits as a memory access: the base-2 logarithm of its 4 bytes. The
+// bypass of the load data holds a whole word (`fastLoadWord`), so a smaller load cannot use it.
+const WORD_SIZE: hellacache::Size = 2;
 
 // The registers of the execute stage, `ex_reg_*` upstream, with the fields that this configuration
 // reads.
@@ -104,6 +106,14 @@ struct Operand {
     msb: OperandMsb,
 }
 
+// The tag of a request of the core to the data cache, `ex_dcache_tag` upstream: whether the load
+// writes a floating-point register, and the register that it writes.
+// TODO(#954): a field cannot state its bit position, so the fields go from the bit 0 up.
+struct CoreTag {
+    fp: Bool,
+    waddr: isa::RegisterIndex,
+}
+
 // What an exception of a stage before the write-back writes to `mtval`: an address
 // (`tval_any_addr` upstream) or the bits of the instruction (`tval_inst`). The ALU computed it.
 struct TvalSource {
@@ -111,13 +121,10 @@ struct TvalSource {
     inst: Bool,
 }
 
-// Whether the format `sel` is `format`, and whether the memory command `cmd` is `command`. An enum
-// has no `==`, so the compare reads the tags.
-fn is_format(sel: decode::ImmSel, format: decode::ImmSel) -> Bool {
-    return reinterpret(UInt[3], sel) == reinterpret(UInt[3], format);
-}
-fn is_cmd(cmd: hellacache::MemoryCommand, command: hellacache::MemoryCommand) -> Bool {
-    return reinterpret(UInt[5], cmd) == reinterpret(UInt[5], command);
+// A late write of the register file: its data and its register.
+struct LLWB {
+    data: config::XWord,
+    tag: isa::RegisterIndex,
 }
 
 // Whether the CSR command `c` sets or clears bits. With `rs1` x0, such an instruction only reads.
@@ -130,31 +137,69 @@ fn sets_or_clears(c: csr::CSRCommand) -> Bool {
     };
 }
 
-// The immediate of an instruction in the format `sel`: the Chisel object `ImmGen`.
-fn imm_gen(sel: decode::ImmSel, inst: UInt[32]) -> UInt[32] {
-    let is_s = is_format(sel, decode::ImmSel::S);
-    let is_sb = is_format(sel, decode::ImmSel::SB);
-    let is_u = is_format(sel, decode::ImmSel::U);
-    let is_uj = is_format(sel, decode::ImmSel::UJ);
-    let is_i = is_format(sel, decode::ImmSel::I);
-    let is_z = is_format(sel, decode::ImmSel::Z);
-    let sign = !is_z && inst[31];
-    let sign_bits: UInt[11] = if (sign) { 0x7FF } else { 0 };
-    let b30_20 = if (is_u) { inst[30:20] } else { sign_bits };
-    let b19_12 = if (!is_u && !is_uj) { sign_bits[7:0] } else { inst[19:12] };
-    let b11 = if (is_u || is_z) { false } else { if (is_uj) { inst[20] } else { if (is_sb) { inst[7] } else { sign } } };
-    let b10_5 = if (is_u || is_z) { 0 } else { inst[30:25] };
-    let b4_1 = if (is_u) {
-        0
-    } else {
-        if (is_s || is_sb) { inst[11:8] } else { if (is_z) { inst[19:16] } else { inst[24:21] } }
+// The CSR command of the write-back stage, `CSR.maskCmd` upstream: an empty stage clears the bit 2
+// of its command.
+fn mask_cmd(valid: Bool, cmd: csr::CSRCommand) -> csr::CSRCommand {
+    let code = reinterpret(UInt[data_bits(csr::CSRCommand)], cmd);
+    return reinterpret(csr::CSRCommand, (valid && code[2]) ## code[1:0]);
+}
+
+// Whether the memory command `cmd` fences the TLB or flushes the data cache. The size of such a
+// request holds whether `rs2` and `rs1` are other than x0.
+// TODO(#936): one arm for the four commands.
+fn is_fence_cmd(cmd: hellacache::MemoryCommand) -> Bool {
+    return match (cmd) {
+        hellacache::MemoryCommand::Sfence => true,
+        hellacache::MemoryCommand::Hfencev => true,
+        hellacache::MemoryCommand::Hfenceg => true,
+        hellacache::MemoryCommand::FlushAll => true,
+        _ => false,
     };
-    let b0 = if (is_s) { inst[7] } else { if (is_i) { inst[20] } else { is_z && inst[15] } };
+}
+
+// The size of an instruction in bytes: 2 for a compressed instruction, else 4.
+fn inst_bytes(rvc: Bool) -> config::XWord {
+    return if (rvc) { 2 } else { 4 };
+}
+
+// The immediate of an instruction in the format `sel`: the Chisel object `ImmGen`. Each part is a
+// field of the instruction, the sign, or 0, by the format. A code with no variant takes `_`.
+// TODO(#936): one arm for two formats with one value.
+fn imm_gen(sel: decode::ImmSel, inst: isa::InstructionWord) -> config::XWord {
+    let sign = match (sel) { decode::ImmSel::Z => false, _ => inst[31] };
+    let fill: UInt[11] = if (sign) { 0x7FF } else { 0 };
+    let b30_20 = match (sel) { decode::ImmSel::U => inst[30:20], _ => fill };
+    let b19_12 = match (sel) {
+        decode::ImmSel::U => inst[19:12],
+        decode::ImmSel::UJ => inst[19:12],
+        _ => fill[7:0],
+    };
+    let b11 = match (sel) {
+        decode::ImmSel::U => false,
+        decode::ImmSel::Z => false,
+        decode::ImmSel::UJ => inst[20],
+        decode::ImmSel::SB => inst[7],
+        _ => sign,
+    };
+    let b10_5 = match (sel) { decode::ImmSel::U => 0, decode::ImmSel::Z => 0, _ => inst[30:25] };
+    let b4_1 = match (sel) {
+        decode::ImmSel::U => 0,
+        decode::ImmSel::S => inst[11:8],
+        decode::ImmSel::SB => inst[11:8],
+        decode::ImmSel::Z => inst[19:16],
+        _ => inst[24:21],
+    };
+    let b0 = match (sel) {
+        decode::ImmSel::S => inst[7],
+        decode::ImmSel::I => inst[20],
+        decode::ImmSel::Z => inst[15],
+        _ => false,
+    };
     return sign ## b30_20 ## b19_12 ## b11 ## b10_5 ## b4_1 ## b0;
 }
 
 // The data of a store in each byte lane: the Chisel `StoreGen(size, 0, data, 4).data`.
-fn store_data(size: UInt[2], x: UInt[32]) -> UInt[32] {
+fn store_data(size: hellacache::Size, x: hellacache::Data) -> hellacache::Data {
     let byte = x[7:0];
     let half = x[15:0];
     return match (size) {
@@ -166,8 +211,9 @@ fn store_data(size: UInt[2], x: UInt[32]) -> UInt[32] {
 
 // A read of the register file `rf` at `addr`, with the write of this cycle bypassed. The word of
 // `xN` is `rf[~N]`.
-fn rf_read(rf: [UInt[32]; 31], wen: Bool, waddr: UInt[5], wdata: UInt[32], addr: UInt[5]) -> UInt[32] {
-    let stored = b::select_or(UInt[32], 31, 5, rf, ~addr, 0);
+fn rf_read(rf: [config::XWord; isa::REGISTERS - 1], wen: Bool, waddr: isa::RegisterIndex,
+    wdata: config::XWord, addr: isa::RegisterIndex) -> config::XWord {
+    let stored = b::select_or(rf, ~addr, 0);
     return if (wen && waddr != 0 && waddr == addr) { wdata } else { stored };
 }
 
@@ -269,14 +315,14 @@ fn tval_source(cause: config::XWord) -> TvalSource {
 fn ptw_pmp_out(comptime i: Nat, entry: pmp::PMP) -> () {
     let name = "io_ptw_pmp_" + str(i);
     output o_l: Bool as name + "_cfg_l";
-    output o_a: UInt[2] as name + "_cfg_a";
+    output o_a: UInt[data_bits(pmp::PMPAddressMatch)] as name + "_cfg_a";
     output o_x: Bool as name + "_cfg_x";
     output o_w: Bool as name + "_cfg_w";
     output o_r: Bool as name + "_cfg_r";
-    output o_addr: UInt[30] as name + "_addr";
-    output o_mask: UInt[32] as name + "_mask";
+    output o_addr: UInt[config::PADDR_BITS - pmp::ADDRESS_SHIFT] as name + "_addr";
+    output o_mask: config::PAddr as name + "_mask";
     o_l := entry.cfg.l;
-    o_a := reinterpret(UInt[2], entry.cfg.a);
+    o_a := reinterpret(UInt[data_bits(pmp::PMPAddressMatch)], entry.cfg.a);
     o_x := entry.cfg.x;
     o_w := entry.cfg.w;
     o_r := entry.cfg.r;
@@ -292,28 +338,29 @@ fn ptw_pmp_out(comptime i: Nat, entry: pmp::PMP) -> () {
 module LLWBArbiter() domains() {
     output io_in_0_ready: Bool;
     input io_in_0_valid: Bool;
-    input io_in_0_bits_data: UInt[32];
-    input io_in_0_bits_tag: UInt[5];
+    input io_in_0_bits_data: config::XWord;
+    input io_in_0_bits_tag: isa::RegisterIndex;
     input io_out_ready: Bool;
     output io_out_valid: Bool;
-    output io_out_bits_data: UInt[32];
-    output io_out_bits_tag: UInt[5];
-    let none = b::Valid[UInt[37]](0, false);
-    let inputs = [b::Valid[UInt[37]](io_in_0_bits_data ## io_in_0_bits_tag, io_in_0_valid), none, none];
-    let a = util::priority_arbiter(UInt[37], 3, inputs, io_out_ready);
+    output io_out_bits_data: config::XWord;
+    output io_out_bits_tag: isa::RegisterIndex;
+    let div_wb = b::Valid[LLWB](LLWB(io_in_0_bits_data, io_in_0_bits_tag), io_in_0_valid);
+    let off = b::Valid[LLWB]();
+    let a = util::priority_arbiter(LLWB, 3, [div_wb, off, off], io_out_ready);
     io_in_0_ready := a.ready[0];
     io_out_valid := a.out.valid;
-    io_out_bits_data := a.out.data[36:5];
-    io_out_bits_tag := a.out.data[4:0];
+    io_out_bits_data := a.out.data.data;
+    io_out_bits_tag := a.out.data.tag;
 }
 
 // The core of `TinyRocketConfig`: a pipeline of five stages (fetch in the front end, decode,
 // execute, memory, write-back), as the Chisel class `Rocket` builds it for this configuration.
 //
-// The ports are those of the reference module `Rocket`; the other ports of the Chisel class come in a
-// later version. The inputs of the Chisel class that the core reads and that the reference does not
-// have are constants here, with the value that the tile gives them in this configuration: no FPU, no
-// RoCC, no vector unit, no hypervisor, a data cache with its clock always on, and no trace stall.
+// The ports are those of the reference module `Rocket`; the other ports of the Chisel class come in
+// a later version. The inputs of the Chisel class that the core reads and that the reference does
+// not have are constants here, with the value that the tile gives them in this configuration: no
+// FPU, no RoCC, no vector unit, no hypervisor, a data cache with its clock always on, and no trace
+// stall.
 //
 // The registers have the upstream names. Each of the execute, memory, and write-back stages has one
 // `IntCtrlSigs` register, as upstream, and one record register for its other registers. Such a
@@ -322,18 +369,18 @@ module LLWBArbiter() domains() {
 // `IntCtrlSigs` that nothing reads from the reference. The Silicon backend keeps them, because each
 // one holds its own value when its stage takes nothing, so its only reader is itself.
 pub module Rocket() {
-    input io_hartid: UInt[1];
+    input io_hartid: UInt[config::HART_ID_BITS];
     input io_interrupts_debug: Bool;
     input io_interrupts_mtip: Bool;
     input io_interrupts_msip: Bool;
     input io_interrupts_meip: Bool;
     output io_imem_might_request: Bool;
     output io_imem_req_valid: Bool;
-    output io_imem_req_bits_pc: UInt[32];
+    output io_imem_req_bits_pc: config::XWord;
     output io_imem_req_bits_speculative: Bool;
     output io_imem_resp_ready: Bool;
     input io_imem_resp_valid: Bool;
-    input io_imem_resp_bits_pc: UInt[32];
+    input io_imem_resp_bits_pc: config::XWord;
     input io_imem_resp_bits_data: UInt[32];
     input io_imem_resp_bits_xcpt_pf_inst: Bool;
     input io_imem_resp_bits_xcpt_gf_inst: Bool;
@@ -344,21 +391,21 @@ pub module Rocket() {
     output io_imem_flush_icache: Bool;
     input io_dmem_req_ready: Bool;
     output io_dmem_req_valid: Bool;
-    output io_dmem_req_bits_addr: UInt[32];
-    output io_dmem_req_bits_tag: UInt[7];
-    output io_dmem_req_bits_cmd: UInt[5];
-    output io_dmem_req_bits_size: UInt[2];
+    output io_dmem_req_bits_addr: config::PAddr;
+    output io_dmem_req_bits_tag: hellacache::DCacheTag;
+    output io_dmem_req_bits_cmd: UInt[data_bits(hellacache::MemoryCommand)];
+    output io_dmem_req_bits_size: hellacache::Size;
     output io_dmem_req_bits_signed: Bool;
     output io_dmem_req_bits_dv: Bool;
     output io_dmem_s1_kill: Bool;
-    output io_dmem_s1_data_data: UInt[32];
+    output io_dmem_s1_data_data: hellacache::Data;
     input io_dmem_s2_nack: Bool;
     input io_dmem_resp_valid: Bool;
-    input io_dmem_resp_bits_tag: UInt[7];
-    input io_dmem_resp_bits_data: UInt[32];
+    input io_dmem_resp_bits_tag: hellacache::DCacheTag;
+    input io_dmem_resp_bits_data: hellacache::Data;
     input io_dmem_resp_bits_replay: Bool;
     input io_dmem_resp_bits_has_data: Bool;
-    input io_dmem_resp_bits_data_word_bypass: UInt[32];
+    input io_dmem_resp_bits_data_word_bypass: hellacache::Data;
     input io_dmem_replay_next: Bool;
     input io_dmem_s2_xcpt_ma_ld: Bool;
     input io_dmem_s2_xcpt_ma_st: Bool;
@@ -369,7 +416,7 @@ pub module Rocket() {
     input io_dmem_ordered: Bool;
     input io_dmem_perf_grant: Bool;
     output io_ptw_status_debug: Bool;
-    output io_ptw_customCSRs_csrs_0_value: UInt[32];
+    output io_ptw_customCSRs_csrs_0_value: config::XWord;
     output io_wfi: Bool;
 
     // The inputs of the Chisel class that this port does not have yet, with the values of this
@@ -379,7 +426,7 @@ pub module Rocket() {
     let dmem_clock_enabled = true;
     let dmem_perf_release = false;
     let rocc_cmd_ready = false;
-    let fpu_toint_data = 0.u(32);
+    let fpu_toint_data: config::XWord = 0;
     let trace_stall = false;
 
     // The registers of the decode stage.
@@ -407,7 +454,7 @@ pub module Rocket() {
     reg rocc_blocked: Bool = _;
     // The register file: 31 words for `x1` to `x31`. The register `xN` is the word `31 - N`, the
     // index `~N` of the Chisel `RegFile`, so each word pairs with the word of the reference memory.
-    reg rf: [UInt[32]; 31] = _;
+    reg rf: [config::XWord; isa::REGISTERS - 1] = _;
 
     instance ibuf = ibuf::IBuf();
     instance csr = csr::CSRFile();
@@ -424,7 +471,8 @@ pub module Rocket() {
     let id_ctrl = decode::decode_completed(id_inst);
     let id_raddr = [id.inst.rs1, id.inst.rs2];
     let id_waddr = id.inst.rd;
-    let misa = csr.status.isa;
+    let misa = reinterpret(csr::MisaBits, csr.status.isa);
+    let id_csr_decode = csr.decode[0];
     let id_csr_en = csr::writes(id_ctrl.csr);
     let id_system_insn = csr::is_system(id_ctrl.csr);
     let id_csr_ren = sets_or_clears(id_ctrl.csr) && id_raddr[0] == 0;
@@ -433,20 +481,24 @@ pub module Rocket() {
     } else {
         if (id_csr_ren) { csr::CSRCommand::Read } else { id_ctrl.csr }
     };
-    let id_csr_flush = id_system_insn || (id_csr_en && !id_csr_ren && csr.decode[0].write_flush);
-    let write_illegal = !id_csr_ren && csr.decode[0].write_illegal;
-    let id_illegal_insn = !id_ctrl.legal || ((id_ctrl.mul || id_ctrl.div) && !misa[12])
-        || (id_ctrl.amo && !misa[0])
-        || (id_rvc && !misa[2]) || (id_csr_en && (csr.decode[0].read_illegal || write_illegal))
-        || (!id_rvc && id_system_insn && csr.decode[0].system_illegal);
-    let id_virtual_insn = id_ctrl.legal && ((id_csr_en && !write_illegal && csr.decode[0].virtual_access_illegal)
-        || (!id_rvc && id_system_insn && csr.decode[0].virtual_system_illegal));
+    let id_csr_flush = id_system_insn || (id_csr_en && !id_csr_ren && id_csr_decode.write_flush);
+    let write_illegal = !id_csr_ren && id_csr_decode.write_illegal;
+    let id_illegal_insn = !id_ctrl.legal
+        || ((id_ctrl.mul || id_ctrl.div) && !misa.m)
+        || (id_ctrl.amo && !misa.a)
+        || (id_rvc && !misa.c)
+        || (id_csr_en && (id_csr_decode.read_illegal || write_illegal))
+        || (!id_rvc && id_system_insn && id_csr_decode.system_illegal);
+    let id_virtual_insn = id_ctrl.legal
+        && ((id_csr_en && !write_illegal && id_csr_decode.virtual_access_illegal)
+            || (!id_rvc && id_system_insn && id_csr_decode.virtual_system_illegal));
     let id_amo_aq = isa::aq(id_inst);
     let id_amo_rl = isa::rl(id_inst);
     let id_fence_succ = id_inst[23:20];
     let id_fence_next = id_ctrl.fence || (id_ctrl.amo && id_amo_aq);
     let id_mem_busy = !io_dmem_ordered || io_dmem_req_valid;
-    let id_do_fence = id_mem_busy && ((id_ctrl.amo && id_amo_rl) || id_ctrl.fence_i || (id_reg_fence && (id_ctrl.mem_val || id_ctrl.rocc)));
+    let id_do_fence = id_mem_busy && ((id_ctrl.amo && id_amo_rl) || id_ctrl.fence_i
+        || (id_reg_fence && (id_ctrl.mem_val || id_ctrl.rocc)));
 
     bpu.status_debug := csr.status.debug;
     bpu.bp := csr.bp;
@@ -498,7 +550,7 @@ pub module Rocket() {
         _ => 0,
     };
     let ex_op2 = match (ex_ctrl.sel_alu2) {
-        decode::Alu2Sel::Size => if (ex_reg.rvc) { 2 } else { 4 },
+        decode::Alu2Sel::Size => inst_bytes(ex_reg.rvc),
         decode::Alu2Sel::Rs2 => ex_rs[1],
         decode::Alu2Sel::Imm => ex_imm,
         _ => 0,
@@ -522,8 +574,10 @@ pub module Rocket() {
         || (ex_ctrl.div && !div.req_ready);
     let replay_ex_load_use = wb_dcache_miss && ex_reg.load_use;
     let replay_ex = ex_reg.replay || (ex_reg.valid && (replay_ex_structural || replay_ex_load_use));
-    let ex_slow_bypass = is_cmd(ex_ctrl.mem_cmd, hellacache::MemoryCommand::Xsc)
-        || ex_reg.mem_size < 2;
+    let ex_slow_bypass = match (ex_ctrl.mem_cmd) {
+        hellacache::MemoryCommand::Xsc => true,
+        _ => ex_reg.mem_size < WORD_SIZE,
+    };
     let ex_xcpt = ex_reg.xcpt_interrupt || ex_reg.xcpt;
 
     // The memory stage.
@@ -534,18 +588,19 @@ pub module Rocket() {
         if (mem_ctrl.jal) {
             imm_gen(decode::ImmSel::UJ, mem_reg.inst)
         } else {
-            if (mem_reg.rvc) { 2 } else { 4 }
+            inst_bytes(mem_reg.rvc)
         }
     };
     let mem_br_target = mem_reg.pc +% mem_br_offset;
     let mem_npc_full = if (mem_ctrl.jalr) { mem_reg.wdata } else { mem_br_target };
-    let mem_npc = mem_npc_full & 0xFFFFFFFE;
+    // An instruction starts at an even address, so the next PC has the bit 0 clear.
+    let mem_npc = mem_npc_full[config::XLEN - 1:1] ## false;
     let mem_wrong_npc = if (ex_pc_valid) {
         mem_npc != ex_reg.pc
     } else {
         if (ibuf.inst.valid || io_imem_resp_valid) { mem_npc != ibuf.pc } else { true }
     };
-    let mem_npc_misaligned = !misa[2] && mem_npc[1];
+    let mem_npc_misaligned = !misa.c && mem_npc[1];
     let mem_int_wdata = if (!mem_reg.xcpt && (mem_ctrl.jalr != mem_npc_misaligned)) {
         mem_br_target
     } else {
@@ -603,8 +658,9 @@ pub module Rocket() {
 
     // The writes of the register file: the late writes of the arbiter and of a replayed load, and
     // the write of the write-back stage.
-    let dmem_resp_xpu = !io_dmem_resp_bits_tag[0];
-    let dmem_resp_waddr = io_dmem_resp_bits_tag[5:1];
+    let dmem_resp_tag = reinterpret(CoreTag,
+        resize(UInt[config::CORE_TAG_BITS], io_dmem_resp_bits_tag));
+    let dmem_resp_xpu = !dmem_resp_tag.fp;
     let dmem_resp_valid = io_dmem_resp_valid && io_dmem_resp_bits_has_data;
     let dmem_resp_replay = dmem_resp_valid && io_dmem_resp_bits_replay;
     let ll_replay = dmem_resp_replay && dmem_resp_xpu;
@@ -614,7 +670,7 @@ pub module Rocket() {
     ll_arb.io_out_ready := !wb_wxd && !ll_replay;
     div.resp_ready := ll_arb.io_in_0_ready;
     let ll_wdata = ll_arb.io_out_bits_data;
-    let ll_waddr = if (ll_replay) { dmem_resp_waddr } else { ll_arb.io_out_bits_tag };
+    let ll_waddr = if (ll_replay) { dmem_resp_tag.waddr } else { ll_arb.io_out_bits_tag };
     let ll_wen = ll_replay || (!wb_wxd && ll_arb.io_out_valid);
 
     let wb_valid = wb_reg.valid && !replay_wb && !wb_xcpt.valid;
@@ -630,7 +686,7 @@ pub module Rocket() {
             if (csr::is_command(wb_ctrl.csr)) { csr.rw_rdata } else { wb_reg.wdata }
         }
     };
-    rf := b::update(UInt[32], 31, 5, rf, ~rf_waddr, rf_wdata, rf_wen && rf_waddr != 0);
+    rf := b::update(rf, ~rf_waddr, rf_wdata, rf_wen && rf_waddr != 0);
 
     // The hazards of the decode stage: a register that the instruction reads or writes, and that a
     // later stage writes and cannot bypass yet.
@@ -680,8 +736,17 @@ pub module Rocket() {
         || trace_stall;
     let ctrl_killd = !ibuf.inst.valid || id.replay || take_pc || ctrl_stalld || csr.interrupt.valid;
 
-    let fetch_xcpt = ibuf::FrontendExceptions(io_imem_resp_bits_xcpt_pf_inst, io_imem_resp_bits_xcpt_gf_inst, io_imem_resp_bits_xcpt_ae_inst);
-    let fetched = ibuf::FrontendResp(io_imem_resp_bits_pc, io_imem_resp_bits_data, fetch_xcpt, io_imem_resp_bits_replay);
+    let fetch_xcpt = ibuf::FrontendExceptions {
+        pf: io_imem_resp_bits_xcpt_pf_inst,
+        gf: io_imem_resp_bits_xcpt_gf_inst,
+        ae: io_imem_resp_bits_xcpt_ae_inst,
+    };
+    let fetched = ibuf::FrontendResp {
+        pc: io_imem_resp_bits_pc,
+        data: io_imem_resp_bits_data,
+        xcpt: fetch_xcpt,
+        replay: io_imem_resp_bits_replay,
+    };
     ibuf.imem := b::Valid[ibuf::FrontendResp](fetched, io_imem_resp_valid);
     ibuf.kill := take_pc;
     ibuf.inst_ready := !ctrl_stalld;
@@ -689,7 +754,8 @@ pub module Rocket() {
     // The registers of the decode stage. A release of the data cache, a take of the PC, and each
     // 32nd cycle end a pause.
     let unpause = csr.time[4:0] == 0 || csr.inhibit_cycle || dmem_perf_release || take_pc;
-    id_reg_pause := !unpause && ((!ctrl_killd && id_ctrl.fence && id_fence_succ == 0) || id_reg_pause);
+    let id_pause = !ctrl_killd && id_ctrl.fence && id_fence_succ == 0;
+    id_reg_pause := !unpause && (id_pause || id_reg_pause);
     id_reg_fence := (!ctrl_killd && id_fence_next) || (id_mem_busy && id_reg_fence);
     imem_might_request_reg := ex_pc_valid || mem_pc_valid || csr.custom_csrs[0].value[1];
     dcache_blocked_reg := !io_dmem_req_ready && dmem_clock_enabled && !io_dmem_perf_grant
@@ -697,42 +763,34 @@ pub module Rocket() {
     rocc_blocked := !wb_xcpt.valid && !rocc_cmd_ready && (rocc_cmd_valid || rocc_blocked);
 
     // The execute stage takes the instruction of the decode stage. An exception gives the ALU the
-    // inputs of the value of `mtval`: the instruction, the PC, or the PC of its second half.
+    // inputs of the value of `mtval`: the PC of a breakpoint or of a fault of the first half, the
+    // PC of the second half for a fault of that half, and else the bits of the instruction in the
+    // first operand.
     let id_take = !ctrl_killd;
     let xcpt_pc = bpu.xcpt.fetch || xcpt0;
-    let sel_alu1 = if (id_xcpt.valid) {
-        if (xcpt_pc || xcpt1) { decode::Alu1Sel::Pc } else { decode::Alu1Sel::Rs1 }
-    } else {
-        id_ctrl.sel_alu1
+    let sel_alu1 = if (xcpt_pc || xcpt1) { decode::Alu1Sel::Pc } else { decode::Alu1Sel::Rs1 };
+    let sel_alu2 = if (xcpt1 && !xcpt_pc) { decode::Alu2Sel::Size } else { decode::Alu2Sel::Zero };
+    // In a virtual mode, SFENCE.VMA fences the guest.
+    let id_sfence = match (id_ctrl.mem_cmd) {
+        hellacache::MemoryCommand::Sfence => true,
+        _ => false,
     };
-    let sel_alu2 = if (id_xcpt.valid) {
-        if (xcpt_pc) {
-            decode::Alu2Sel::Zero
-        } else {
-            if (xcpt1) { decode::Alu2Sel::Size } else { decode::Alu2Sel::Zero }
-        }
-    } else {
-        id_ctrl.sel_alu2
-    };
-    let fence_cmd = is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::Sfence)
-        || is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::Hfencev)
-        || is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::Hfenceg)
-        || is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::FlushAll);
-    let id_mem_cmd = if (is_cmd(id_ctrl.mem_cmd, hellacache::MemoryCommand::Sfence) && csr.status.v) {
+    let id_mem_cmd = if (id_sfence && csr.status.v) {
         hellacache::MemoryCommand::Hfencev
     } else {
         id_ctrl.mem_cmd
     };
-    let alu_fn = if (id_xcpt.valid) { alu::AluFn::Add } else { id_ctrl.alu_fn };
-    let ex_ctrl_next = decode::IntCtrlSigs {
-        sel_alu2,
-        sel_alu1,
-        alu_fn,
-        mem_cmd: id_mem_cmd,
-        csr: id_csr,
-        ..id_ctrl
+    let decoded = decode::IntCtrlSigs { mem_cmd: id_mem_cmd, csr: id_csr, ..id_ctrl };
+    let ex_ctrl_next = if (id_xcpt.valid) {
+        decode::IntCtrlSigs { sel_alu2, sel_alu1, alu_fn: alu::AluFn::Add, ..decoded }
+    } else {
+        decoded
     };
-    let id_mem_size = if (fence_cmd) { (id_raddr[1] != 0) ## (id_raddr[0] != 0) } else { id_inst[13:12] };
+    let id_mem_size = if (is_fence_cmd(id_ctrl.mem_cmd)) {
+        (id_raddr[1] != 0) ## (id_raddr[0] != 0)
+    } else {
+        id_inst[13:12]
+    };
 
     // The operands of the execute stage: a bypass source, or the read of the register file, which
     // gives the data of a write in the same cycle. The read of x0 has no use: the bypass source 0
@@ -786,7 +844,9 @@ pub module Rocket() {
     let debug_jalr = ex_ctrl.jalr && csr.status.debug;
     let ex_load = ex_ctrl.mem_val && hellacache::is_read(ex_ctrl.mem_cmd);
     let ex_store = ex_ctrl.mem_val && hellacache::is_write(ex_ctrl.mem_cmd);
-    let store_size = if (ex_ctrl.rocc) { 2 } else { ex_reg.mem_size };
+    // RoCC takes a whole register.
+    let rocc_size: hellacache::Size = b::log2_ceil(config::XLEN / 8);
+    let store_size = if (ex_ctrl.rocc) { rocc_size } else { ex_reg.mem_size };
     // Only an instruction that stores `rs2` or sends it to RoCC takes its data.
     let ex_stores_rs2 = ex_ctrl.rxs2 && (ex_ctrl.mem_val || ex_ctrl.rocc);
     let mem_rs2 = if (ex_stores_rs2) { store_data(store_size, ex_rs[1]) } else { mem_reg.rs2 };
@@ -867,20 +927,23 @@ pub module Rocket() {
         meip: io_interrupts_meip,
     };
     csr.hartid := io_hartid;
-    let csr_cmd = reinterpret(csr::CSRCommand,
-        reinterpret(UInt[3], wb_ctrl.csr) & (if (wb_reg.valid) { 7 } else { 3 }));
-    csr.rw := csr::CSRAccess { cmd: csr_cmd, addr: wb_reg.inst[31:20], wdata: wb_reg.wdata };
+    csr.rw := csr::CSRAccess {
+        cmd: mask_cmd(wb_reg.valid, wb_ctrl.csr),
+        addr: wb_reg.inst[31:20],
+        wdata: wb_reg.wdata,
+    };
     csr.decode_inst := [id_inst];
-    let gva = wb_xcpt.valid && ((tval_any_addr && csr.status.v) || (tval_dmem_addr && wb_reg.hls_or_dv));
+    let gva = wb_xcpt.valid
+        && ((tval_any_addr && csr.status.v) || (tval_dmem_addr && wb_reg.hls_or_dv));
     let tval = if (tval_valid) { wb_reg.wdata } else { 0 };
     let xcpt = csr::CoreException { cause: wb_xcpt.data, tval, gva };
     csr.exception := b::Valid[csr::CoreException](xcpt, wb_xcpt.valid);
     csr.retire := wb_valid;
     csr.pc := wb_reg.pc;
-    let full_inst = wb_reg.raw_inst[1:0] == 3;
+    let full_inst = !rvc::is_compressed(wb_reg.raw_inst);
     csr.inst := [(if (full_inst) { wb_reg.inst[31:16] } else { 0 }) ## wb_reg.raw_inst[15:0]];
-    // Without a hypervisor, an FPU, a vector unit, and RoCC, these inputs of the CSR file are 0. The
-    // page table walker drives the custom CSRs with no stall and no write from outside.
+    // Without a hypervisor, an FPU, a vector unit, and RoCC, these inputs of the CSR file are 0.
+    // The page table walker drives the custom CSRs with no stall and no write from outside.
     csr.htval := 0;
     csr.mhtinst_read_pseudo := false;
     csr.fcsr_flags := b::Valid[UInt[5]](0, false);
@@ -903,8 +966,11 @@ pub module Rocket() {
     io_imem_flush_icache := wb_reg.valid && wb_ctrl.fence_i && !io_dmem_s2_nack;
     io_dmem_req_valid := ex_reg.valid && ex_ctrl.mem_val;
     io_dmem_req_bits_addr := alu.adder_out;
-    io_dmem_req_bits_tag := resize(UInt[7], ex_waddr ## ex_ctrl.fp);
-    io_dmem_req_bits_cmd := reinterpret(UInt[5], ex_ctrl.mem_cmd);
+    let ex_dcache_tag = CoreTag { fp: ex_ctrl.fp, waddr: ex_waddr };
+    io_dmem_req_bits_tag := resize(hellacache::DCacheTag,
+        reinterpret(UInt[config::CORE_TAG_BITS], ex_dcache_tag));
+    let cmd_bits = data_bits(hellacache::MemoryCommand);
+    io_dmem_req_bits_cmd := reinterpret(UInt[cmd_bits], ex_ctrl.mem_cmd);
     io_dmem_req_bits_size := ex_reg.mem_size;
     io_dmem_req_bits_signed := !ex_reg.inst[14];
     io_dmem_req_bits_dv := csr.status.dv;
