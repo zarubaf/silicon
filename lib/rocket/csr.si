@@ -25,12 +25,6 @@ pub enum CSRCommand: UInt[3] {
     Clear = 7,
 }
 
-// TODO(#942): the decode rows name the variants of `CSRCommand`, and these names go.
-const CMD_SYSTEM: CSRCommand = CSRCommand::System;
-const CMD_WRITE: CSRCommand = CSRCommand::Write;
-const CMD_SET: CSRCommand = CSRCommand::Set;
-const CMD_CLEAR: CSRCommand = CSRCommand::Clear;
-
 // Whether `c` is a command at all. A code with no variant is one too.
 fn is_command(c: CSRCommand) -> Bool {
     return match (c) {
