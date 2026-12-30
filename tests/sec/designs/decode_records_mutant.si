@@ -1,0 +1,10 @@
+// `decode_records.si` with a mutant that cannot drift from the library: the row of ADDI gives the
+// ALU function of SUB.
+import rocket as r;
+module Decode() domains() {
+    input word: UInt[32];
+    output sigs: r::IntCtrlSigs;
+    let s = r::decode_completed(word);
+    let addi = (word & 0x707F) == 0x13;
+    sigs := r::IntCtrlSigs { alu_fn: if (addi) { r::AluFn::Sub } else { s.alu_fn }, ..s };
+}

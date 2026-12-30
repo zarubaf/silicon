@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+// The decode of `Rocket` in the package `rocket` at commit 971f0e7f, before its rewrite in the
+// house style (#971). Below this header is the member `decode.si` of that commit, from its import
+// on, with the changes that `rocket_flat.si` lists for it, and the top `Decode` at the end. The
+// pair `decode_records` proves the decode of the package equal to this copy.
+import base as b;
+import rocket as r;
+
+// The decode of `Rocket`: the decode tables of src/main/scala/rocket/IDecode.scala (Apache-2.0 AND
+// BSD-3-Clause), the codes of src/main/scala/rocket/Consts.scala (BSD-3-Clause), and the
+// instruction encodings of src/main/scala/rocket/Instructions.scala, Instructions32.scala, and
+// CustomInstructions.scala (Apache-2.0 AND BSD-3-Clause).
+
+// The control signals of one instruction: the Chisel bundle `IntCtrlSigs`, with its fields in the
+// order of the Chisel source. `legal` is 0 for each encoding that no row of the table names.
+pub struct IntCtrlSigs {
+    legal: Bool,
+    fp: Bool,
+    rocc: Bool,
+    branch: Bool,
+    jal: Bool,
+    jalr: Bool,
+    rxs2: Bool,
+    rxs1: Bool,
+    sel_alu2: UInt[3],
+    sel_alu1: UInt[2],
+    sel_imm: UInt[3],
+    alu_dw: Bool,
+    alu_fn: r::AluFn,
+    mem_val: Bool,
+    mem_cmd: UInt[5],
+    rfs1: Bool,
+    rfs2: Bool,
+    rfs3: Bool,
+    wfd: Bool,
+    mul: Bool,
+    div: Bool,
+    wxd: Bool,
+    csr: UInt[3],
+    fence_i: Bool,
+    fence: Bool,
+    amo: Bool,
+    dp: Bool,
+    vec: Bool,
+}
+
+// The values of a column of the decode table. The Chisel table marks a value that does not matter
+// with `X`, and its minimizer chooses the value. The port has no free value: `ANY` and each code
+// with the suffix `_X` are 0.
+const YES: Bool = true;
+const NO: Bool = false;
+const ANY: Bool = false;
+
+// The first operand of the ALU: 0, `rs1`, or the PC.
+const A1_X: UInt[2] = 0;
+const A1_ZERO: UInt[2] = 0;
+const A1_RS1: UInt[2] = 1;
+const A1_PC: UInt[2] = 2;
+// The second operand of the ALU: 0, the size of the instruction (2 or 4), `rs2`, or the immediate.
+const A2_X: UInt[3] = 0;
+const A2_ZERO: UInt[3] = 0;
+const A2_SIZE: UInt[3] = 1;
+const A2_RS2: UInt[3] = 2;
+const A2_IMM: UInt[3] = 3;
+// The format of the immediate: S, SB (a branch), U, UJ (a jump), I, and Z (the 5-bit CSR immediate).
+const IMM_X: UInt[3] = 0;
+const IMM_S: UInt[3] = 0;
+const IMM_SB: UInt[3] = 1;
+const IMM_U: UInt[3] = 2;
+const IMM_UJ: UInt[3] = 3;
+const IMM_I: UInt[3] = 4;
+const IMM_Z: UInt[3] = 5;
+// The word width of the ALU: `DW_XPR` is the full width. The ALU of 32 bits does not read it.
+const DW_X: Bool = false;
+const DW_XPR: Bool = true;
+// The functions of the ALU with the names of the Chisel table. The multiplier and the divider read
+// the same column, and the Chisel source names their operations after the ALU codes with the same
+// value. The divider reads the low three bits.
+const FN_X: r::AluFn = r::AluFn::Add;
+const FN_ADD: r::AluFn = r::AluFn::Add;
+const FN_SL: r::AluFn = r::AluFn::Sl;
+const FN_SEQ: r::AluFn = r::AluFn::Seq;
+const FN_SNE: r::AluFn = r::AluFn::Sne;
+const FN_XOR: r::AluFn = r::AluFn::Xor;
+const FN_SR: r::AluFn = r::AluFn::Sr;
+const FN_OR: r::AluFn = r::AluFn::Or;
+const FN_AND: r::AluFn = r::AluFn::And;
+const FN_SUB: r::AluFn = r::AluFn::Sub;
+const FN_SRA: r::AluFn = r::AluFn::Sra;
+const FN_SLT: r::AluFn = r::AluFn::Slt;
+const FN_SGE: r::AluFn = r::AluFn::Sge;
+const FN_SLTU: r::AluFn = r::AluFn::Sltu;
+const FN_SGEU: r::AluFn = r::AluFn::Sgeu;
+const FN_MUL: r::AluFn = r::AluFn::Add;
+const FN_MULH: r::AluFn = r::AluFn::Sl;
+const FN_MULHSU: r::AluFn = r::AluFn::Seq;
+const FN_MULHU: r::AluFn = r::AluFn::Sne;
+const FN_DIV: r::AluFn = r::AluFn::Xor;
+const FN_DIVU: r::AluFn = r::AluFn::Sr;
+const FN_REM: r::AluFn = r::AluFn::Or;
+const FN_REMU: r::AluFn = r::AluFn::And;
+// The commands of the data cache.
+const M_X: UInt[5] = 0;
+const M_XRD: UInt[5] = 0;
+const M_XWR: UInt[5] = 1;
+const M_XA_SWAP: UInt[5] = 4;
+const M_XLR: UInt[5] = 6;
+const M_XSC: UInt[5] = 7;
+const M_XA_ADD: UInt[5] = 8;
+const M_XA_XOR: UInt[5] = 9;
+const M_XA_OR: UInt[5] = 10;
+const M_XA_AND: UInt[5] = 11;
+const M_XA_MIN: UInt[5] = 12;
+const M_XA_MAX: UInt[5] = 13;
+const M_XA_MINU: UInt[5] = 14;
+const M_XA_MAXU: UInt[5] = 15;
+const M_FLUSH_ALL: UInt[5] = 5;
+const M_HLVX: UInt[5] = 16;
+const M_PWR: UInt[5] = 17;
+const M_SFENCE: UInt[5] = 20;
+const M_HFENCEV: UInt[5] = 21;
+const M_HFENCEG: UInt[5] = 22;
+// The CSR command of an instruction, as `io_rw_cmd` of the CSR file reads it: none, a read, a system
+// instruction, a write, a set, or a clear.
+const CSR_X: UInt[3] = 0;
+const CSR_N: UInt[3] = 0;
+const CSR_R: UInt[3] = 2;
+const CSR_I: UInt[3] = reinterpret(UInt[3], r::CSRCommand::System);
+const CSR_W: UInt[3] = reinterpret(UInt[3], r::CSRCommand::Write);
+const CSR_S: UInt[3] = reinterpret(UInt[3], r::CSRCommand::Set);
+const CSR_C: UInt[3] = reinterpret(UInt[3], r::CSRCommand::Clear);
+
+// One row of the Chisel table, with its columns in the order of the table.
+fn sigs(legal: Bool, fp: Bool, rocc: Bool, branch: Bool, jal: Bool, jalr: Bool, rxs2: Bool, rxs1: Bool, sel_alu2: UInt[3],
+    sel_alu1: UInt[2], sel_imm: UInt[3], alu_dw: Bool, alu_fn: r::AluFn, mem_val: Bool, mem_cmd: UInt[5], rfs1: Bool, rfs2: Bool,
+    rfs3: Bool, wfd: Bool, mul: Bool, div: Bool, wxd: Bool, csr: UInt[3], fence_i: Bool, fence: Bool, amo: Bool,
+    dp: Bool) -> IntCtrlSigs {
+    return IntCtrlSigs(legal, fp, rocc, branch, jal, jalr, rxs2, rxs1, sel_alu2, sel_alu1, sel_imm, alu_dw, alu_fn, mem_val,
+        mem_cmd, rfs1, rfs2, rfs3, wfd, mul, div, wxd, csr, fence_i, fence, amo, dp, false);
+}
+
+// The bits of an instruction that a row compares, and their values.
+struct Encoding {
+    mask: UInt[32],
+    value: UInt[32],
+}
+
+// The major opcodes of RV32IMAC.
+const OP_LOAD: UInt[7] = 0x03;
+const OP_MISC_MEM: UInt[7] = 0x0F;
+const OP_IMM: UInt[7] = 0x13;
+const OP_AUIPC: UInt[7] = 0x17;
+const OP_STORE: UInt[7] = 0x23;
+const OP_AMO: UInt[7] = 0x2F;
+const OP_OP: UInt[7] = 0x33;
+const OP_LUI: UInt[7] = 0x37;
+const OP_BRANCH: UInt[7] = 0x63;
+const OP_JALR: UInt[7] = 0x67;
+const OP_JAL: UInt[7] = 0x6F;
+const OP_SYSTEM: UInt[7] = 0x73;
+// The R format of the base instruction set: `r_type` of the member `isa`, which is not public.
+fn r_type(opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], funct7: UInt[7]) -> UInt[32] {
+    return funct7 ## rs2 ## rs1 ## funct3 ## rd ## opcode;
+}
+
+// An encoding by its opcode only, by its opcode and `funct3`, by these and `funct7`, by the `funct5`
+// of an AMO, or by each bit.
+fn by_opcode(opcode: UInt[7]) -> Encoding {
+    return Encoding(0x7F, resize(UInt[32], opcode));
+}
+fn by_funct3(opcode: UInt[7], funct3: UInt[3]) -> Encoding {
+    return Encoding(0x707F, r_type(opcode, 0, funct3, 0, 0, 0));
+}
+fn by_funct7(opcode: UInt[7], funct3: UInt[3], funct7: UInt[7]) -> Encoding {
+    return Encoding(0xFE00707F, r_type(opcode, 0, funct3, 0, 0, funct7));
+}
+fn by_funct5(funct5: UInt[5]) -> Encoding {
+    return Encoding(0xF800707F, r_type(OP_AMO, 0, 2, 0, 0, funct5 ## 0.u(2)));
+}
+fn exact(word: UInt[32]) -> Encoding {
+    return Encoding(0xFFFFFFFF, word);
+}
+
+struct DecodeRow {
+    encoding: Encoding,
+    sigs: IntCtrlSigs,
+}
+
+const DECODE_ROWS: Nat = 70;
+
+// The rows of the decode table of this configuration, in the order of the Chisel source: `MDecode`
+// without a pipelined multiplier, `ADecode`, `I32Decode`, `DebugDecode`, `FenceIDecode` without a
+// flush of the data cache, `CeaseDecode`, and `IDecode`. The encodings are those of the RISC-V
+// specification: no two rows name one encoding.
+fn decode_table() -> [DecodeRow; DECODE_ROWS] {
+    return [
+        // MDecode: the divider computes each product and each quotient.
+        DecodeRow(by_funct7(OP_OP, 0, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_MUL, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 1, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_MULH, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 3, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_MULHU, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 2, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_MULHSU, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 4, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_DIV, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 5, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_DIVU, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 6, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_REM, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 7, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_REMU, NO, M_X, NO, NO, NO, NO, NO, YES, YES, CSR_N, NO, NO, NO, NO)),
+        // ADecode: LR.W also needs `rs2` 0.
+        DecodeRow(by_funct5(0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_ADD, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x04), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_XOR, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x01), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_SWAP, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x0C), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_AND, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x08), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_OR, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x10), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MIN, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x18), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MINU, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x14), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MAX, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x1C), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XA_MAXU, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(Encoding(0xF9F0707F, r_type(OP_AMO, 0, 2, 0, 0, 0x08)), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XLR, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        DecodeRow(by_funct5(0x03), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, YES, M_XSC, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, YES, NO)),
+        // I32Decode: the shifts by an immediate of RV32, with a 5-bit shift count.
+        DecodeRow(by_funct7(OP_IMM, 1, 0x00), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_SL, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_IMM, 5, 0x00), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_SR, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_IMM, 5, 0x20), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_SRA, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        // DebugDecode: DRET.
+        DecodeRow(exact(0x7B200073), sigs(YES, NO, NO, NO, NO, NO, NO, ANY, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_I, NO, NO, NO, NO)),
+        // FenceIDecode: the data cache of this configuration is a scratchpad, so FENCE.I does not
+        // flush it.
+        DecodeRow(by_funct3(OP_MISC_MEM, 1), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, YES, YES, NO, NO)),
+        // CeaseDecode: CEASE, a custom instruction of Rocket.
+        DecodeRow(exact(0x30500073), sigs(YES, NO, NO, NO, NO, NO, NO, ANY, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_I, NO, NO, NO, NO)),
+        // IDecode: the branches.
+        DecodeRow(by_funct3(OP_BRANCH, 1), sigs(YES, NO, NO, YES, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_SB, DW_XPR, FN_SNE, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_BRANCH, 0), sigs(YES, NO, NO, YES, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_SB, DW_XPR, FN_SEQ, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_BRANCH, 4), sigs(YES, NO, NO, YES, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_SB, DW_XPR, FN_SLT, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_BRANCH, 6), sigs(YES, NO, NO, YES, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_SB, DW_XPR, FN_SLTU, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_BRANCH, 5), sigs(YES, NO, NO, YES, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_SB, DW_XPR, FN_SGE, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_BRANCH, 7), sigs(YES, NO, NO, YES, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_SB, DW_XPR, FN_SGEU, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        // The jumps and AUIPC.
+        DecodeRow(by_opcode(OP_JAL), sigs(YES, NO, NO, NO, YES, NO, NO, NO, A2_SIZE, A1_PC, IMM_UJ, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_JALR, 0), sigs(YES, NO, NO, NO, NO, YES, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_opcode(OP_AUIPC), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_IMM, A1_PC, IMM_U, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        // The loads and the stores.
+        DecodeRow(by_funct3(OP_LOAD, 0), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, YES, M_XRD, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_LOAD, 1), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, YES, M_XRD, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_LOAD, 2), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, YES, M_XRD, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_LOAD, 4), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, YES, M_XRD, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_LOAD, 5), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, YES, M_XRD, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_STORE, 0), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_IMM, A1_RS1, IMM_S, DW_XPR, FN_ADD, YES, M_XWR, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_STORE, 1), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_IMM, A1_RS1, IMM_S, DW_XPR, FN_ADD, YES, M_XWR, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_STORE, 2), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_IMM, A1_RS1, IMM_S, DW_XPR, FN_ADD, YES, M_XWR, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, NO, NO, NO)),
+        // LUI and the operations with an immediate.
+        DecodeRow(by_opcode(OP_LUI), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_IMM, A1_ZERO, IMM_U, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_IMM, 0), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_IMM, 2), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_SLT, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_IMM, 3), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_SLTU, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_IMM, 7), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_AND, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_IMM, 6), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_OR, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_IMM, 4), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_IMM, A1_RS1, IMM_I, DW_XPR, FN_XOR, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        // The operations of two registers.
+        DecodeRow(by_funct7(OP_OP, 0, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 0, 0x20), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_SUB, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 2, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_SLT, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 3, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_SLTU, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 7, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_AND, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 6, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_OR, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 4, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_XOR, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 1, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_SL, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 5, 0x00), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_SR, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        DecodeRow(by_funct7(OP_OP, 5, 0x20), sigs(YES, NO, NO, NO, NO, NO, YES, YES, A2_RS2, A1_RS1, IMM_X, DW_XPR, FN_SRA, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_N, NO, NO, NO, NO)),
+        // FENCE, the system instructions, and the CSR instructions.
+        DecodeRow(by_funct3(OP_MISC_MEM, 0), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_N, NO, YES, NO, NO)),
+        DecodeRow(exact(0x00000073), sigs(YES, NO, NO, NO, NO, NO, NO, ANY, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_I, NO, NO, NO, NO)),
+        DecodeRow(exact(0x00100073), sigs(YES, NO, NO, NO, NO, NO, NO, ANY, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_I, NO, NO, NO, NO)),
+        DecodeRow(exact(0x30200073), sigs(YES, NO, NO, NO, NO, NO, NO, ANY, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_I, NO, NO, NO, NO)),
+        DecodeRow(exact(0x10500073), sigs(YES, NO, NO, NO, NO, NO, NO, ANY, A2_X, A1_X, IMM_X, DW_X, FN_X, NO, M_X, NO, NO, NO, NO, NO, NO, NO, CSR_I, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_SYSTEM, 1), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_W, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_SYSTEM, 2), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_S, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_SYSTEM, 3), sigs(YES, NO, NO, NO, NO, NO, NO, YES, A2_ZERO, A1_RS1, IMM_X, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_C, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_SYSTEM, 5), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_IMM, A1_ZERO, IMM_Z, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_W, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_SYSTEM, 6), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_IMM, A1_ZERO, IMM_Z, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_S, NO, NO, NO, NO)),
+        DecodeRow(by_funct3(OP_SYSTEM, 7), sigs(YES, NO, NO, NO, NO, NO, NO, NO, A2_IMM, A1_ZERO, IMM_Z, DW_XPR, FN_ADD, NO, M_X, NO, NO, NO, NO, NO, NO, YES, CSR_C, NO, NO, NO, NO)),
+    ];
+}
+
+// The control signals of the 32-bit instruction `inst`. A row matches when the bits of its mask
+// have its values. The Chisel source minimizes the table, and the port takes the row that matches.
+// No row matches an illegal encoding, and then each signal is 0.
+pub fn decode(inst: UInt[32]) -> IntCtrlSigs {
+    let rows = decode_table();
+    let mut hits = [Bool; DECODE_ROWS]();
+    let mut values = [IntCtrlSigs; DECODE_ROWS]();
+    comptime for i in 0..DECODE_ROWS {
+        hits[i] = (inst & rows[i].encoding.mask) == rows[i].encoding.value;
+        values[i] = rows[i].sigs;
+    }
+    return b::onehot_select(IntCtrlSigs, DECODE_ROWS, values, hits);
+}
+
+// The don't-care completion of the decode for `TinyRocketConfig`. The Chisel minimizer chose these
+// values for the free signals of the illegal encodings. They are a fact about the reference function,
+// which a tool read from the reference netlist. They change no signal of a legal instruction. Another
+// configuration or another version of the generator has another completion. The core reads some of
+// these signals also for an illegal instruction, for example for the stalls of a hazard.
+
+// The signals that the completion gives. Each other signal of an illegal encoding is 0.
+struct Completion {
+    rxs1: Bool,
+    rxs2: Bool,
+    wxd: Bool,
+    sel_alu1: UInt[2],
+    mem_cmd: UInt[5],
+    csr: UInt[3],
+    amo: Bool,
+}
+
+struct CompletionRow {
+    encoding: Encoding,
+    signals: Completion,
+}
+
+const COMPLETION_ROWS: Nat = 17;
+
+// The cubes of the completion. The first three rows are LR.W with a `funct3` other than 2: the
+// minimizer decodes them as LR.W. The other rows are the codes of ECALL, EBREAK, MRET, DRET, WFI, and
+// CEASE with other values in the low four bits of the opcode: the minimizer gives them the CSR command
+// of a system instruction. A scratch tool computed the cubes from the reference function: it removed the
+// legal encodings from each cube of each signal, then it merged the cubes. A row sets the OR of its
+// signals.
+fn completion_table() -> [CompletionRow; COMPLETION_ROWS] {
+    return [
+        CompletionRow(Encoding(0xF9F0307F, 0x1000002F), Completion(YES, YES, YES, A1_RS1, M_XLR, CSR_N, YES)),
+        CompletionRow(Encoding(0xF9F0107F, 0x1000102F), Completion(YES, YES, YES, A1_RS1, M_XLR, CSR_N, YES)),
+        CompletionRow(Encoding(0xF9F0707F, 0x1000602F), Completion(YES, YES, YES, A1_RS1, M_XLR, CSR_N, YES)),
+        CompletionRow(Encoding(0xFFFFFFF1, 0x30200070), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF1, 0x7B200070), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFEFFFF3, 0x00000071), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xDFFFFFF3, 0x10500071), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF3, 0x30200071), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF3, 0x7B200071), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFEFFFF7, 0x00000077), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xDFFFFFF7, 0x10500077), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF7, 0x30200077), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF7, 0x7B200077), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFEFFFFF, 0x0000007B), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xDFFFFFFF, 0x1050007B), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFFF, 0x3020007B), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFFF, 0x7B20007B), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+    ];
+}
+
+// The decode of `inst` with the completion: `decode` for a legal encoding, and the values of the
+// reference for an illegal one. The core uses this function, so it equals the reference in each
+// cycle, also with an illegal instruction.
+pub fn decode_completed(inst: UInt[32]) -> IntCtrlSigs {
+    let rows = completion_table();
+    let mut hits = [Bool; COMPLETION_ROWS]();
+    let mut values = [Completion; COMPLETION_ROWS]();
+    comptime for i in 0..COMPLETION_ROWS {
+        hits[i] = (inst & rows[i].encoding.mask) == rows[i].encoding.value;
+        values[i] = rows[i].signals;
+    }
+    let c = b::onehot_select(Completion, COMPLETION_ROWS, values, hits);
+    let s = decode(inst);
+    let l = s.legal;
+    return IntCtrlSigs(l, s.fp, s.rocc, s.branch, s.jal, s.jalr, if (l) { s.rxs2 } else { c.rxs2 },
+        if (l) { s.rxs1 } else { c.rxs1 }, s.sel_alu2, if (l) { s.sel_alu1 } else { c.sel_alu1 }, s.sel_imm, s.alu_dw, s.alu_fn,
+        s.mem_val, if (l) { s.mem_cmd } else { c.mem_cmd }, s.rfs1, s.rfs2, s.rfs3, s.wfd, s.mul, s.div,
+        if (l) { s.wxd } else { c.wxd }, if (l) { s.csr } else { c.csr }, s.fence_i, s.fence, if (l) { s.amo } else { c.amo }, s.dp,
+        s.vec);
+}
+
+// The top of the pairs `decode_records` and `decode_records_mutant`: the decode with the
+// completion, with no register. The input is `word`, because `inst` is a keyword of the core.
+module Decode() domains() {
+    input word: UInt[32];
+    output sigs: IntCtrlSigs;
+    sigs := decode_completed(word);
+}
