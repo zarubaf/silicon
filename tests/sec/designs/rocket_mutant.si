@@ -132,7 +132,7 @@ module Core() {
         xcpt: fetch_xcpt,
         replay: io_imem_resp_bits_replay,
     };
-    c.imem_resp := b::Valid[r::FrontendResp](fetched, io_imem_resp_valid);
+    c.imem_back := r::FromFrontend(b::Valid[r::FrontendResp](fetched, io_imem_resp_valid));
     io_imem_btb_update_valid := c.imem.btb_update_valid;
     io_imem_bht_update_valid := c.imem.bht_update_valid;
     io_imem_flush_icache := c.imem.flush_icache;

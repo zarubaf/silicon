@@ -41,7 +41,7 @@ module CoreTest() {
     // The front end: each cycle, the word of `fpc`. A redirect of the core moves `fpc`.
     let word = if (fpc[11]) { b::select(UInt[32], 5, DEBUG, fpc[6:2]) } else { b::select(UInt[32], 7, PROG, fpc[8:2]) };
     let fetched = r::FrontendResp { pc: fpc, data: word, xcpt: r::FrontendExceptions(), replay: false };
-    core.imem_resp := b::Valid[r::FrontendResp](fetched, true);
+    core.imem_back := r::FromFrontend(b::Valid[r::FrontendResp](fetched, true));
     fpc := if (core.imem.req.valid) { core.imem.req.data.pc } else { if (core.imem.resp_ready) { (fpc & 0xFFFFFFFC) +% 4 } else { fpc } };
 
     // The data memory: stage 1 takes the request, stage 2 answers and writes.
