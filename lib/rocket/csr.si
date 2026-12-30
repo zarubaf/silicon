@@ -470,6 +470,12 @@ const MIMPID: config::XWord = 0x20181004;
 const CUSTOM_ADDRESSES: [CSRAddress; CUSTOM_CSRS] = [CSRAddress::Chicken, CSRAddress::Marchid,
     CSRAddress::Mvendorid, CSRAddress::Mimpid];
 
+// Whether the chicken bits, the first custom CSR, keep the clock of the instruction cache on: their
+// bit 1, `disableICacheClockGate` of the custom CSRs upstream.
+fn disable_icache_clock_gate(custom_csrs: [CustomCSR; CUSTOM_CSRS]) -> Bool {
+    return custom_csrs[0].value[1];
+}
+
 // The number of `csr`. An enum has no `==`, so a compare of two CSRs compares their numbers.
 fn number(csr: CSRAddress) -> CSRNumber {
     return reinterpret(CSRNumber, csr);
