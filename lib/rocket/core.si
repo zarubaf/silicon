@@ -663,9 +663,10 @@ pub module Rocket() {
     ibuf.kill := take_pc;
     ibuf.inst_ready := !ctrl_stalld;
 
-    // The registers of the decode stage. A release of the data cache, a take of the PC, and each
-    // 32nd cycle end a pause.
-    let unpause = csr.time[4:0] == 0 || csr.inhibit_cycle || dmem_back.perf.release || take_pc;
+    // The registers of the decode stage. A release of the data cache, a take of the PC, and a
+    // cycle with the low `config::LG_PAUSE_CYCLES` bits of `time` all 0 end a pause.
+    let unpause = csr.time[config::LG_PAUSE_CYCLES - 1:0] == 0 || csr.inhibit_cycle
+        || dmem_back.perf.release || take_pc;
     let id_pause = !ctrl_killd && id_ctrl.fence && id_fence_succ == 0;
     id_reg_pause := !unpause && (id_pause || id_reg_pause);
     id_reg_fence := (!ctrl_killd && id_fence_next) || (id_mem_busy && id_reg_fence);
