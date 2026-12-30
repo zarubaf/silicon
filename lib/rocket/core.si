@@ -167,6 +167,7 @@ fn inst_bytes(rvc: Bool) -> config::XWord {
 // TODO(#936): one arm for two formats with one value.
 fn imm_gen(sel: decode::ImmSel, inst: isa::InstructionWord) -> config::XWord {
     let sign = match (sel) { decode::ImmSel::Z => false, _ => inst[31] };
+    // The sign in each bit of the widest field that it fills, the bits 30:20.
     let fill: UInt[11] = if (sign) { 0x7FF } else { 0 };
     let b30_20 = match (sel) { decode::ImmSel::U => inst[30:20], _ => fill };
     let b19_12 = match (sel) {
@@ -279,7 +280,7 @@ fn exception(e: isa::Exception, valid: Bool) -> b::Valid[config::XWord] {
 // The first exception of `causes` in the order of their priority: `checkExceptions` upstream. Its
 // flag is the OR of the flags. With no flag, the cause is that of the last entry, as the Chisel
 // `PriorityMux` gives it, and a stage takes that cause.
-// TODO(#924): the causes and the flags as projections. TODO(#923): the OR of the flags.
+// TODO(#979): `b::first_valid` gives the cause and the flag without the loop.
 fn check_exceptions(comptime N: Nat, causes: [b::Valid[config::XWord]; N])
     -> b::Valid[config::XWord] {
     let mut codes = [config::XWord; N]();
@@ -937,7 +938,8 @@ pub module Rocket() {
     let full_inst = !rvc::is_compressed(wb_reg.raw_inst);
     csr.inst := [(if (full_inst) { wb_reg.inst[31:16] } else { 0 }) ## wb_reg.raw_inst[15:0]];
     // Without a hypervisor, an FPU, a vector unit, and RoCC, these inputs of the CSR file are 0.
-    // The page table walker drives the custom CSRs with no stall and no write from outside.
+    // The page table walker drives the custom CSRs with no stall and no write from outside. The
+    // five flags of the F extension have the width of the port of the CSR file.
     csr.htval := 0;
     csr.mhtinst_read_pseudo := false;
     csr.fcsr_flags := b::Valid[UInt[5]](0, false);
