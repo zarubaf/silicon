@@ -97,27 +97,28 @@ const FN_DIV: alu::AluFn = alu::AluFn::Xor;
 const FN_DIVU: alu::AluFn = alu::AluFn::Sr;
 const FN_REM: alu::AluFn = alu::AluFn::Or;
 const FN_REMU: alu::AluFn = alu::AluFn::And;
+// TODO(#942): the rows name the variants of `hellacache::MemoryCommand`, and these names go.
 // The commands of the data cache.
 const M_X: UInt[5] = 0;
-const M_XRD: UInt[5] = 0;
-const M_XWR: UInt[5] = 1;
-const M_XA_SWAP: UInt[5] = 4;
-const M_XLR: UInt[5] = 6;
-const M_XSC: UInt[5] = 7;
-const M_XA_ADD: UInt[5] = 8;
-const M_XA_XOR: UInt[5] = 9;
-const M_XA_OR: UInt[5] = 10;
-const M_XA_AND: UInt[5] = 11;
-const M_XA_MIN: UInt[5] = 12;
-const M_XA_MAX: UInt[5] = 13;
-const M_XA_MINU: UInt[5] = 14;
-const M_XA_MAXU: UInt[5] = 15;
-const M_FLUSH_ALL: UInt[5] = 5;
-const M_HLVX: UInt[5] = 16;
-const M_PWR: UInt[5] = 17;
-const M_SFENCE: UInt[5] = 20;
-const M_HFENCEV: UInt[5] = 21;
-const M_HFENCEG: UInt[5] = 22;
+const M_XRD: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::Xrd);
+const M_XWR: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::Xwr);
+const M_XA_SWAP: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::XaSwap);
+const M_XLR: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::Xlr);
+const M_XSC: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::Xsc);
+const M_XA_ADD: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::XaAdd);
+const M_XA_XOR: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::XaXor);
+const M_XA_OR: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::XaOr);
+const M_XA_AND: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::XaAnd);
+const M_XA_MIN: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::XaMin);
+const M_XA_MAX: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::XaMax);
+const M_XA_MINU: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::XaMinu);
+const M_XA_MAXU: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::XaMaxu);
+const M_FLUSH_ALL: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::FlushAll);
+const M_HLVX: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::Hlvx);
+const M_PWR: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::Pwr);
+const M_SFENCE: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::Sfence);
+const M_HFENCEV: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::Hfencev);
+const M_HFENCEG: UInt[5] = reinterpret(UInt[5], hellacache::MemoryCommand::Hfenceg);
 // The CSR command of an instruction, as `io_rw_cmd` of the CSR file reads it: none, a read, a system
 // instruction, a write, a set, or a clear.
 const CSR_X: UInt[3] = 0;

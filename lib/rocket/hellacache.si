@@ -20,8 +20,66 @@ type Size = UInt[b::log2_ceil(b::log2_ceil(DATA_BITS / 8) + 1)];
 const DCACHE_TAG_BITS: Nat = config::CORE_TAG_BITS + b::index_width(config::DCACHE_PORTS);
 type DCacheTag = UInt[DCACHE_TAG_BITS];
 
-// The code of a memory operation, as the constants `M_*` of the decode give it.
-type MemoryCommand = UInt[5];
+// The code of a memory operation: the constants `M_*` of src/main/scala/rocket/Consts.scala
+// (BSD-3-Clause), with the upstream value as the tag. The enum has the codes that the decode of
+// `Rocket` gives. Upstream also names the code of `Hlvx` `M_FLUSH`.
+pub enum MemoryCommand: UInt[5] {
+    Xrd = 0,
+    Xwr = 1,
+    XaSwap = 4,
+    FlushAll = 5,
+    Xlr = 6,
+    Xsc = 7,
+    XaAdd = 8,
+    XaXor = 9,
+    XaOr = 10,
+    XaAnd = 11,
+    XaMin = 12,
+    XaMax = 13,
+    XaMinu = 14,
+    XaMaxu = 15,
+    Hlvx = 16,
+    Pwr = 17,
+    Sfence = 20,
+    Hfencev = 21,
+    Hfenceg = 22,
+}
+
+// Whether the command `cmd` is an AMO, reads memory, or writes memory: `isAMO`, `isRead`, and
+// `isWrite` upstream. An AMO reads and writes, and so does SC. A code with no variant does
+// neither.
+// TODO(#936): one arm for each group of commands.
+fn is_amo(cmd: MemoryCommand) -> Bool {
+    return match (cmd) {
+        MemoryCommand::XaSwap => true,
+        MemoryCommand::XaAdd => true,
+        MemoryCommand::XaXor => true,
+        MemoryCommand::XaOr => true,
+        MemoryCommand::XaAnd => true,
+        MemoryCommand::XaMin => true,
+        MemoryCommand::XaMax => true,
+        MemoryCommand::XaMinu => true,
+        MemoryCommand::XaMaxu => true,
+        _ => false,
+    };
+}
+fn is_read(cmd: MemoryCommand) -> Bool {
+    return match (cmd) {
+        MemoryCommand::Xrd => true,
+        MemoryCommand::Hlvx => true,
+        MemoryCommand::Xlr => true,
+        MemoryCommand::Xsc => true,
+        _ => is_amo(cmd),
+    };
+}
+fn is_write(cmd: MemoryCommand) -> Bool {
+    return match (cmd) {
+        MemoryCommand::Xwr => true,
+        MemoryCommand::Pwr => true,
+        MemoryCommand::Xsc => true,
+        _ => is_amo(cmd),
+    };
+}
 
 // A request to the data cache. `dprv` is the privilege of the access. The configuration has no
 // virtual memory, so the request has no `idx`.
