@@ -114,13 +114,6 @@ struct CoreTag {
     waddr: isa::RegisterIndex,
 }
 
-// What an exception of a stage before the write-back writes to `mtval`: an address
-// (`tval_any_addr` upstream) or the bits of the instruction (`tval_inst`). The ALU computed it.
-struct TvalSource {
-    address: Bool,
-    inst: Bool,
-}
-
 // A late write of the register file: its data and its register.
 struct LLWB {
     data: config::XWord,
@@ -292,24 +285,6 @@ fn check_exceptions(comptime N: Nat, causes: [b::Valid[config::XWord]; N])
         any = any || causes[i].valid;
     }
     return b::Valid[config::XWord](b::priority_select(codes, flags), any);
-}
-
-// What an exception with the cause `cause` writes to `mtval`. A breakpoint and a fault of the fetch
-// write an address, and an illegal instruction writes its bits. An interrupt sets a bit above the
-// code of an exception, so it writes nothing.
-// TODO(#936): one arm for the four causes of an address.
-fn tval_source(cause: config::XWord) -> TvalSource {
-    let none = TvalSource { address: false, inst: false };
-    let code = resize(UInt[data_bits(isa::Exception)], cause);
-    let source = match (reinterpret(isa::Exception, code)) {
-        isa::Exception::Breakpoint => TvalSource { address: true, ..none },
-        isa::Exception::InstructionAccessFault => TvalSource { address: true, ..none },
-        isa::Exception::InstructionPageFault => TvalSource { address: true, ..none },
-        isa::Exception::InstructionGuestPageFault => TvalSource { address: true, ..none },
-        isa::Exception::IllegalInstruction => TvalSource { inst: true, ..none },
-        _ => none,
-    };
-    return if (resize(config::XWord, code) == cause) { source } else { none };
 }
 
 // The PMP entry `i` of the CSR file as the outputs `io_ptw_pmp_i_*`.
@@ -910,11 +885,17 @@ pub module Rocket() {
     sboard := if (ll_wen || set_en) { sboard_cleared | set_mask } else { sboard };
 
     // The CSR file. `mtval` takes the address of an access of the data cache, or the value that the
-    // ALU computed for an exception of an earlier stage.
-    let tval_of = tval_source(wb_reg.cause);
+    // ALU computed for an exception of an earlier stage: the address of a breakpoint or of a fault
+    // of the fetch, or the bits of an illegal instruction. An interrupt sets a bit above the code
+    // of an exception, so it is none of these causes.
     let tval_dmem_addr = !wb_reg.xcpt;
-    let tval_any_addr = tval_dmem_addr || tval_of.address;
-    let tval_valid = wb_xcpt.valid && (tval_any_addr || tval_of.inst);
+    let tval_any_addr = tval_dmem_addr
+        || wb_reg.cause == isa::cause(isa::Exception::Breakpoint)
+        || wb_reg.cause == isa::cause(isa::Exception::InstructionAccessFault)
+        || wb_reg.cause == isa::cause(isa::Exception::InstructionPageFault)
+        || wb_reg.cause == isa::cause(isa::Exception::InstructionGuestPageFault);
+    let tval_inst = wb_reg.cause == isa::cause(isa::Exception::IllegalInstruction);
+    let tval_valid = wb_xcpt.valid && (tval_any_addr || tval_inst);
     csr.interrupts := csr::CoreInterrupts {
         debug: io_interrupts_debug,
         mtip: io_interrupts_mtip,
