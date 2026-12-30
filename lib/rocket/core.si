@@ -721,19 +721,13 @@ pub module Rocket() {
     let rocc_cmd_valid = wb_reg.valid && wb_ctrl.rocc && !replay_wb_common;
     let id_div_busy = !(div.req_ready || (div.resp.valid && !wb_wxd)) || div_req_valid;
 
-    // The stall of the decode stage, one cause on each line.
-    let ctrl_stalld = id_ex_hazard
-        || id_mem_hazard
-        || id_wb_hazard
-        || id_sboard_hazard
+    // The stall of the decode stage: the hazards, then each other cause.
+    let ctrl_stalld = id_ex_hazard || id_mem_hazard || id_wb_hazard || id_sboard_hazard
         || (csr.single_step && (ex_reg.valid || mem_reg.valid || wb_reg.valid))
         || (id_ctrl.mem_val && dcache_blocked)
         || (id_ctrl.rocc && rocc_blocked)
         || (id_ctrl.div && id_div_busy)
-        || id_do_fence
-        || csr.csr_stall
-        || id_reg_pause
-        || trace_stall;
+        || id_do_fence || csr.csr_stall || id_reg_pause || trace_stall;
     let ctrl_killd = !ibuf.inst.valid || id.replay || take_pc || ctrl_stalld || csr.interrupt.valid;
 
     let fetch_xcpt = ibuf::FrontendExceptions {
