@@ -1,0 +1,11 @@
+// S021: a pattern of a list that matches a value of an earlier arm. The error is at the second `Op::A`.
+// TOP M()
+enum Op: UInt[2] { A = 0, B = 1, C = 2 }
+module M() {
+    input x: Op;
+    input a: UInt[4];
+    output y: UInt[4];
+    // expected-error S021 @+2
+    // expected-message: this arm matches `Op::A`, and the arm at 10:22 matches it too; remove one of the two patterns
+    y := match (x) { Op::A => a, Op::B | Op::A => 2, _ => 3 };
+}

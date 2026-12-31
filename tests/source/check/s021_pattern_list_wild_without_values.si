@@ -1,0 +1,10 @@
+// S021: one list covers each value of `UInt[2]`, so the `_` after it matches no value.
+// TOP M()
+module M() {
+    input x: UInt[2];
+    input a: UInt[4];
+    output y: UInt[4];
+    // expected-error S021 @+2
+    // expected-message: the arms before `_` cover each value of `UInt[2]`; remove the `_` arm
+    y := match (x) { 0 | 1 | 2 | 3 => a, _ => 2 };
+}

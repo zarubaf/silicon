@@ -1,0 +1,10 @@
+// S010: each pattern of a list has the kind of the scrutinee type (ADR 0054). The error is at `true`.
+// TOP M()
+module M() {
+    input x: UInt[2];
+    input a: UInt[4];
+    output y: UInt[4];
+    // expected-error S010 @+2
+    // expected-message: a pattern of `UInt[2]` is an integer, not `true`; write an integer, or `_`
+    y := match (x) { 1 | true => a, _ => 2 };
+}

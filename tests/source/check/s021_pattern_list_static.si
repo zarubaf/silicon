@@ -1,0 +1,11 @@
+// S021: the checks of a list run also for a static scrutinee, before the selection.
+// TOP M()
+comptime fn pick(k: UInt[2]) -> UInt[4] {
+    // expected-error S021 @+2
+    // expected-message: this arm matches `1`, and the arm at 6:24 matches it too; remove one of the two patterns
+    return match (k) { 1 | 2 => 1, 3 | 1 => 2, _ => 0 };
+}
+module M() {
+    output y: UInt[4];
+    y := pick(1);
+}

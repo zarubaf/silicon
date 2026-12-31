@@ -1,0 +1,22 @@
+// Lists in nested `match` expressions and in the arms of an `else if` chain (ADR 0054). A `|` after
+// `=>` is the bit OR of the value.
+// TOP M()
+module M() domains() {
+    input s: UInt[2];
+    input t: UInt[2];
+    input a: UInt[4];
+    input b: UInt[4];
+    output y: UInt[4];
+    output z: UInt[4];
+    y := match (s) {
+        0 | 3 => match (t) { 1 | 2 => a | b, _ => a },
+        _ => if (t == 0) { 1 } else if (t == 1) { match (s) { 1 => 2, _ => 3 } } else { b },
+    };
+    z := if (s == 2) { 9 } else if (s == 1) { match (t) { 0 | 1 => a, 2 | 3 => b } } else { 0 };
+}
+// STEP in=(a 1 b 2 s 0 t 1) out=(y 3 z 0)
+// STEP in=(a 1 b 2 s 3 t 0) out=(y 1 z 0)
+// STEP in=(a 1 b 2 s 1 t 0) out=(y 1 z 1)
+// STEP in=(a 1 b 2 s 1 t 1) out=(y 2 z 1)
+// STEP in=(a 1 b 2 s 2 t 1) out=(y 3 z 9)
+// STEP in=(a 4 b 8 s 1 t 3) out=(y 8 z 8)

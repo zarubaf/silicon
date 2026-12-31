@@ -1,0 +1,4 @@
+// S001: `_` stands alone in its arm, so a list of two or more patterns holds no `_` (ADR 0054).
+// expected-error S001 @+2
+// expected-message: the pattern `_` matches each other value, so it stands alone in its arm; remove `_` or the other patterns of the arm
+const A: T = match (x) { 0 => 1, 1 | _ => 0 };

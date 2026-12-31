@@ -1,0 +1,4 @@
+// S001: a pattern of a list binds no name (ADR 0054). The error is at the first binder `v`.
+// expected-error S001 @+2
+// expected-message: a pattern of a list binds no name; write `_` for each payload value, or give the variant its own arm
+const A: T = match (op) { Op::Load(v) | Op::Store(v) => v, _ => 0 };

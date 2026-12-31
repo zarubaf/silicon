@@ -1,0 +1,9 @@
+// S012: each literal of a list fits the scrutinee type `UInt[2]`, so `4` is `S012` at the `4`.
+// TOP M()
+module M() {
+    input x: UInt[2];
+    input a: UInt[4];
+    output y: UInt[4];
+    // expected-error S012 @+1
+    y := match (x) { 0 | 4 => a, _ => 2 };
+}

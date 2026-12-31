@@ -1,0 +1,14 @@
+// A list covers each value with no `_` (ADR 0054): `true | false` covers a `Bool`, and one list of
+// four patterns covers a `UInt[2]`.
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    input s: UInt[2];
+    input x: UInt[4];
+    output y: UInt[4];
+    output z: UInt[4];
+    y := match (c) { true | false => x };
+    z := match (s) { 0 | 1 | 2 | 3 => x +% 1 };
+}
+// STEP in=(c false s 0 x 3) out=(y 3 z 4)
+// STEP in=(c true s 3 x 9) out=(y 9 z 10)

@@ -1,0 +1,12 @@
+// Static integer arms of a hardware `match` with a list make a select of integers (ADR 0050 and
+// ADR 0054). It builds at the type `UInt[4]` of its use.
+// TOP M()
+module M() domains() {
+    input s: UInt[2];
+    output y: UInt[4];
+    y := match (s) { 0 | 3 => 5, _ => 7 };
+}
+// STEP in=(s 0) out=(y 5)
+// STEP in=(s 1) out=(y 7)
+// STEP in=(s 2) out=(y 7)
+// STEP in=(s 3) out=(y 5)
