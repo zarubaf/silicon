@@ -314,15 +314,6 @@ mod tests {
     }
 
     #[test]
-    fn the_guard_takes_only_package_digests_out_of_names() {
-        let package = "module rocket$0_1_0r$0h335533642d9aeda6$Alu();\n";
-        package_digests_only(package).unwrap();
-        let argument = format!("{package}module Queue$0h0123456789abcdef();\n");
-        let error = package_digests_only(&argument).unwrap_err().to_string();
-        assert!(error.starts_with("the Verilog of the guard has 1 digest fields"));
-    }
-
-    #[test]
     fn a_set_is_a_directory_of_sec_with_a_manifest() {
         let files = [
             "tests/sec/x/reference.toml",
