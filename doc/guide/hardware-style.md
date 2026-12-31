@@ -204,6 +204,12 @@ Before: `(word.pc & UPPER_PARCEL) != 0`, with `const UPPER_PARCEL: UInt[32] = 2;
 
 Give each variant of a code its upstream value as its tag. The tag is then the one place of the encoding, and a table that produces the code names the variant. Select on a function with a `match` over the variants.
 
+Write each variant in PascalCase. Write an abbreviation in a variant as one word, also when upstream writes it in capitals. The constant `M_XSC` of Rocket Chip is the variant `Xsc`, and `IMM_SB` is `Sb`:
+
+```text
+let ex_sc = match (ex_ctrl.mem_cmd) { hellacache::MemoryCommand::Xsc => true, _ => false };
+```
+
 An encoding can give a bit of a code a meaning that the logic reads for each value, also for a value with no variant. A `match` gives one result to all values with no variant, so it cannot keep that logic. State the rule of each bit at the enum. Write a named function for each use of a bit, and name it for that use. The datapath then calls the name, and the bit position appears only in those functions. In [`lib/rocket/alu.si`](../../lib/rocket/alu.si), the bit 3 of `AluFn` has three uses, so three functions read it. `inverts_in2` selects the operand of the adder and of the logic. `shift_arithmetic` selects SRA, and `cmp_eq` selects the compare for equality. A pair of `cargo xtask sec` cannot assume that an input holds only the declared codes (#934). Thus the rewrite keeps the result of each code.
 
 Give a number its width with the receiver form of ADR 0050, `0x13.u(7)`. Do not write the plain call `u(0x13, 7)`. Where the use gives the type, write the plain number: `let size: Parcels = if (rvc) { 1 } else { 2 };`.
