@@ -35,10 +35,15 @@ pub(crate) fn parse(side: &toml::Table) -> Result<Vec<Edit>> {
         let table = table.as_table().context("`edit` is no list of tables")?;
         let find = text(table, "find")?;
         ensure!(!find.is_empty(), "an edit has an empty `find`");
+        let replace = text(table, "replace")?;
+        ensure!(
+            find != replace,
+            "an edit has a `replace` equal to its `find`"
+        );
         edits.push(Edit {
             file: PathBuf::from(text(table, "file")?),
             find,
-            replace: text(table, "replace")?,
+            replace,
         });
     }
     Ok(edits)
@@ -112,6 +117,10 @@ mod tests {
         assert_eq!(
             error("[[edit]]\nfile = \"a\"\nfind = \"\"\nreplace = \"y\"\n"),
             "an edit has an empty `find`"
+        );
+        assert_eq!(
+            error("[[edit]]\nfile = \"a\"\nfind = \"x\"\nreplace = \"x\"\n"),
+            "an edit has a `replace` equal to its `find`"
         );
     }
 

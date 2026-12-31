@@ -64,6 +64,26 @@ pub(crate) fn guard_digest(text: &str) -> String {
     sha256(NAME_DIGEST.replace_all(text, "$$0h").as_bytes())
 }
 
+/// A package prefix of a module name: the version, then the digest field.
+static PACKAGE_DIGEST: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\$[0-9]+_[0-9]+_[0-9]+r\$0h[0-9a-f]+\$").unwrap_or_else(|e| unreachable!("{e}"))
+});
+
+/// Checks that each digest field of a name of the Verilog `text` is the
+/// digest of a package. [`guard_digest`] removes each field, so two modules
+/// whose names differ only in another digest field, such as a digest of
+/// arguments, would give one digest.
+pub(crate) fn package_digests_only(text: &str) -> Result<()> {
+    let all = NAME_DIGEST.find_iter(text).count();
+    let packages = PACKAGE_DIGEST.find_iter(text).count();
+    ensure!(
+        all == packages,
+        "the Verilog of the guard has {} digest fields in names that are no package digest, and the guard cannot remove them",
+        all - packages
+    );
+    Ok(())
+}
+
 /// Reads the text `text` of a manifest.
 pub(crate) fn manifest(text: &str) -> Result<Manifest> {
     let table: toml::Table = text.parse()?;
@@ -110,18 +130,19 @@ pub(crate) fn manifest(text: &str) -> Result<Manifest> {
 }
 
 /// The directory of the reference files from the value `value` of the
-/// environment variable `variable`, or why the run skips: the variable is
-/// unset or empty, or it names no directory.
-pub(crate) fn located(variable: &str, value: Option<OsString>) -> Result<PathBuf, String> {
-    let dir = value.filter(|v| !v.is_empty()).map(PathBuf::from);
-    let dir = dir.ok_or_else(|| format!("the variable `{variable}` is unset"))?;
-    if !dir.is_dir() {
-        return Err(format!(
-            "the variable `{variable}` names no directory: {}",
-            dir.display()
-        ));
-    }
-    Ok(dir)
+/// environment variable `variable`, or `None` when the variable is unset or
+/// empty: then the run skips. A value that names no directory is an error,
+/// so a wrong path cannot pass as a skip.
+pub(crate) fn located(variable: &str, value: Option<OsString>) -> Result<Option<PathBuf>> {
+    let Some(dir) = value.filter(|v| !v.is_empty()).map(PathBuf::from) else {
+        return Ok(None);
+    };
+    ensure!(
+        dir.is_dir(),
+        "the variable `{variable}` names no directory: {}",
+        dir.display()
+    );
+    Ok(Some(dir))
 }
 
 /// The reference of `manifest`: the join of its files in the directory
@@ -272,6 +293,33 @@ mod tests {
             one,
             guard_digest(&text("0123").replace("input a", "input b"))
         );
+    }
+
+    #[test]
+    fn a_run_skips_only_with_no_variable() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(located("REF", None).unwrap().is_none());
+        assert!(located("REF", Some(OsString::new())).unwrap().is_none());
+        let absent = dir.path().join("absent");
+        let error = located("REF", Some(absent.clone().into())).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "the variable `REF` names no directory: {}",
+                absent.display()
+            )
+        );
+        let found = located("REF", Some(dir.path().into())).unwrap();
+        assert_eq!(found.as_deref(), Some(dir.path()));
+    }
+
+    #[test]
+    fn the_guard_takes_only_package_digests_out_of_names() {
+        let package = "module rocket$0_1_0r$0h335533642d9aeda6$Alu();\n";
+        package_digests_only(package).unwrap();
+        let argument = format!("{package}module Queue$0h0123456789abcdef();\n");
+        let error = package_digests_only(&argument).unwrap_err().to_string();
+        assert!(error.starts_with("the Verilog of the guard has 1 digest fields"));
     }
 
     #[test]
