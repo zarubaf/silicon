@@ -622,12 +622,8 @@ pub fn run(repo: &Repo, args: &Args) -> Result<Vec<String>> {
     svsim::build(&[empty], &objects, &[], bench::NAME, &flags())?;
     let runtime = svsim::runtime(&objects);
     let all = args.pairs.is_empty();
-    let pairs = repo.files.iter().map(|f| &f.path);
-    let pairs = pairs.filter(|f| f.ends_with("pair.toml") && f.starts_with(paths::sec_dir()));
     let dirs: Vec<PathBuf> = if all {
-        pairs
-            .filter_map(|f| f.parent().map(Path::to_path_buf))
-            .collect()
+        sec::pair_dirs(repo)
     } else {
         args.pairs.clone()
     };
