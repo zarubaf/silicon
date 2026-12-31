@@ -4,7 +4,7 @@
 
 - The selection of an array element by a signal.
 - The update of one element of a register array.
-- Priority helpers and one-hot helpers.
+- Priority helpers, one of them with the flag of its result, and one-hot helpers.
 - The OR and the AND of a set of flags.
 - The concatenation of an array and the reverse of `UInt` values.
 - Static helpers for widths, and the larger and the smaller of two integers.
@@ -156,6 +156,22 @@ For an enum, the zero `T()` has the tag 0 and the payload 0. This holds also whe
 
 `priority_select` and `priority_encode` build a balanced tree with `log2_ceil(N)` levels. A loop builds the tree in a `let mut` array, so the fuel grows almost linearly with `N`. At 1024 flags, a module with one `priority_encode` uses 1,085,593 units of fuel. `onehot_to_index` is one OR for each bit of the index, so it is the cheap form for a value that is one-hot. Use `priority_encode` when more than one flag can be true.
 
+## The first valid item
+
+```text
+fn first_valid(comptime T: Type, comptime N: Nat, items: [Valid[T]; N]) -> Valid[T]
+```
+
+`first_valid` is `priority_select` with the flags in the items, and with the flag of the result. The flag of the result is the OR of the flags of the items:
+
+| Items | `data` | `valid` |
+| -- | -- | -- |
+| One or more valid items | The data of the valid item with the lowest index | True |
+| No valid item | The data of the last item, as the Chisel `PriorityMux` gives it | False |
+| No item: `N` is 0 | The zero of the type, `T()` | False |
+
+The data of an item that is not valid thus shows when no item is valid. A port from Chisel: `PriorityMux(valids, datas)` is the `data` of `first_valid`, and `valids.reduce(_ || _)` is its `valid`. `first_valid` builds the tree of `priority_select`.
+
 ## The OR and the AND of flags
 
 ```text
@@ -206,6 +222,7 @@ let fields = reinterpret(IType, insn);
 | `priority_select` | `priority_select(items, flags)` | `T`, `N` |
 | `onehot_select` | `onehot_select(items, flags)` | `T`, `N` |
 | `priority_encode` | `priority_encode(flags)` | `N` |
+| `first_valid` | `first_valid(items)` | `T`, `N` |
 | `onehot_to_index` | `onehot_to_index(onehot)` | `N` |
 | `any` | `any(flags)` | `N` |
 | `all` | `all(flags)` | `N` |
