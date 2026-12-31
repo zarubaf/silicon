@@ -183,3 +183,11 @@ pub fn reverse(comptime W: Nat, x: UInt[W]) -> UInt[W] {
     }
     return reinterpret(UInt[W], flipped);
 }
+
+// The larger and the smaller of two static integers.
+pub comptime fn max(a: Nat, b: Nat) -> Nat {
+    return if (a > b) { a } else { b };
+}
+pub comptime fn min(a: Nat, b: Nat) -> Nat {
+    return if (a < b) { a } else { b };
+}
