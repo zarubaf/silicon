@@ -955,7 +955,9 @@ impl<'a> Walker<'a> {
     fn matched(&mut self, is_static: bool, scrut: &Expr, arms: &[Arm]) -> Option<Head> {
         self.expr(is_static, scrut);
         for arm in arms {
-            self.pattern(&arm.pat);
+            for pat in &arm.pats {
+                self.pattern(pat);
+            }
             self.expr(is_static, &arm.value);
         }
         None

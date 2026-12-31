@@ -305,10 +305,15 @@ fn pattern(p: &Pattern, out: &mut String) {
     }
 }
 
+/// An arm with one pattern prints as `(arm <pat> <value>)`, and an arm with another number of
+/// patterns as `(arm (<pat> ...) <value>)` (ADR 0054).
 fn arm(a: &Arm, out: &mut String) {
     node("arm", out, |out| {
         out.push(' ');
-        pattern(&a.pat, out);
+        match a.pats.as_slice() {
+            [p] => pattern(p, out),
+            ps => list(ps, out, pattern),
+        }
         out.push(' ');
         expr(&a.value, out);
     });

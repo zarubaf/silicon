@@ -817,8 +817,13 @@ impl<'a> Lower<'a> {
     }
 
     fn arm(&self, node: &SyntaxNode) -> Option<Arm> {
+        let pats = node
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::Pattern)
+            .map(|n| self.pattern(&n))
+            .collect::<Option<Vec<_>>>()?;
         Some(Arm {
-            pat: self.pattern(&node.children().find(|n| n.kind() == SyntaxKind::Pattern)?)?,
+            pats,
             value: self.expr(&node.children().find(is_expr)?)?,
         })
     }

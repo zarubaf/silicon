@@ -1391,11 +1391,22 @@ impl Walker {
         self.reject(arg.pos(), INSTANCE_TEXT.to_owned());
     }
 
-    /// An arm. The path of a variant pattern resolves as a variant path in an expression. The
-    /// binders are locals of a new scope that holds only the value of the arm, so a binder
-    /// shadows an outer name, and a second binder with one name is `S002`.
+    /// An arm. Its patterns resolve in list order (`pattern`). The binders are locals of a new
+    /// scope that holds only the value of the arm, so a binder shadows an outer name, and a
+    /// second binder with one name is `S002`.
     fn arm(&mut self, arm: &mut Arm) {
-        match &mut arm.pat {
+        self.scopes.open();
+        for pat in &mut arm.pats {
+            self.pattern(pat);
+        }
+        self.expr(&mut arm.value);
+        self.scopes.close();
+    }
+
+    /// A pattern. The path of a variant pattern resolves as a variant path in an expression, and
+    /// its binders are locals of the current scope.
+    fn pattern(&mut self, pat: &mut Pattern) {
+        match pat {
             Pattern::Variant {
                 pos,
                 head,
@@ -1420,16 +1431,11 @@ impl Walker {
                 if let Some(h) = head.take() {
                     ty.name = format!("{}::{}", h.name, ty.name);
                 }
-                self.scopes.open();
                 for binder in binders.iter().flatten() {
                     self.declare(binder, Kind::Local);
                 }
-                self.expr(&mut arm.value);
-                self.scopes.close();
             }
-            Pattern::Wild { .. } | Pattern::Int { .. } | Pattern::Bool { .. } => {
-                self.expr(&mut arm.value);
-            }
+            Pattern::Wild { .. } | Pattern::Int { .. } | Pattern::Bool { .. } => {}
         }
     }
 
