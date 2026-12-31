@@ -1,4 +1,8 @@
 # `rocket_records` with the subject below the instance `c` of the wrapper `rocket_mutant.si`.
+# The 14 fields rxs1, rxs2, rfs1, rfs2, and wfd of ex_ctrl, mem_ctrl, and wb_ctrl, without
+# ex_ctrl.rxs2, have no line: nothing reads them in this port, and the pass prune removes them on
+# both sides (#977). Only the trace of the Chipyard reference reads them. If #813 makes them live,
+# pair each by name, as the other fields of the record.
 port io_hartid io_hartid
 port io_interrupts_debug io_interrupts_debug
 port io_interrupts_mtip io_interrupts_mtip

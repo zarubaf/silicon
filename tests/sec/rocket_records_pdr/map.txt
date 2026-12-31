@@ -2,6 +2,10 @@
 # partner of the subject. The five children are stand-ins: both sides make them from the text of
 # the package, so their own pairs prove them. Each register leaf of the core pairs with its partner
 # of the subject, the 31 words of `rf` included.
+# The 14 fields rxs1, rxs2, rfs1, rfs2, and wfd of ex_ctrl, mem_ctrl, and wb_ctrl, without
+# ex_ctrl.rxs2, have no line: nothing reads them in this port, and the pass prune removes them on
+# both sides (#977). Only the trace of the Chipyard reference reads them. If #813 makes them live,
+# pair each by name, as the other fields of the record.
 port io_hartid hartid
 port io_interrupts_debug interrupts$debug
 port io_interrupts_mtip interrupts$mtip
