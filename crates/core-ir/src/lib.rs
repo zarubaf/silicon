@@ -9,6 +9,7 @@ pub mod diag;
 #[cfg(feature = "gen")]
 pub mod r#gen;
 pub mod interp;
+pub mod prune;
 mod scc;
 pub mod text;
 pub mod typed;

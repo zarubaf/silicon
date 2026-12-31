@@ -3,7 +3,6 @@
 //! and `seq` (spec section 7.3), emits the memory models, and exports Verilog
 //! through CIRCT.
 
-mod live;
 mod lower;
 mod mlir;
 mod models;

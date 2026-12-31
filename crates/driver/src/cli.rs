@@ -14,6 +14,7 @@ use clap::{Args, Parser, Subcommand};
 use core_ir::check::check;
 use core_ir::diag::Diagnostic;
 use core_ir::interp::Sim;
+use core_ir::prune::prune;
 use core_ir::text::{canonicalize, parse, print};
 use core_ir::vectors::{parse_input, print_output};
 use core_ir::{ast, typed};
@@ -451,8 +452,8 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             validate_source(files, top, &sil, names.as_deref(), budget)
         }),
         Command::Lower { validation, file } => {
-            with_validated_design(file, validation, out, |_, design, out| {
-                out.write_all(lower(&design).as_bytes())?;
+            with_validated_design(file, validation, out, |raw, design, out| {
+                out.write_all(lower(&optimized(&raw, &design)?).as_bytes())?;
                 Ok(Exit::Success)
             })
         }
@@ -520,7 +521,8 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             models,
             validation,
             file,
-        } => with_validated_design(file, validation, out, |_, design, out| {
+        } => with_validated_design(file, validation, out, |raw, design, out| {
+            let design = optimized(&raw, &design)?;
             let text = if *models {
                 models_verilog(&memory_configs(&design))?
             } else {
@@ -1200,19 +1202,28 @@ fn certify_source(
     output
 }
 
+/// The design `design`, whose text is `raw`, after the core-to-core passes: the form that the
+/// backend lowers (ADR 0011). The result of a pass that the checker rejects is a defect.
+fn optimized(raw: &ast::Design, design: &typed::Design) -> Result<typed::Design, Usage> {
+    check(&prune(raw, design)).map_err(|d| Usage(format!("defect of the pass `prune`: {d}")))
+}
+
 /// The Verilog of the core IR text `sil`: the design, and one memory model for each memory
 /// configuration. The two texts are those of `verilog` and of `verilog --models`, which LEC
 /// reads (core IR spec, section 8.1). Together they define each memory module that the design
 /// instantiates. The backend gets the text that Lean checks, as `lower` and `verilog` do, so a text
 /// that Rust cannot parse or check is a defect.
 fn backend(sil: &str) -> Result<Result<Verilog, Output>, Usage> {
-    let typed = match parse(sil).and_then(|raw| check(&raw)) {
-        Ok(typed) => typed,
+    let (raw, typed) = match parse(sil).and_then(|raw| check(&raw).map(|typed| (raw, typed))) {
+        Ok(checked) => checked,
         Err(diagnostic) => return Ok(Err(defect(&diagnostic.to_string()))),
     };
-    let design = design_verilog(&typed)?;
+    let optimized = optimized(&raw, &typed)?;
+    let design = design_verilog(&optimized)?;
+    // The map names each register of the core text, and a register that the pass drops has no
+    // Verilog name.
     let names = verilog_names(&typed, &design);
-    let configs = memory_configs(&typed);
+    let configs = memory_configs(&optimized);
     let models = if configs.is_empty() {
         None
     } else {
