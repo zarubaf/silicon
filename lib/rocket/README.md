@@ -613,8 +613,7 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of the three fi
 - The decode rows of A and M, the expander, and the instance of `MulDiv` do not read the extension flags of `config.si`. `CSRFile` thus rejects a false flag ([issue #966](https://github.com/zarubaf/silicon/issues/966)).
 - The counts of breakpoints and of PMP entries are constants of `config.si`, not parameters of `CSRFile`. Thus no vector test runs at another count ([issue #968](https://github.com/zarubaf/silicon/issues/968)).
 - The time of `smtbmc yices` on the pairs of `Rocket` changes much for small changes of the structure ([issue #978](https://github.com/zarubaf/silicon/issues/978)).
-- `check_exceptions` of `Rocket` builds the OR of the flags again, because `base` has no public priority select with its flag ([issue #979](https://github.com/zarubaf/silicon/issues/979)).
-- The `TODO` lines of `core.si` name the gaps of the language that make its text longer: #785, #923, #924, #936, and #954.
+- The `TODO` lines of `core.si` name the gaps of the language that make its text longer: #785, #924, #936, and #954.
 - The vectors of `ibuf.si` and `arbiter.si` keep the flat names, and a wrapper maps them to the records.
 - In a proof against the reference, `csr` cannot be a stand-in of `Rocket` yet. The reference `CSRFile` has two clocks, and the port has one. 17 inputs and 144 outputs of the port have no partner in the reference (#801).
 - CI repeats no proof of `Rocket` against the reference (#673). The vectors of the core check the end state of a program, not the cycle of each instruction.
