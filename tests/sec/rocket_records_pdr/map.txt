@@ -117,31 +117,30 @@ tie subject dmem_back$s2_xcpt$gf_ld 0
 tie subject dmem_back$s2_xcpt$gf_st 0
 tie subject dmem_back$clock_enabled 1
 tie subject dmem_back$perf$release 0
-# Neither form reads the other inputs. A tie of such an input hides a later read of it: a map line
-# for an input that the proof leaves free is #982.
-tie subject dmem_back$s2_nack_cause_raw 0
-tie subject dmem_back$s2_uncached 0
-tie subject dmem_back$s2_paddr 0
-tie subject dmem_back$resp$data$addr 0
-tie subject dmem_back$resp$data$cmd$tag 0
-tie subject dmem_back$resp$data$size 0
-tie subject dmem_back$resp$data$signed 0
-tie subject dmem_back$resp$data$dprv$tag 0
-tie subject dmem_back$resp$data$dv 0
-tie subject dmem_back$resp$data$mask 0
-tie subject dmem_back$resp$data$data_raw 0
-tie subject dmem_back$resp$data$store_data 0
-tie subject dmem_back$s2_gpa 0
-tie subject dmem_back$s2_gpa_is_pte 0
-tie subject dmem_back$store_pending 0
-tie subject dmem_back$perf$acquire 0
-tie subject dmem_back$perf$tlb_miss 0
-tie subject dmem_back$perf$blocked 0
-tie subject dmem_back$perf$can_accept_store_then_load 0
-tie subject dmem_back$perf$can_accept_store_then_rmw 0
-tie subject dmem_back$perf$can_accept_load_then_load 0
-tie subject dmem_back$perf$store_buffer_empty_after_load 0
-tie subject dmem_back$perf$store_buffer_empty_after_store 0
+# Neither form reads the other inputs. Each has a free value in each cycle, so a read of one fails.
+free subject dmem_back$s2_nack_cause_raw
+free subject dmem_back$s2_uncached
+free subject dmem_back$s2_paddr
+free subject dmem_back$resp$data$addr
+free subject dmem_back$resp$data$cmd$tag
+free subject dmem_back$resp$data$size
+free subject dmem_back$resp$data$signed
+free subject dmem_back$resp$data$dprv$tag
+free subject dmem_back$resp$data$dv
+free subject dmem_back$resp$data$mask
+free subject dmem_back$resp$data$data_raw
+free subject dmem_back$resp$data$store_data
+free subject dmem_back$s2_gpa
+free subject dmem_back$s2_gpa_is_pte
+free subject dmem_back$store_pending
+free subject dmem_back$perf$acquire
+free subject dmem_back$perf$tlb_miss
+free subject dmem_back$perf$blocked
+free subject dmem_back$perf$can_accept_store_then_load
+free subject dmem_back$perf$can_accept_store_then_rmw
+free subject dmem_back$perf$can_accept_load_then_load
+free subject dmem_back$perf$store_buffer_empty_after_load
+free subject dmem_back$perf$store_buffer_empty_after_store
 # The outputs that the flat form does not have. `core_ports.si` checks those with logic.
 drop subject dmem$req$data$dprv$tag
 drop subject dmem$req$data$phys
