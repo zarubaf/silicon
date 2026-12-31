@@ -2,7 +2,7 @@
 //! Where the test data lives. Each reader asks here, so one move of a
 //! directory touches one file.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(test)]
 use crate::repo::Repo;
@@ -43,6 +43,13 @@ pub fn sec_dir() -> PathBuf {
 /// The inventory of the results of `cargo xtask sec`.
 pub fn sec_inventory() -> PathBuf {
     PathBuf::from("tests/inventory/sec.txt")
+}
+
+/// The inventory of the results of `cargo xtask sec --external` for the
+/// external set `set`: `tests/inventory/sec-<name of the set>.txt`.
+pub fn external_inventory(set: &Path) -> PathBuf {
+    let name = set.file_name().unwrap_or_default().to_string_lossy();
+    PathBuf::from(format!("tests/inventory/sec-{name}.txt"))
 }
 
 /// The inventory of the results of `cargo xtask cosim`.

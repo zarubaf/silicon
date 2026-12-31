@@ -646,6 +646,7 @@ pub fn run(repo: &Repo, args: &Args) -> Result<Vec<String>> {
         let found = std::fs::read_to_string(repo.root.join(dir).join("pair.toml"))
             .map_err(anyhow::Error::from)
             .and_then(|text| sec::pair(&repo.root.join(dir), &text))
+            .and_then(|pair| sec::prepared(pair, None, &place))
             .and_then(|pair| {
                 Ok((
                     compare(below, &pair, &context, &place)?,
