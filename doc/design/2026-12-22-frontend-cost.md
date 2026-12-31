@@ -67,7 +67,7 @@ The default is far above the depth of written or generated code, so it is not a 
 The syntax depth bounds the native stack of each front end:
 
 - The lexer rejects a bracket above the depth N, so the recursion of a parser stays bounded for any input.
-- A parser builds a chain of binary operators, unary operators, fields, calls, or `else if` branches in a loop.
+- A parser builds a chain of binary operators, unary operators, fields, calls, or the links of an `else if` chain (F88) in a loop.
 - After the parse, each recursive pass over the AST goes at most about 2N deep: N for the blocks and N for an expression.
 - The Rust front end runs on a thread with a stack for the depth N.
   When the machine cannot give this stack, the command fails with exit code 2 before it parses.
