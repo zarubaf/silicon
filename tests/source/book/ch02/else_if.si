@@ -1,11 +1,14 @@
-// Chapter 2: the language has no `else if`. An `else` arm is a block.
+// Chapter 2: an `else` arm can be the next `if`. The chain selects the arm of the first true condition.
 // TOP Select()
+// BEGIN else_if
 module Select() domains() {
     input a: UInt[8];
     input b: UInt[8];
     input mode: UInt[2];
     output y: UInt[8];
-    // expected-error S001 @+2
-    // expected-message: an `else` arm is a block, and the language has no `else if`; write `else { if (c) { a } else { b } }`
     y := if (mode == 0) { a } else if (mode == 1) { b } else { 0 };
 }
+// END else_if
+// STEP in=(a 5 b 9 mode 0) out=(y 5)
+// STEP in=(a 5 b 9 mode 1) out=(y 9)
+// STEP in=(a 5 b 9 mode 2) out=(y 0)
