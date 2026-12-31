@@ -266,6 +266,20 @@ mod tests {
         Ok(())
     }
 
+    /// A dead binding with a `read` form stays, and so does the register of
+    /// its address, so the memory keeps the read port of the Lean reference
+    /// lowering.
+    #[test]
+    fn a_binding_with_a_memory_read_stays() -> Result<(), Box<dyn Error>> {
+        let src = top("    (reg r (bits 1) clk) (reg s (bits 4) clk)
+    (mem m (bits 4) 2 clk)
+    (let l (bits 4) (read m r))
+    (next r (mux en (const 1 1) r)) (next s (mux en l s))
+    (assign q a)");
+        assert_eq!(live(&src)?, (vec!["r".to_owned()], vec!["l".to_owned()]));
+        Ok(())
+    }
+
     #[test]
     fn a_register_that_only_a_reset_pair_reads_stays() -> Result<(), Box<dyn Error>> {
         let src = top("    (reg r (bits 1) clk) (reg v (bits 4) clk)
