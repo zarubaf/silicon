@@ -143,7 +143,8 @@ The rules of the form:
 - **All or none.** A struct with a word type has a bit range on each field. A struct without a word type has none. A mix is `S001` at the first field that breaks the rule.
 - **One bit.** `[i]` is `[i:i]`, as a bit index of ADR 0049 names one bit. A field of one bit is `Bool`, `UInt[1]`, or another type of one bit.
 - **Reserved bits.** `_[hi:lo]` names bits with no field. A reserved range has no type and no leaf.
-- **The order.** The fields can come in any order. The style guide writes them from the high bit down, as the specification and `##` do. The declaration order stays the order of the fields for a positional constructor, a printer, and `@typeInfo`.
+- **The order.** The fields come from the high bit down, as in the specification and in `##`. The first field or reserved range starts at the bit `W - 1`. Each next one starts at the bit right below the one before it. The last one ends at the bit 0. Thus each bit has exactly one field or reserved range, and a field out of order is `S021`. One order is one form: a layout has no second spelling with the same bits. The declaration order stays the order of the fields for a positional constructor, a printer, and `@typeInfo`.
+- **SystemRDL readers.** In SystemRDL, `f[3]` declares a field of 3 bits, not the bit 3. Here `f[3]` is the bit 3, as a bit index of ADR 0049. A reader who writes `vs[2]: UInt[2]` for a field of 2 bits gets `S012`, because the range has 1 bit and the type has 2.
 - **Parameters.** A generic struct can take a word type and bounds from its parameters: `struct Req(comptime N: Nat): UInt[N + 1] { valid[N]: Bool, id[N - 1:0]: UInt[N] }`.
 
 ### 2. Static semantics: the checks of a layout
@@ -154,9 +155,9 @@ The first use of a specialization of a layout record runs these checks in pass 5
 2. **For each field in declaration order:**
    1. The bounds evaluate as static integers. A bound that names a resource is `S005`, and a hardware bound is `S011`, as for a bit range.
    2. The range is in order and inside the word, with the texts of ADR 0049 (`S013`). The order of the tests: "Reversed bit range" for `hi < lo - 1`, "Empty bit range" for `hi == lo - 1`, `hi < W`, and `0 <= lo`.
-   3. A bit of the range that an earlier field or reserved range holds is `S021` at the range. The text names the earlier field. This is the rule of one tag for each variant of an enum.
+   3. The range starts at the bit right below the range before it, or at `W - 1` for the first range. Else it is `S021` at the range. The text names the bit where the range must start and the field before it. One check covers an overlap, a gap, and a field out of order. This is the rule of one tag for each variant of an enum.
    4. The type of a named field evaluates. It is hardware data (`S010`). Its `data_bits` equals `hi - lo + 1` (`S012`). A type with 0 bits thus fails here too.
-3. **The cover.** After all fields, each bit of `[W - 1:0]` belongs to a field or a reserved range. The first bit with neither, from the bit `W - 1` down, is `S021` at the word type.
+3. **The end.** The last range ends at the bit 0. Else the bits below it have no field, and that is `S021` at the word type. With check 2.3, each bit of `[W - 1:0]` thus belongs to exactly one field or reserved range.
 
 A forgotten field is thus an error, not a silent gap. A source that wants bits with no field writes `_[hi:lo]` for them.
 
@@ -164,9 +165,11 @@ A forgotten field is thus an error, not a silent gap. A source that wants bits w
 
 A layout record is a struct. The layout changes only the bits of a value. Each other rule of a struct stays:
 
-- **The leaves.** The named fields are the leaves, in declaration order. A reserved range has no leaf. A port, a wire, and a register of a layout record have one core node for each leaf, as today. Their names do not change.
+- **The leaves.** The named fields are the leaves, in declaration order, so the first leaf is the highest field. A reserved range has no leaf. A port, a wire, and a register of a layout record have one core node for each leaf, as today. Their names do not change.
 - **The record forms.** A record literal, the update form `..b`, a field read, a part binding, `@field`, `T()`, and `==` see only the named fields. A record literal no longer needs `..MStatusBits()` to fill the reserved bits.
-- **The bits of a value.** For a layout record, the field `f` with the range `[hi:lo]` takes the bits `lo` to `hi` of the value. Inside the field, the bits of the field value keep their own order. Each reserved bit is 0. `data_bits(D)` is `W`.
+- **The bits of a value.** Today section 5.1 defines the bits of a value leaf by leaf. The leaf `l_i` takes the bits `o_i` to `o_i + w_i - 1`, where `o_i` is the sum of the widths of the leaves before it. This ADR makes the definition recursive over the parts of a type. A value of a layout type is one part of `W` bits in each container. The containers are a plain record, an array, a tuple, an enum payload, and a memory word. A plain container puts its parts in packing order, the first part in the low bits. Each part takes `data_bits` of its type. Inside a layout value, the field `f` with the range `[hi:lo]` takes the bits `lo` to `hi`, and each reserved bit is 0. Inside the field, the bits of the field value follow the same rule again. A type with no layout inside it gives the bits of today, so no value of today changes its bits.
+- **`data_bits`.** It is `W` for a layout record, and the sum of `data_bits` of the parts for a plain container. Thus `data_bits` is no longer the sum of the widths of the leaves: a reserved range counts, and it has no leaf.
+- **The changed definitions.** The spec text changes in three places. These are the item "Bits of a value" of section 5.1, `data_bits` in section 5.6, and the memory word of section 7.6. In Lean, `Meta.width` of the type metadata (`Source/Value.lean`) takes `W` for a layout. `Value.pack`, `Agg.packLeaves` with the node `Op.pack`, `packHw`, `unpackHw`, and `unpackOf` (`Source/Eval/Pack.lean`) take a reserved range as a constant part. `PackLeaf` and `packRow` of `Source/Proof/StaticOps.lean` follow.
 - **The three users of the bits.** `reinterpret`, a memory word, and an enum payload read the bits of a value. Thus each of them takes the layout with no rule of its own. A memory word of a layout record holds `W` bits, also its reserved bits.
 - **The round trip.** `reinterpret(D, reinterpret(UInt[W], d))` equals `d` for each `d`. `reinterpret(UInt[W], reinterpret(D, w))` equals `w` with each reserved bit at 0. The second rule is the meaning of reserved bits.
 
@@ -174,11 +177,11 @@ A layout record is a struct. The layout changes only the bits of a value. Each o
 
 A pack and an unpack lower to nodes that exist: `concat`, `extract`, and `const`.
 
-- **A pack** gives one `concat` chain of the parts from the high bit down. Each field packs its own value. Each reserved range is `(const k 0)` with its width `k`. Today the chain has the leaves in packing order. A reserved range acts as a leaf with the constant value 0.
+- **A pack** gives one `concat` chain of the parts in declaration order, which is the order from the high bit down. Each field packs its own value. Each reserved range is `(const k 0)` with its width `k`. The pack needs no sort. A reserved range acts as a leaf with the constant value 0.
 - **An unpack** gives one `extract` of the range of each field, then the unpack of the field type for that part. A reserved range gives no node.
 - **A static value** packs and unpacks by the same rule in elaboration, so `static_pack_data_agrees` and `static_unpack_data_agrees` keep their statements.
 
-The core IR, its checker, its semantics, and the backend do not change. A record whose ranges equal the packing order of today gives the same chain as today. The library slice migrates only such records, so its core IR keeps its logic.
+The core IR, its checker, its semantics, and the backend do not change. The library slice gives each migrated record the positions of today, so each bit stays and the core IR keeps its logic.
 
 ### 5. Endianness and numbering
 
@@ -190,20 +193,22 @@ The bit 0 is the least significant bit, as in each bit range and bit index of AD
 - **Enums with tags.** A field can have an enum type: `mpp[12:11]: isa::Privilege`. The field holds the bits of the enum, the tag below the payload, as ADR 0025 gives them. The enum states the codes, and the layout states the position. #969 changes the fields of the CSR registers to enums with the same rule.
 - **Plain records.** A record without a word type keeps the packing of today: the first field takes the low bits. This ADR does not change the order of a plain record. A plain record serves as a group of signals, and a layout record serves as a view of a word. The style guide says when to take each.
 - **Nested layouts.** A field of a layout record can be another layout record, of the width of its range. Its bits keep their positions inside the range.
+- **A field of an array type.** A field can have an array type of the width of its range, for example `cfg[31:0]: [PMPConfigBits; 4]` for a `pmpcfg` word. The array is a plain container, so its element 0 takes the low bits of the range. The element `k` takes the bits `8k + 7` to `8k`. Each element is one part of 8 bits by the rule of a layout value.
+- **A layout record and a plain record with the same fields.** They are two nominal types. `reinterpret` between them is `S010`, because two data types convert only through a bits type. A conversion through `UInt[W]` gives other positions, because the two types put their fields at other bits. Thus the two types convert only through a record literal that names each field: `L { a: p.a, b: p.b }`.
 
 ### 7. Error codes
 
 No code is new, and no code goes away. The rule `arch-codes` sees no change. The new cases of section 6.2:
 
-| Code   | Case                         | Message                                                                                                       |
-| ------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `S001` | Layout field without a range | the struct `{s}` has the word type `{t}`, so each field states its bits: write `{f}[hi:lo]: T` or `_[hi:lo]`  |
-| `S001` | Range without a word type    | the field `{f}` states its bits, but the struct `{s}` has no word type; write `struct {s}: UInt[W]`           |
-| `S010` | Layout word type             | the word type of `{s}` is `{t}`; a layout record has a word type `UInt[W]`                                    |
-| `S012` | Layout field width           | the field `{f}` has `{n}` bits, and its range [{hi}:{lo}] has `{k}` bits; give the field a type of `{k}` bits |
-| `S013` | Layout range outside a word  | the range [{hi}:{lo}] of `{f}` is outside the word `UInt[{w}]`                                                |
-| `S021` | Layout bit of two fields     | the bit {i} of `{f}` is also a bit of `{g}` at {b}; give each bit one field                                   |
-| `S021` | Layout bit of no field       | the bit {i} of `{s}` has no field; name it in a field, or write `_[{i}]` for a reserved bit                   |
+| Code   | Case                         | Message                                                                                                           |
+| ------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `S001` | Layout field without a range | the struct `{s}` has the word type `{t}`, so each field states its bits: write `{f}[hi:lo]: T` or `_[hi:lo]`      |
+| `S001` | Range without a word type    | the field `{f}` states its bits, but the struct `{s}` has no word type; write `struct {s}: UInt[W]`               |
+| `S010` | Layout word type             | the word type of `{s}` is `{t}`; a layout record has a word type `UInt[W]`                                        |
+| `S012` | Layout field width           | the field `{f}` has `{n}` bits, and its range [{hi}:{lo}] has `{k}` bits; give the field a type of `{k}` bits     |
+| `S013` | Layout range outside a word  | the range [{hi}:{lo}] of `{f}` is outside the word `UInt[{w}]`                                                    |
+| `S021` | Layout range out of order    | the range of `{f}` starts at the bit {h}, not at the bit {e} below `{g}`; write the fields from the high bit down |
+| `S021` | Layout bit of no field       | the bit {i} of `{s}` has no field; name it in a field, or write `_[{i}]` for a reserved bit                       |
 
 "Reversed bit range" and "Empty bit range" of ADR 0049 apply to a layout range with their texts of today.
 
@@ -275,19 +280,19 @@ The seven `static_assert(data_bits(...) == config::XLEN, ...)` lines of `CSRFile
 
 ## Consequences
 
-- A field of a word states its position next to its name, in the order of the specification. A wrong position, an overlap, and a gap are errors.
+- A field of a word states its position next to its name, in the order of the specification. A wrong position, an overlap, a gap, and a field out of order are errors.
 - Reserved bits need no invented names, and a literal of a layout record names only its real fields.
 - The core IR, the backend, the name maps, and `cargo xtask sec` do not change. A layout changes only the bits of a value.
 - The spec changes in five sections of the front-end spec. Section 5.1 gets the bits of a layout and `data_bits`. Section 5.6 gets the struct item, its checks, and `reinterpret`. Section 6.2 gets the cases of section 7, section 7.6 the memory word, and section 11.1 the dump. Section 1 gets a departure line, and the history gets a decision row.
 - The Lean front end: `Item.struct` gets `word : Option TypeExpr`, and `StructField` gets a bit range and a reserved form (`Source/Syntax.lean`). `Parse`, `Print`, `Resolve`, and `Check` follow. The struct checks of pass 5, `data_bits`, and `Eval/Pack.lean` (`packHw`, `packOf`, `unpackOf`) take the layout. The proofs of `Source/Proof/ParsePrint/`, `Source/Proof/Fuel/`, and `Source/Proof/StaticOps.lean` follow. The proofs of the pack get a constant leaf for a reserved range.
 - The Rust front end: `crates/parse` (`ast.rs`, `item.rs`, `lower.rs`, `dump.rs`, and `api.txt`), `crates/resolve`, `crates/typeck`, and `crates/elab` (the struct checks and the pack). The code of `elab` stays in the subset of section 4.5.
-- `srcgen`: the generator gives some records a layout and converts them with `reinterpret`, so `diff-si` meets the feature. This ADR did not measure the margin of `srcgen-size`.
+- `srcgen`: the generator gives some records a layout and converts them with `reinterpret`, so `diff-si` meets the feature. At `d1629031`, the rule `srcgen-size` counts 24,912 non-test lines in `srcgen` and 34,817 in `elab`: 71.6%, below its ceiling of 83%.
 - The book and the style guide change as section 11 says.
 
 **Risks.**
 
-- **The proofs of the pack.** `static_pack_data_agrees` and `static_unpack_data_agrees` hold for a chain of leaves in packing order. A layout sorts the parts by position and adds constants. The proof is the largest part of the Lean slice.
-- **Leaf order and bit order now differ.** Each place that takes the leaf order as the bit order must read the layout. Examples are the pack in `elab` and the memory lowering. The tests of slice 4 use a layout whose declaration order is not its bit order. They check `reinterpret`, a memory word, and an enum payload.
+- **The proofs of the pack.** `static_pack_data_agrees` and `static_unpack_data_agrees` hold for a chain of leaves in packing order. A layout keeps its declaration order and adds constant parts, with no sort. The proof still needs the recursive definition of the bits, and it is the largest part of the Lean slice.
+- **Two directions of the leaf order.** In a plain record the first leaf is low, and in a layout record it is high. Each place that takes the leaf order as the bit order must read the layout. Examples are the pack in `elab` and the memory lowering. The tests of slice 4 use a layout whose declaration order is not its bit order. They check `reinterpret`, a memory word, and an enum payload.
 
 **Left out on purpose.** Section 8 lists the cases.
 
@@ -298,49 +303,48 @@ Each slice stays at or below 1,500 changed lines outside test data. No commit to
 | Slice | Content                                                                                                                                                                            | Done criteria and tests                                                                                                                                                                                                       | Estimate           |
 | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
 | 1     | The spec, prose only (section "Consequences"). The rows of section 6.2 come with the code.                                                                                         | `just ci` passes with `doc-sentence-lines`. No file below `lean/`, `crates/`, or `tests/` changes.                                                                                                                            | 150 to 250 lines   |
-| 2     | Acceptance by the owner                                                                                                                                                            | Only the status line of this ADR changes.                                                                                                                                                                                     | 1 line             |
+| 2     | Acceptance by the owner, done on 2026-12-31 in pull request #995                                                                                                                   | Only the status line of this ADR changes.                                                                                                                                                                                     | 1 line             |
 | 3a    | `feat(lean)`: syntax, parser, printer, the checks of section 2, and the proofs of `parse_print` and of the fuel. `test(lean)`: the dump pins and a case for each row of section 7. | `lake build` passes with no `sorry`. Each row of section 7 has a pin in `tests/source/check/`.                                                                                                                                | 500 to 900 lines   |
-| 3b    | `feat(lean)`: the bits of a value, `data_bits`, the pack and the unpack, and `StaticOps`. `test(lean)`: the cases of the round trip.                                               | `lake build` passes with no `sorry`. `static_pack_data_agrees` and `static_unpack_data_agrees` keep their statements.                                                                                                         | 500 to 1,000 lines |
+| 3b    | `feat(lean)`: the bits of a value, `data_bits`, the pack and the unpack, and `StaticOps`. `test(lean)`: the cases of the round trip.                                               | `lake build` passes with no `sorry`. `static_pack_data_agrees` and `static_unpack_data_agrees` keep their statements.                                                                                                         | 300 to 700 lines   |
 | 4     | `feat(parse)`, `feat(elab)`, and `test(parse)`: the Rust front end. `feat(srcgen)`. `test`: the source suites.                                                                     | `just ci` passes. Both front ends give equal core text and vectors for a layout whose declaration order is not its bit order. The tests cover `reinterpret`, a memory word, and an enum payload. `diff-si` meets the feature. | 600 to 1,100 lines |
 | 5     | The book and the style guide (section 11)                                                                                                                                          | `just ci` passes with `book-examples`.                                                                                                                                                                                        | 100 to 200 lines   |
 | 6     | `refactor(lib)`: the nine layout records of section 10                                                                                                                             | `just ci` passes. The pairs `csr_records`, `csr_records_pdr`, `rocket_records`, and `rocket_records_pdr` keep their results, and their mutants fail. No `TODO(#954)` stays in `lib/`. No map line changes.                    | 150 to 300 lines   |
 
 ## Open
 
-- **The size of slice 3b.** No draft exists. The generalization of the proofs of the pack is the largest unknown. It can grow past 1,500 lines, and then the unpack moves to its own pull request.
-- **The margin of `srcgen-size`.** This ADR did not measure it.
+- **The size of slice 3b.** No draft exists. The fixed order from the high bit down removes the sort from the pack and from its proof. Thus the estimate drops from 500 to 1,000 lines to 300 to 700 lines. The recursive definition of the bits stays the largest unknown.
 - **`@typeInfo` of a layout record.** It shows the named fields with no range. A generator that needs the ranges waits for a later ADR.
 - **The SystemVerilog of the migrated modules.** This ADR expects the same logic, because each range equals the position of today. It did not build the migrated modules.
 
-## Questions for the owner
+## Decided questions
+
+The owner decided each question on 2026-12-31, and each decision takes the recommendation of the draft. The review of the draft added the fixed order from the high bit down.
 
 - **Bits with no field.**
 
-  - (a) Each such bit is a `_[hi:lo]` range, and the layout must cover the word.
-  - (b) A gap with no name reads 0, as in SystemRDL.
+  ```text
+  (a) explicit: struct S: UInt[8] { a[7:4]: UInt[4], _[3:1], b[0]: Bool }
+  (b) implicit: struct S: UInt[8] { a[7:4]: UInt[4], b[0]: Bool }     // the bits 3 to 1 read 0
+  ```
 
-  Recommendation: (a). A forgotten field is then an error, not a silent gap.
+  Decided by the owner on 2026-12-31: (a), with a check that each bit has one field or reserved range.
 
-- **The form of a position.**
+- **The form of a position.** The options were (a) `mie[3]: Bool`; (b) `mie @ 3: Bool`; (c) `[3] mie: Bool`.
 
-  - (a) `mie[3]: Bool` and `mpp[12:11]: isa::Privilege`, the bounds of ADR 0049.
-  - (b) `mie @ 3: Bool` and `mpp @ 12:11: isa::Privilege`, as the issue sketches.
-  - (c) `[3] mie: Bool`, the range before the name.
-
-  Recommendation: (a). A reader knows `x[hi:lo]` from ADR 0049 and `mie[3:3]` from SystemRDL, and `@` names the builtins.
+  Decided by the owner on 2026-12-31: (a), the bounds of ADR 0049.
 
 ### The order of ADRs 0055, 0056, and 0057
 
-The three ADRs come in one pull request, and they are independent decisions. The recommended order of the implementation:
+The three ADRs come in one pull request, and they are independent decisions. The owner decided this order of the implementation on 2026-12-31:
 
 1. **ADR 0055 first.** It is the smallest, and it changes no semantics of a value. ADR 0056 needs it for an array of records of a static length, for example `reg_pmp` of `CSRFile`.
 2. **ADR 0056 second.** It gives `lib/rocket` the most. `CSRFile` loses one register and four types. One of them is the pair type `CSRs`, which 59 lines of `csr.si` name today.
 3. **ADR 0057 last, or next to ADR 0056.** It touches no other ADR. Its proofs of the pack are the largest risk of the three.
 
-## Decisions that the owner must confirm
+## Decisions that the owner confirmed
 
 - A struct item can state a word type `UInt[W]` after its name. Each field then states its bit range `f[hi:lo]: T` or `f[i]: T`, and reserved bits are `_[hi:lo]`. Reason: the bounds of ADR 0049, the header of an enum, and the ranges of the tables of the specification.
-- The fields of a layout cover each bit of the word once. An overlap and a bit with no field are `S021`. Reason: no silent gap and no silent swap.
+- The fields of a layout come from the high bit down and cover each bit of the word once. A field out of order, an overlap, and a bit with no field are `S021`. Reason: no silent gap, no silent swap, and one form for each layout.
 - A layout record stays a struct: its leaves are its named fields, and only the bits of a value take the layout. Reason: the record forms, the leaf names, and the `sec` maps do not change.
 - A plain record keeps its packing: the first field takes the low bits. Reason: ADR 0042 and ADR 0025.
 - Access properties, a reset in the type, and views that overlap are out of scope.
