@@ -7,6 +7,12 @@ FOUND arbiter_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 200
 AGREE arbiter_records: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND arbiter_records_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 37 with the clock at 1 on the output `io_mem_s2_kill`, seed 1: 'h0 against 'h1
 AGREE arbiter_records_pdr: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE free_input: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+FOUND free_input_output: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 0 on the output `q`, seed 1: 'h0 against 'h1
+INFO free_input_partner: sec FAIL with no engine; simulation: no run: the `free` line names `d`, a port with a partner of the subject
+FOUND free_input_shared: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'ha against 'hb
+AGREE free_input_tied: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE lone_parent_free: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE muldiv_records: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND muldiv_records_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 359 with the clock at 1 on the output `io_resp_bits_data`, seed 1: 'h0b620315 against 'hffc55752
 AGREE muldiv_records_pdr: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds

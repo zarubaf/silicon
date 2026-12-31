@@ -1,0 +1,14 @@
+# `free_input` against a subject whose register `w` of a `shared` line reads the free input `e1`.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "lr"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/free_s.sv"
+top = "ls_shared"
+clock = "clock"
+reset = "reset"
