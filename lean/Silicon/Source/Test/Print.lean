@@ -59,6 +59,10 @@ def mat : Expr := .match p (v "x") [arm (.int p false 0) (n 1), arm (.int p true
   "(arm (variant \"E\" \"B\" ((some \"a\") none)) (name \"a\")) (arm (wild) (num 5))))"
 #guard exprText mat ==
   "match (x) { 0 => 1, -3 => 2, true => 3, E::A => 4, E::B(a, _) => a, _ => 5, }"
+#guard exprDump (.match p (v "x") [.mk [.int p false 0, .int p true 3] (n 1)]) ==
+  "(match (name \"x\") ((arm ((int false 0) (int true 3)) (num 1))))"
+#guard exprText (.match p (v "x") [.mk [.int p false 0, .int p true 3, .wild p] (n 1)]) ==
+  "match (x) { 0 | -3 | _ => 1, }"
 #guard exprDump (.match p (v "x") []) == "(match (name \"x\") ())"
 #guard exprText (.match p (v "x") []) == "match (x) { }"
 #guard exprText (bin .add (.match p (v "x") []) (n 1)) == "(match (x) { }) + 1"

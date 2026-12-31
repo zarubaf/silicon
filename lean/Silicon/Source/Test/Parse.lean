@@ -691,7 +691,7 @@ A `match` can have zero arms. An operand of an operator needs parentheses around
 
 /-!
 `S001` in a pattern is at the first token that is not valid, with the text of section 6.2.
-These are a bare name, a nested pattern, an expression, a range, `|`, and a `-` without a
+These are a bare name, a nested pattern, an expression, a range, and a `-` without a
 number. The variant name `_` has its own text. A pattern path has two or three parts, and a
 third `::` is `S004` "Path of four parts", as in an expression.
 -/
@@ -703,7 +703,6 @@ third `::` is `S004` "Path of four parts", as in an expression.
 #guard ex "match (x) { (1) => 1 }" == "error S001 1:26"
 #guard ex "match (x) { 1 + 2 => 1 }" == "error S001 1:28"
 #guard ex "match (x) { 1..3 => 1 }" == "error S001 1:27"
-#guard ex "match (x) { 1 | 2 => 1 }" == "error S001 1:28"
 #guard ex "match (x) { - x => 1 }" == "error S001 1:28"
 #guard ex "match (x) { _::V => 1 }" == "error S001 1:27"
 #guard ex "match (x) { a::E::V(b) => b }" ==
@@ -715,6 +714,50 @@ third `::` is `S004` "Path of four parts", as in an expression.
 #guard message "const X: T = match (x) { E::_ => 1 };" == Parse.variantWildText
 #guard Parse.variantWildText == "a variant pattern names a variant, not `_`; write `_` alone " ++
   "to match each other value"
+
+/-!
+An arm can list patterns with a `|` between two (ADR 0054). A `|` after `=>` is the bit OR of the
+value. No `|` comes before the first pattern or after the last. In a list of two or more
+patterns, the first `_` or binder in source order is `S001` at it, with its own text. These
+checks run at the `=>`, so a syntax error inside the list comes first. A `,` ends an arm, so it
+does not separate patterns.
+-/
+#guard ex "match (x) { 1 | 2 => 1 }" ==
+  "(match (name \"x\") ((arm ((int false 1) (int false 2)) (num 1))))"
+#guard ex "match (x) { -1 | 0 | 0x7 => a | b, _ => 0 }" ==
+  "(match (name \"x\") ((arm ((int true 1) (int false 0) (int false 7)) " ++
+    "(binary or (name \"a\") (name \"b\"))) (arm (wild) (num 0))))"
+#guard ex "match (x) { E::V(_) | a::E::W | true => 1 }" ==
+  "(match (name \"x\") ((arm ((variant \"E\" \"V\" (none)) (variant \"a\" \"E\" \"W\" ()) " ++
+    "(bool true)) (num 1))))"
+#guard ex "match (x) { E::V(a) => a, _ => 0 }" ==
+  "(match (name \"x\") ((arm (variant \"E\" \"V\" ((some \"a\"))) (name \"a\")) " ++
+    "(arm (wild) (num 0))))"
+#guard ex "match (x) { | 1 => 1 }" == "error S001 1:26"
+#guard ex "match (x) { 1 | => 1 }" == "error S001 1:30"
+#guard ex "match (x) { 1 || 2 => 1 }" == "error S001 1:28"
+#guard ex "match (x) { 0, 1 => 1 }" == "error S001 1:27"
+#guard ex "match (x) { 1 | _ => 1 }" == "error S001 1:30"
+#guard ex "match (x) { _ | 1 => 1 }" == "error S001 1:26"
+#guard ex "match (x) { E::V(a) | E::W => 1 }" == "error S001 1:31"
+#guard ex "match (x) { E::V(_) | E::W(_, b) => 1 }" == "error S001 1:44"
+#guard ex "match (x) { E::V(a) | _ => 1 }" == "error S001 1:31"
+#guard ex "match (x) { _ | 1 + 2 => 1 }" == "error S001 1:32"
+#guard message "const X: T = match (x) { 1 | _ => 1 };" == Parse.wildListText
+#guard message "const X: T = match (x) { _ | 1 => 1 };" == Parse.wildListText
+#guard message "const X: T = match (x) { E::V(a) | _ => 1 };" == Parse.binderListText
+#guard message "const X: T = match (x) { | 1 => 1 };" == Parse.patternText
+#guard message "const X: T = match (x) { 1 | => 1 };" == Parse.patternText
+#guard message "const X: T = match (x) { _ | 1 + 2 => 1 };" == Parse.patternText
+#guard Parse.wildListText == "the pattern `_` matches each other value, so it stands alone in " ++
+  "its arm; remove `_` or the other patterns of the arm"
+#guard Parse.binderListText == "a pattern of a list binds no name; write `_` for each payload " ++
+  "value, or give the variant its own arm"
+
+/-! A list of 10,000 patterns parses in a loop. -/
+def longList (n : Nat) : String :=
+  "match (x) { " ++ " | ".intercalate ((List.range n).map toString) ++ " => 1, _ => 0 }"
+#guard (ex (longList 10000)).startsWith "(match (name \"x\") ((arm ((int false 0) (int false 1) "
 #guard message "const X: T = match (x) { a => 1 };" == Parse.patternText
 #guard message "const X: T = match (x) { E::V::W::X => 1 };" == Parse.fourPartsText
 #guard Parse.patternText == "expected a pattern: an integer, `true`, `false`, `E::V(..)`, " ++
@@ -1207,6 +1250,8 @@ def pv (ty w : String) (bs : List (Option String)) : Pattern :=
 #guard constRoundtrip (bin .add (mat (v "x") [(.wild p, n 1)]) (.unary p .neg (mat (v "y") [])))
 #guard constRoundtrip (.field p (mat (v "x") [(.wild p, .cond p (v "c") (n 1) (n 2))]) (nm "f"))
 #guard fnRoundtrip [.expr p (mat (v "x") [(.wild p, n 0)]), .ret p (some (mat (n 1) []))]
+#guard constRoundtrip (.match p (v "x") [.mk [.int p false 0, .int p true 1, pv "E" "V" [none]]
+  (bin .or (v "a") (v "b")), .mk [.bool p true, pv "a" "E" []] (n 2), .mk [.wild p] (n 3)])
 
 /-!
 The builtins `@TypeOf` and `@field` (section 9.3). A builtin is a primary at its `@`. The operand
