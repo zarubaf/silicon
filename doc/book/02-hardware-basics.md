@@ -393,7 +393,7 @@ The width of the result depends on the width of each operand, so a literal witho
 
 The hardware `if` is an expression, not a statement. It gives one of two values, and it is a multiplexer in the circuit. Both arms always exist, and the condition selects one value. Thus `if` needs an `else`, and each arm holds one expression.
 
-[`select.si`](../../tests/source/book/ch02/select.si) selects one of four values:
+An `else` arm is a block in braces, or the next `if`. [`select.si`](../../tests/source/book/ch02/select.si) selects one of four values with a chain of `else if`:
 
 ```si ch02/select.si#select
 module Select() domains() {
@@ -401,27 +401,34 @@ module Select() domains() {
     input b: UInt[8];
     input mode: UInt[2];
     output y: UInt[8];
-    y := if (mode == 0) { a } else {
-        if (mode == 1) { b } else {
-            if (mode == 2) { a +% b } else { 0 }
-        }
+    y := if (mode == 0) {
+        a
+    } else if (mode == 1) {
+        b
+    } else if (mode == 2) {
+        a +% b
+    } else {
+        0
     };
 }
 ```
 
-An `else` arm is a block in braces, or the next `if`. [`else_if.si`](../../tests/source/book/ch02/else_if.si) writes the chain with `else if`:
+The chain is the same `if` as an `if` in the braces of the `else` arm. The last `else` is necessary, because the multiplexer needs a value for each value of the conditions. Each condition of this chain compares `mode` with a constant. [Chapter 7](07-enums.md#a-match-on-a-number) writes such a select as a `match`, which shows that the cases are disjoint and complete.
+
+The first condition that is true selects its arm, so the order of the conditions is their priority. [`else_if.si`](../../tests/source/book/ch02/else_if.si) selects by two independent flags:
 
 ```si ch02/else_if.si#else_if
 module Select() domains() {
     input a: UInt[8];
     input b: UInt[8];
-    input mode: UInt[2];
+    input clear: Bool;
+    input take_b: Bool;
     output y: UInt[8];
-    y := if (mode == 0) { a } else if (mode == 1) { b } else { 0 };
+    y := if (clear) { 0 } else if (take_b) { b } else { a };
 }
 ```
 
-The chain is the same `if` as the `if` in the braces of the `else` arm. The first condition that is true selects its arm. The last `else` is necessary, because the multiplexer needs a value for each value of the conditions. A module body has no hardware `if` statement. You cannot put a `:=` into an arm. Write one `:=` and select the value on its right side. The section on wires shows why.
+When `clear` and `take_b` are both true, `y` is 0, because `clear` comes first. A chain is the correct form for such conditions. A module body has no hardware `if` statement. You cannot put a `:=` into an arm. Write one `:=` and select the value on its right side. The section on wires shows why.
 
 The two arms have one type. [`if_arms.si`](../../tests/source/book/ch02/if_arms.si) mixes two widths:
 
@@ -663,13 +670,9 @@ module Accumulator() {
     below := wide < -512;
 
     wire limited: SInt[10];
-    limited := if (above) { 511 } else {
-        if (below) { -512 } else { resize(SInt[10], wide) }
-    };
+    limited := if (above) { 511 } else if (below) { -512 } else { resize(SInt[10], wide) };
 
-    sum := if (clear) { 0 } else {
-        if (enable) { limited } else { sum }
-    };
+    sum := if (clear) { 0 } else if (enable) { limited } else { sum };
     total := sum;
     saturated := enable && (above || below);
 }

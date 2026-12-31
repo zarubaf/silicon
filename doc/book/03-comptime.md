@@ -643,9 +643,7 @@ module Gate() domains() {
 
 ```si ch03/debounce.si#debounce
 fn keep(state: Bool, set: Bool, clear: Bool) -> Bool {
-    return if (set) { true } else {
-        if (clear) { false } else { state }
-    };
+    return if (set) { true } else if (clear) { false } else { state };
 }
 
 module Debounce(comptime Samples: Nat) {
