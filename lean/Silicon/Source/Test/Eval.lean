@@ -3549,7 +3549,7 @@ def partArms (a b : Value) : String :=
   let h := Eval.Hw.mk p (.uint 8) (.ref ⟨"h", []⟩) []
   let arm (v : Value) : Eval.Val := .agg (.mkTuple #[.int, .uint 8] #[.static v, .hw h])
   match Eval.run { fuel := 1000 } #[]
-    (fun _ => Eval.matchHw p sel [some 1, none] [arm a, arm b] [p, p]) with
+    (fun _ => Eval.matchHw p sel [[1], []] [arm a, arm b] [p, p]) with
   | .ok (v, used) => s!"{v.text} {used}"
   | .error e => s!"{e.code} {e.pos.line}:{e.pos.col} {e.msg}"
 #guard partArms (.int 1) (.int 1) == s!"hardware (Int, UInt[8]) {1 + 1 + 3 + 2 + 1 + 1 + 2 + 1 + 5}"
@@ -3562,7 +3562,7 @@ def partArms (a b : Value) : String :=
   let sel := Eval.Hw.mk p .bool (.ref ⟨"c", []⟩) []
   let h := Eval.Hw.mk p (.uint 8) (.ref ⟨"h", []⟩) []
   match Eval.run { fuel := 1000 } #[]
-    (fun _ => Eval.matchHw p sel [some 1, none] [.hw h, .static (.bool true)] [p, p]) with
+    (fun _ => Eval.matchHw p sel [[1], []] [.hw h, .static (.bool true)] [p, p]) with
   | .ok _ => false
   | .error e => e.msg == "the arms of a hardware `match` have no common type; convert each " ++
     "arm to one type"

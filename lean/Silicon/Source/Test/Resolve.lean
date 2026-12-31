@@ -716,7 +716,7 @@ def matchArms (s : String) : Option (List Resolve.Arm) :=
 
 /-! A variant pattern holds its enum item, its variant, and a binder or `_` for each place. -/
 #guard match matchArms (arms "Op::Pair(_, w) => w, _ => 0") with
-  | some [.mk (.variant _ _ _ 0 2 [none, some ⟨_, 2⟩]) (.name _ _ (.local 2)), .mk (.wild _) _] =>
+  | some [.mk [.variant _ _ _ 0 2 [none, some ⟨_, 2⟩]] (.name _ _ (.local 2)), .mk [.wild _] _] =>
     true
   | _ => false
 

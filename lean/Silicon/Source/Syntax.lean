@@ -122,14 +122,15 @@ of the number literal, for `S013`. A `method` is the receiver call `recv.f(args)
 a name or a path (`Callee`). Its position is the position of the receiver, the start of the
 call. A `path` is a path `x::y` of two names (slice 3), or a path `a::x::y` of three names with
 the first name in `head` (slice 5). A constructor `E::V(args)` is a `call` of a `path`. A
-`match` holds its scrutinee and its arms, and an `Arm` holds a pattern and its expression
-(slice 3). A `builtin` is `@name(args)` at the position of its `@` (slice 4). Its `BuiltinArgs`
-names the builtin and holds its operands in source order: one for `@TypeOf`, `@typeInfo`,
-`@Struct`, and `@ports`, and two for `@field`. Thus each builtin node has the number of operands
-of its name. A `range` is the bit range `base[hi:lo]` of ADR 0049 (F82). A bit index `x[i]` is
-an `index`. A `record` is the record literal `head { f: e }` of ADR 0052 (F85), at the position of
-its head. A `RecordEntry` holds the name of a field and its value in written order. A short entry
-`f` holds the value `name f`. The `base` is the value `b` of the update form `..b`, if any.
+`match` holds its scrutinee and its arms, and an `Arm` holds a list of patterns and its
+expression (slice 3, ADR 0054). The parser makes a list of one pattern. A `builtin` is
+`@name(args)` at the position of its `@` (slice 4). Its `BuiltinArgs` names the builtin and
+holds its operands in source order: one for `@TypeOf`, `@typeInfo`, `@Struct`, and `@ports`,
+and two for `@field`. Thus each builtin node has the number of operands of its name. A `range`
+is the bit range `base[hi:lo]` of ADR 0049 (F82). A bit index `x[i]` is an `index`. A `record`
+is the record literal `head { f: e }` of ADR 0052 (F85), at the position of its head. A
+`RecordEntry` holds the name of a field and its value in written order. A short entry `f` holds
+the value `name f`. The `base` is the value `b` of the update form `..b`, if any.
 
 A type expression is a type name, a type family with its static arguments, or the unit type
 `()`. It can also be a tuple type, an array type `[T; N]`, or a function type
@@ -187,7 +188,7 @@ mutual
     | mk (mutable : Bool) (ty : TypeExpr)
 
   inductive Arm where
-    | mk (pat : Pattern) (value : Expr)
+    | mk (pats : List Pattern) (value : Expr)
 
   inductive RecordEntry where
     | mk (name : Ident) (value : Expr)

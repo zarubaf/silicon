@@ -155,39 +155,40 @@ def patternKey (t : Ty) (tagSize : Nat) : Resolve.Pattern → M (Pos × Option I
 
 /-!
 The ordered map of a `match` (section 5.6): each key to its first arm and the position of its
-pattern. `wild` is the first arm `_` and its position. `arms` holds the key of each arm in arm
-order, none for `_`, for the selects of a hardware scrutinee.
+pattern. `wild` is the first arm `_` and its position. `arms` holds the keys of each arm in arm
+order, in list order, and an empty list for `_`, for the selects of a hardware scrutinee.
 -/
 structure Cover where
   keys : Std.TreeMap Int (Nat × Pos) compare := {}
   wild : Option (Nat × Pos) := none
-  arms : Array (Option Int) := #[]
+  arms : Array (List Int) := #[]
 
 /-!
-The arm checks of the arm `i` with the pattern `q` (section 5.6): steps 1 to 3 (`patternKey`),
+The arm checks of the pattern `q` of the arm `i` (section 5.6): steps 1 to 3 (`patternKey`),
 then these steps:
 
 4. The coverage share `1 + log + s` of a pattern that is not `_` (section 5.4). `log` is
-   `floor(log2 n)`, with `n` the number of the arms that are not `_` in the syntax.
+   `floor(log2 n)`, with `n` the number of the patterns that are not `_` in the syntax.
 5. An arm after `_` is `S021`. Then a key in the map is a second match (`S021`, with the
-   position of the first arm), else the key goes into the map. The insert makes up to
+   position of the first pattern), else the key goes into the map. The insert makes up to
    `1 + log` compares: a log factor above its share (section 5.4).
+
+The result is the map and the key of `q`, none for `_`.
 -/
 def coverArm (t : Ty) (log tagSize : Nat) (c : Cover) (i : Nat) (q : Resolve.Pattern) :
-    M Cover := do
+    M (Cover × Option Int) := do
   let (qp, key, s) ← patternKey t tagSize q
   if key.isSome then charge qp (1 + log + s)
   if c.wild.isSome then
     fail .S021 qp ("this arm comes after `_`, so it matches no value; move `_` to the end, " ++
       "or remove this arm")
-  let c := { c with arms := c.arms.push key }
   match key with
-  | none => return { c with wild := some (i, qp) }
+  | none => return ({ c with wild := some (i, qp) }, none)
   | some k =>
     if let some (_, b) := c.keys[k]? then
       fail .S021 qp (s!"this arm matches `{keyText (← read).items (← get).specs t k}`, and the " ++
         s!"arm at {b.line}:{b.col} matches it too; remove one of the two patterns")
-    return { c with keys := c.keys.insert k (i, qp) }
+    return ({ c with keys := c.keys.insert k (i, qp) }, some k)
 
 /-!
 The coverage check of a `match` at `p` with the scrutinee type `t` after its last arm (section
@@ -216,20 +217,26 @@ def coverCheck (p : Pos) (t : Ty) (c : Cover) : M Unit := do
         s!"`{t.text}`; add an arm for it, or add `_ => ...` as the last arm")
 
 /-!
-The arm checks of the arms `as` of a `match` at `p` with the scrutinee type `t`, in arm order
-(`coverArm`), then its coverage check (`coverCheck`). They all run before an arm evaluates
-(section 5.6). The result is the ordered map.
+The arm checks of each pattern of the arms `as`, in arm order and in list order (`coverArm`).
+Then the coverage check of the `match` at `p` with the scrutinee type `t` (`coverCheck`). They all
+run before an arm evaluates (section 5.6). The result is the ordered map.
 -/
 def matchArms (p : Pos) (t : Ty) (as : List Resolve.Arm) : M Cover := do
-  let log := (as.filter fun | .mk (.wild _) _ => false | _ => true).length.log2
+  let others (qs : List Resolve.Pattern) := (qs.filter fun | .wild _ => false | _ => true).length
+  let log := (as.foldl (fun n (a : Resolve.Arm) => match a with | .mk qs _ => n + others qs) 0).log2
   let tagSize := match (← get).specs.widths t with
     | some (w, _) => widthSize w
     | none => 1
   let mut c : Cover := {}
   let mut i := 0
   for a in as do
-    let .mk q _ := a
-    c ← coverArm t log tagSize c i q
+    let .mk qs _ := a
+    let mut ks := #[]
+    for q in qs do
+      let (d, k) ← coverArm t log tagSize c i q
+      c := d
+      if let some k := k then ks := ks.push k
+    c := { c with arms := c.arms.push ks.toList }
     i := i + 1
   coverCheck p t c
   return c
@@ -262,6 +269,12 @@ def binderTys : Resolve.Pattern → M (List (Binder × Ty × Nat))
       off := off + u.info.width
     return r.toList
   | _ => return []
+
+/-! The binders of the patterns `qs` of an arm, in list order (`binderTys`). -/
+def armBinders (qs : List Resolve.Pattern) : M (List (Binder × Ty × Nat)) := do
+  let mut r := []
+  for q in qs do r := r ++ (← binderTys q)
+  return r
 
 /-!
 The payload of a scrutinee for its binders: the static bits of a static payload, or the
@@ -346,7 +359,7 @@ def onehotLeaf (pos : Pos) (cs : List Hw) (t : Ty) (as : List Agg) : M Hw := do
 
 /-!
 Steps 3 to 6 of a hardware `match` at `pos` (section 5.4). `sel` is the selector leaf with its
-mark, `keys` the key of each arm in arm order (`Cover.arms`, none for `_`), and `vs` the arm
+mark, `keys` the keys of each arm in arm order (`Cover.arms`, empty for `_`), and `vs` the arm
 values. `spots` holds the positions of the arms. The steps are these.
 
 3. The arm types join as the elements of an array literal, with the join charge (`S010`
@@ -366,7 +379,7 @@ integer. Their marks count `L = 1`, the leaf count of a scalar type. Step 6 is t
 of the arms (`selectCompares`), and the `match` waits for its type as a select of integers
 (section 5.1).
 -/
-def matchHw (pos : Pos) (sel : Hw) (keys : List (Option Int)) (vs : List Val)
+def matchHw (pos : Pos) (sel : Hw) (keys : List (List Int)) (vs : List Val)
     (spots : List Pos) : M Val := do
   let ps ← vs.mapM fun
     | .pending _ p@(.select ..) => pure p
@@ -380,13 +393,15 @@ def matchHw (pos : Pos) (sel : Hw) (keys : List (Option Int)) (vs : List Val)
     | .select q kw cs qs as => selectUse pos j q kw cs qs as
     | p => untyped pos p
   let l := if ints then 1 else j.info.leaves
-  let wild := keys.any (·.isNone)
-  let ss ← (keys.filterMap id).mapM fun k => do
-    charge pos (widthSize sel.ty.info.width)
-    shared pos (.mk pos .bool (.bin .eq) [sel, keyLit pos sel.ty k]) (l + if wild then 1 else 0)
+  let wild := keys.any (·.isEmpty)
+  let ss ← (keys.filter (!·.isEmpty)).mapM fun
+    | [k] => do
+      charge pos (widthSize sel.ty.info.width)
+      shared pos (.mk pos .bool (.bin .eq) [sel, keyLit pos sel.ty k]) (l + if wild then 1 else 0)
+    | _ => fail .S010 pos "an arm has no select"
   let r ← if wild then do shared pos (← hwNode pos .bool .rest ss) l else pure sel
   let (cs, _) := keys.foldl (fun (cs, rs) k => match k, rs with
-    | some _, s :: rs => (cs.push s, rs)
+    | _ :: _, s :: rs => (cs.push s, rs)
     | _, rs => (cs.push r, rs)) (#[], ss)
   if ints then
     selectCompares pos ps

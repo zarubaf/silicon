@@ -65,9 +65,10 @@ mutual
       scanExpr v
 
   def scanArm : Resolve.Arm → ScanM Unit
-    | .mk q v => do
-      if let .variant _ _ _ _ _ bs := q then
-        for b in bs do if let some b := b then scanBinder b
+    | .mk qs v => do
+      for q in qs do
+        if let .variant _ _ _ _ _ bs := q then
+          for b in bs do if let some b := b then scanBinder b
       scanExpr v
 
   def scanType : Resolve.TypeExpr → ScanM Unit

@@ -58,6 +58,16 @@ def Pattern.toks : Pattern → List Kind
       (if bs.isEmpty then [] else .symbol "(" :: argToks (bs.map Pattern.binderToks) ++
         [.symbol ")"])
 
+/-! The kinds of the patterns after the first pattern of an arm, each after its `|`. -/
+def Pattern.barToks : List Pattern → List Kind
+  | [] => []
+  | q :: qs => .symbol "|" :: q.toks ++ Pattern.barToks qs
+
+/-! The kinds of the patterns of an arm, with a `|` between two (ADR 0054). -/
+def Pattern.listToks : List Pattern → List Kind
+  | [] => []
+  | q :: qs => q.toks ++ Pattern.barToks qs
+
 mutual
   /-- The kinds of `e.print ctx`. -/
   def Expr.toks (ctx : Nat) (e : Expr) : List Kind :=
@@ -140,7 +150,7 @@ mutual
 
   /-- The kinds of an arm with the `,` after it. -/
   def Arm.toks : Arm → List Kind
-    | .mk q v => q.toks ++ .symbol "=>" :: v.toks 0 ++ [.symbol ","]
+    | .mk qs v => Pattern.listToks qs ++ .symbol "=>" :: v.toks 0 ++ [.symbol ","]
 
   /-- The kinds of an entry of a record literal: its name, then `:` and its value if not short. -/
   def RecordEntry.toks : RecordEntry → List Kind

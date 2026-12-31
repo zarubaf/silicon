@@ -3644,12 +3644,12 @@ theorem Pattern.toks_head (q : Pattern) : ∃ k ks, q.toks = k :: ks ∧ k ≠ .
   | variant p h t v bs => cases h <;> simp [Pattern.toks, Print.headToks]
   | wild => simp [Pattern.toks]
 
-theorem Arm.toks_mk (q : Pattern) (v : Expr) :
-    (Arm.mk q v).toks = q.toks ++ .symbol "=>" :: (v.toks 0 ++ [.symbol ","]) := by
+theorem Arm.toks_mk (qs : List Pattern) (v : Expr) :
+    (Arm.mk qs v).toks = Pattern.listToks qs ++ .symbol "=>" :: (v.toks 0 ++ [.symbol ","]) := by
   simp [Arm.toks]
 
 /-! The kinds of an arm are part of the kinds of the arms. -/
-theorem armsToks_mem {as : List Arm} {q : Pattern} {v : Expr} (h : Arm.mk q v ∈ as) :
+theorem armsToks_mem {as : List Arm} {q : List Pattern} {v : Expr} (h : Arm.mk q v ∈ as) :
     (v.toks 0).length + 2 ≤ (as.map Arm.toks).flatten.length := by
   induction as with
   | nil => simp at h
@@ -3683,13 +3683,22 @@ theorem Runs.arms (as : List Arm)
     exact Runs.pure ⟨by simp, fun x hx => hacc x (by simpa using hx)⟩
   | cons a as ih =>
     intro ctx i f B R acc hw hf hB hacc
-    obtain ⟨q, v⟩ := a
-    obtain ⟨hEv, hpa⟩ := hE q v (by simp)
+    obtain ⟨qs, v⟩ := a
+    obtain ⟨hEv, hpa⟩ := hE qs v (by simp)
     simp only [Arm.printable, Bool.and_eq_true] at hpa
+    obtain ⟨⟨hl, hq⟩, hpv⟩ := hpa
+    -- The precondition gives an arm one pattern.
+    obtain ⟨q, rfl⟩ : ∃ q, qs = [q] := by
+      match qs, hl with
+      | [q], _ => exact ⟨q, rfl⟩
+      | [], hl => simp at hl
+      | _ :: _ :: _, hl => simp at hl
+    simp only [List.all_cons, List.all_nil, Bool.and_true] at hq
+    have hpa : q.printable = true ∧ v.printable = true := ⟨hq, hpv⟩
     specialize ih fun q' v' h => hE q' v' (by simp [h])
     obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
-    simp only [List.map_cons, List.flatten_cons, Arm.toks_mk, List.length_append,
-      List.length_cons, List.length_nil] at hw hf hB ⊢
+    simp only [List.map_cons, List.flatten_cons, Arm.toks_mk, Pattern.listToks, Pattern.barToks,
+      List.append_nil, List.length_append, List.length_cons, List.length_nil] at hw hf hB ⊢
     simp only [List.append_assoc, List.cons_append] at hw
     obtain ⟨k, ks, hks, hk⟩ := Pattern.toks_head q
     rw [Parse.arms]
@@ -3707,7 +3716,7 @@ theorem Runs.arms (as : List Arm)
     refine Runs.peek_bind ?_
     simp only [isSym, w2.head, beq_self_eq_true, ite_true]
     refine Runs.bump_bind ?_
-    refine Runs.idx (by omega) (Runs.mono (ih ctx _ f B R ((.mk p n.expr, n.height) :: acc)
+    refine Runs.idx (by omega) (Runs.mono (ih ctx _ f B R ((.mk [p] n.expr, n.height) :: acc)
       w2.tail (by omega) (by omega) ?_) ?_)
     · intro x hx
       simp only [List.mem_cons] at hx

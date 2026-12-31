@@ -310,7 +310,7 @@ mutual
     | mk (mutable : Bool) (ty : TypeExpr)
 
   inductive Arm where
-    | mk (pat : Pattern) (value : Expr)
+    | mk (pats : List Pattern) (value : Expr)
 
   inductive RecordEntry where
     | mk (name : Ident) (value : Expr)
@@ -409,7 +409,7 @@ mutual
     | .mk m t => .mk m t.source
 
   def Arm.source : Arm → Source.Arm
-    | .mk q v => .mk q.source v.source
+    | .mk qs v => .mk (qs.map Pattern.source) v.source
 
   def RecordEntry.source : RecordEntry → Source.RecordEntry
     | .mk f v => .mk f v.source
@@ -1373,6 +1373,21 @@ def pathCall (p q : Pos) (h : Option Ident) (x y : Ident) (k : Nat) (args : List
   | .variant i j => return .variant q ⟨x.pos, pathPrefix h x⟩ y i j args true
   | t => return .call p (← pathItem q h x y t) args k
 
+/-- A pattern: its path, then its binders in the current scope. -/
+def pattern : Source.Pattern → M Pattern
+  | .wild p => return .wild p
+  | .int p n k => return .int p n k
+  | .bool p b => return .bool p b
+  | .variant p h x y bs => do
+    let (i, j) ← match ← pathRef p h x y with
+      | .variant i j => pure (i, j)
+      | .item _ | .prelude _ =>
+        recordUnknown ⟨.S003, p, notVariantText (pathName h x y)⟩
+        pure (0, 0)
+      | .none => pure (0, 0)
+    let bs ← bs.mapM (·.mapM declare)
+    return .variant p ⟨x.pos, pathPrefix h x⟩ y i j bs
+
 mutual
   def expr : Source.Expr → M Expr
     | .num p v => return .num p v
@@ -1525,23 +1540,11 @@ mutual
   def fnParam : Source.FnParam → M FnParam
     | .mk m t => return .mk m (← typeExpr t)
 
-  /-- An arm: its pattern path, then its binders and its value in a new scope. -/
+  /-- An arm: its patterns in list order, then its value, in a new scope. -/
   def arm : Source.Arm → M Arm
-    | .mk q v => do
-      match q with
-      | .wild p => return .mk (.wild p) (← expr v)
-      | .int p n k => return .mk (.int p n k) (← expr v)
-      | .bool p b => return .mk (.bool p b) (← expr v)
-      | .variant p h x y bs =>
-        let (i, j) ← match ← pathRef p h x y with
-          | .variant i j => pure (i, j)
-          | .item _ | .prelude _ =>
-            recordUnknown ⟨.S003, p, notVariantText (pathName h x y)⟩
-            pure (0, 0)
-          | .none => pure (0, 0)
-        inScope do
-          let bs ← bs.mapM (·.mapM declare)
-          return .mk (.variant p ⟨x.pos, pathPrefix h x⟩ y i j bs) (← expr v)
+    | .mk qs v => inScope do
+      let qs ← qs.mapM pattern
+      return .mk qs (← expr v)
 end
 
 /-!

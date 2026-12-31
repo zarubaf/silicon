@@ -50,7 +50,7 @@ A `match` (slice 3) prints its scrutinee and its arms, and each arm its pattern 
 binder `_` is `none`. Each arm ends with `,`, and a variant pattern without binders has no
 parentheses.
 -/
-def arm (pat : Pattern) (e : Expr) : Arm := .mk pat e
+def arm (pat : Pattern) (e : Expr) : Arm := .mk [pat] e
 def mat : Expr := .match p (v "x") [arm (.int p false 0) (n 1), arm (.int p true 3) (n 2),
   arm (.bool p true) (n 3), arm (.variant p none (nm "E") (nm "A") []) (n 4),
   arm (.variant p none (nm "E") (nm "B") [some (nm "a"), none]) (v "a"), arm (.wild p) (n 5)]
