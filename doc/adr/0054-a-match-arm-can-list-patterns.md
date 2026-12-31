@@ -14,7 +14,7 @@ Each fact comes from `main` at `d1629031`.
 | Layer              | Fact                                                                                                                                                                                                                                                                                     |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Decision           | [ADR 0027](0027-match-patterns-are-literals-and-variants.md): a pattern is an integer literal, also with `-`, or `true`, or `false`. It can also be a variant path with one binder or `_` for each payload value, or `_`. A constant, a static expression, and a range are not patterns. |
-| Spec               | Front-end spec, section 5.6, **Pattern syntax errors**: "A bare name, a nested pattern, an expression, a range, and \`                                                                                                                                                                   |
+| Spec | Front-end spec, section 5.6, **Pattern syntax errors**: "A bare name, a nested pattern, an expression, a range, and `\|` are `S001` at the first token that is not valid." |
 | Lean parser        | `pattern` in `Parse.lean` reads one pattern, then expects `=>`. Each other token is `S001` with `patternText`.                                                                                                                                                                           |
 | Rust parser        | `pattern` and `variant_pattern` in `crates/parse/src/expr.rs`, with the same text.                                                                                                                                                                                                       |
 | AST and dump       | `Pattern` has the cases `wild`, `int`, `bool`, and `variant` (`Syntax.lean`, `crates/parse/src/ast.rs`). An `Arm` holds one pattern. The dump is `(arm <pat> <value>)`.                                                                                                                  |
@@ -91,7 +91,7 @@ lib/rocket/rvc.si, integer patterns:
 - Helper functions such as `writes`, `sets_or_clears`, and `is_amo` exist to name a set of variants, and each body lists one arm for each variant.
 - The hardware style guide lists the gap with the form "One arm for each pattern, with the same value".
 
-## Decision (proposed)
+## Decision
 
 ### 1. The grammar
 
@@ -126,7 +126,9 @@ The arm expression evaluates once, and its type joins with the other arms by the
 
 ### 3. No binder in a list
 
-By section 7.4, a binder of a variant pattern reads the payload bits of its variant. In a list of two variants, one name would read the bits of the variant that matched. Its value would be a `mux` of two unpacks by the selects. That is a new construct of the elaborator. Rust and OCaml permit it with a rule: each pattern of the list binds the same names with the same types. No group of `lib/` needs it. A later ADR can add the rule of Rust with no break, because each such source is `S001` now (question 2).
+By section 7.4, a binder of a variant pattern reads the payload bits of its variant. In a list of two variants, one name would read the bits of the variant that matched. Its value would be a `mux` of two unpacks by the selects. That is a new construct of the elaborator. Rust and OCaml permit it with a rule: each pattern of the list binds the same names with the same types. No group of `lib/` needs it. A later ADR can add the rule of Rust with no break, because each such source is `S001` now (decided question 2).
+
+**When the checks run.** The parser reads the whole list first. The check for `_` and the check for a binder run when the list ends at `=>`. Thus a syntax error inside the list comes first, for example a bad token after a `|`. Both parsers follow this order, so both front ends report the same first error. Of the two checks, the first `_` or binder of the list in source order gives the error.
 
 ### 4. The meaning: one select for each arm
 
@@ -141,7 +143,9 @@ p = 1:   s_i = (icmp eq x c_1)                                   ; the select of
 p >= 2:  s_i = (or (or (icmp eq x c_1) (icmp eq x c_2)) ... (icmp eq x c_p))
 ```
 
-For a variant, `x$tag` takes the place of `x`, as today. The select of `_` and each result leaf read the arm selects `s_i` by the rows of today. The nodes `icmp eq` and `or` exist in the core IR, so the Lean semantics of the core IR need no new rule. A build validates the emitted core IR as today.
+For a variant, `x$tag` takes the place of `x`, as today. The lowering builds the left spine of the `or` chain in a loop. The chain so far binds to a temporary when its height reaches 64, as the lowering of `rest` does with `deep` in `crates/elab/src/flatten.rs` (section 7.4). Thus a long list follows the height rule of the select of `_`. The select of `_` and each result leaf read the arm selects `s_i` by the rows of today. The nodes `icmp eq` and `or` exist in the core IR, so the Lean semantics of the core IR need no new rule. A build validates the emitted core IR as today.
+
+LSF job 29928015 ran an `if` with the same select on `main` at `d1629031`. `y := if (s == 0 || s == 1) { a } else { b };` gives `(assign y (mux (or (icmp eq s (const 2 0)) (icmp eq s (const 2 1))) a b))` in both front ends. That is the select form that a list gives.
 
 **Example.** The probe above with a list. The core text is the expected result, not a probe:
 
@@ -161,7 +165,7 @@ core:    (let y$0t (bits 1) (or (icmp eq s (const 2 0)) (icmp eq s (const 2 1)))
 
 ### 5. The AST and the dump
 
-A list of two or more patterns is a new case of `Pattern`: `alts (pos) (pats : List Pattern)` in Lean and `Pattern::Alts` in Rust. `pos` is the position of the first pattern. The dump is `(alts (<pat> ...))`. One pattern keeps its node, so the dump of each source of today does not change. The parser makes `alts` only with two or more patterns, none `_`, none with a binder, and none `alts`. The precondition of `parse_print` (section 10.3) gets a clause with these four rules. `Print.lean` writes the patterns with `|` between them.
+The list is part of the arm, as in Lean 4: `Arm.mk (pats : List Pattern) (value : Expr)` in Lean, and `Arm { pats: Vec<Pattern>, value: Expr }` in Rust. `Pattern` keeps its four cases. A pattern thus holds no list, and a nested list cannot be represented. The dump of an arm with one pattern stays `(arm <pat> <value>)`, so the dump of each source of today does not change. An arm with two or more patterns dumps as `(arm (<pat> ...) <value>)`. The parser makes a list of at least one pattern. In a list of two or more, no pattern is `_` and none has a binder. The precondition of `parse_print` (section 10.3) gets a clause with these rules. `Print.lean` writes the patterns with ` | ` between them. A later test form such as `x is A | B` would need a list of patterns outside an arm, so it needs its own ADR (decided question 3).
 
 ### 6. Decode covers, ranges, and #934
 
@@ -175,6 +179,8 @@ A later range or mask pattern joins a list as one more pattern kind, for example
 
 - **Rust.** `A | B => e`, also nested in a pattern. Each pattern of a list binds the same names with the same types. Silicon takes the token `|`, with no binder (section 3).
 - **OCaml and F#.** `| A | B -> e`. Each pattern binds the same names. Silicon takes the token `|`.
+- **Lean 4.** `| .a | .b => e`. The list belongs to the arm of a `match`, and each pattern binds the same names. Silicon takes the place of the list in the arm (section 5).
+- **Haskell.** The extension `OrPatterns` of GHC 9.12 writes `(A; B)`, nested in a pattern. A list binds no name. Silicon takes the rule of no binder.
 - **Scala and Python 3.10.** `case A | B =>` and `case A() | B():`. Scala permits no binder in a list, and Python asks for the same names. Silicon takes the rule of Scala.
 - **VHDL.** `when "00" | "01" =>`, and ranges `0 to 3`. A list has no binder. VHDL shows the token `|` for a list of choices in a hardware language.
 - **Swift.** `case .a, .b:`. Each pattern binds the same names with the same types. Silicon does not take `,` (alternatives).
@@ -259,8 +265,8 @@ Each slice stays below 1,500 changed lines. No commit touches `lean/` and `crate
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1. Spec           | `docs(design)`: the departure in section 1. Section 5.6 gets the patterns, the checks, and the ordered map. Section 7.4 gets the select row, and section 6.2 gets the texts. Section 10.3 gets the theorem rows, and section C2 gets the charges. The history document gets a decision row, and row F25 gets a reference to this ADR. | about 200 | `just ci` passes. No file below `lean/`, `crates/`, or `tests/` changes.                                                                           |
 | 2. Acceptance     | `docs(adr)`: the owner sets the status to `accepted`.                                                                                                                                                                                                                                                                                 | 1         | Only the status line changes.                                                                                                                      |
-| 3. Lean           | `feat(lean)`: `Pattern.alts` in `Syntax.lean`, `pattern` in `Parse.lean`, and the dump and the printer in `Print.lean`. Also the variant paths in `Resolve.lean`, and `patternKey`, `matchArms`, and `matchHw` in `Eval/Match.lean`. The proofs of `parse_print`, the fuel, and the theorem rows follow. Then `test(lean)`.           | about 600 | `lake build` passes with no `sorry`.                                                                                                               |
-| 4. Rust           | `feat(parse)`, `feat(resolve)`, `feat(typeck)`, and `feat(elab)` in that order: `Pattern::Alts`, the parser and the dump, the walks, the scan, and `pattern_key`, `match_arms`, `hw_match`, and `arm_selects`. A `test` commit after each code commit, then `test` for the pins.                                                      | about 900 | `just ci` passes. Each test of the table below gives the same output in both front ends (`just diff`).                                             |
+| 3. Lean           | `feat(lean)`: the list of `Arm` in `Syntax.lean`, `pattern` and `arms` in `Parse.lean`, and the dump and the printer in `Print.lean`. Also `Resolve.Pattern` and the variant paths in `Resolve.lean`, the patterns of `Check.lean`, and `patternKey`, `matchArms`, and `matchHw` in `Eval/Match.lean`. The users of a pattern in `Proof/Names.lean` and `Proof/ParsePrint/Erase.lean` follow. The proofs of `parse_print`, the fuel, and the theorem rows follow. Then `test(lean)`.           | about 600 | `lake build` passes with no `sorry`.                                                                                                               |
+| 4. Rust           | `feat(parse)`, `feat(resolve)`, `feat(typeck)`, and `feat(elab)` in that order: the list of `Arm`, the parser and the dump, the walks, the scan, and `pattern_key`, `match_arms`, `hw_match`, and `arm_selects`. A `test` commit after each code commit, then `test` for the pins.                                                      | about 900 | `just ci` passes. Each test of the table below gives the same output in both front ends (`just diff`).                                             |
 | 5. Generator      | `feat(srcgen)`: the generator draws a list for some arms, and its evaluator maps each value of the list to the arm.                                                                                                                                                                                                                   | about 120 | `just diff-si` passes, and the rule `srcgen-size` passes.                                                                                          |
 | 6. Book and style | `test(doc)`, then `docs(doc)`: chapter 7, section on numbers and patterns, says that an arm can list patterns. The row of #936 goes out of the known gaps of the hardware style guide, and the layout of section 9 goes in.                                                                                                           | about 150 | `just ci` passes, with the rule `book-examples`.                                                                                                   |
 | 7. Library        | The 32 groups of the 25 `match` expressions of `lib/`, and the 10 lines `TODO(#936)`. The commit is `refactor(lib)` when no test changes, else `feat(lib)` and a `test` commit for each changed pin of fuel or names.                                                                                                                 | about 250 | `just ci` passes. The `STEP` vectors of `tests/source/lib/` do not change, and each `sec` pair passes. `grep -rn "TODO(#936)" lib/` finds nothing. |
@@ -295,7 +301,7 @@ The tests of slices 3 and 4, each with the same output in both front ends:
 - The circuit of a group has one `and` term, not one for each value.
 - The core IR, the Lean semantics of the core IR, and translation validation do not change. A list uses the core nodes `icmp eq` and `or` of today.
 - Each source of today keeps its dump, its core text, its fuel, and its diagnostics.
-- The work is in both parsers, the resolver, the elaborator of `match`, the generator, the spec, the book, and the style guide. `srcgen` grows, so slice 5 must keep the rule `srcgen-size`.
+- The work is in both parsers, the resolver, the elaborator of `match`, the generator, the spec, the book, and the style guide. `srcgen` grows, so slice 5 must keep the rule `srcgen-size`. The review of PR #996 measured 71.6% on `main` at `d1629031`: 24,912 lines of `srcgen` against 34,817 lines of `elab`, below the ceiling of 83%.
 - A long list repeats the enum name in each pattern, for example `MemoryCommand::` nine times in `is_amo`. The language has no import of variants, and this ADR adds none.
 - The token `|` has two meanings, a list of patterns before `=>` and the bit OR after it. The grammar keeps them apart, but a reader sees both in one arm.
 
@@ -309,24 +315,32 @@ The tests of slices 3 and 4, each with the same output in both front ends:
 - **A copy of the arm for each pattern.** Section 4 gives the reasons: the expression evaluates once for each pattern.
 - **A guard, for example `A if c => x`.** With a guard, the coverage of an arm depends on a value. The coverage check of today then does not hold. It does not close this gap.
 
-## Open questions for the owner
+## Decided questions
 
-1. **The separator.** Which token separates the patterns of a list?
-   - (a) `|`, as Rust, OCaml, Scala, Python, and VHDL.
-   - (b) `,`, as Swift, Zig, SystemVerilog, Bluespec, and Chisel.
-   - Recommendation: (a). A `,` ends an arm in Silicon, so (b) makes a deleted `=> v` a silent mistake.
-2. **Binders in a list.** Can a list bind a payload?
-   - (a) No. Each payload value of a pattern in a list is `_` (section 3).
-   - (b) Yes, by the rule of Rust: each pattern binds the same names with the same types. The value of a name comes from the pattern that matched.
-   - Recommendation: (a). No place of `lib/` needs (b), and (b) can come later with no break.
-3. **A test expression.** 19 of the 32 groups give `true` or `false`, with `_` for the other value. A form such as `x is A | B` would replace such a `match`.
-   - (a) A separate issue, after this ADR.
-   - (b) Part of this ADR.
-   - (c) No such form.
-   - Recommendation: (a). It is a second concept, a test of a pattern. It needs its own design: its precedence next to `==`, and its place in a condition. The list of this ADR is its base.
+The owner took each recommendation on 2026-12-31:
+
+- **(1) The separator.** Decided: `|`, as Rust, OCaml, Lean 4, Scala, Python, and VHDL. A `,` ends an arm in Silicon, so `,` would make a deleted `=> v` a silent mistake.
+
+  ```text
+  valid:  0b0_00 | 0b1_00 | 0b1_01 => isa::F3_ADD,
+  S001:   0b0_00, 0b1_00, 0b1_01 => isa::F3_ADD,
+  ```
+
+- **(2) Binders in a list.** Decided: no binder now. Each payload value of a pattern in a list is `_` (section 3). No place of `lib/` needs a binder, and the rule of Rust can come later with no break.
+
+  ```text
+  valid:  Op::Load(_) | Op::Store(_, _) => true,
+  S001:   Op::Load(v) | Op::Store(v, _) => v,
+  ```
+
+- **(3) A test expression.** Decided: a separate issue, #998. 19 of the 32 groups give `true` or `false`, with `_` for the other value, and a form such as `x is A | B` would replace such a `match`. The form is a second concept, a test of a pattern. It needs its own ADR for three reasons. In an expression, `|` is the bit OR, so `x is A | b` reads as the list `A | b` or as `(x is A) | b`. The form also needs a precedence next to `==`, and a place in a condition. The list of this ADR is its base.
+
+  ```text
+  today and with this ADR:  let done = match (state) { Phase::DoneMultiply | Phase::DoneDivide => true, _ => false };
+  issue #998:               let done = state is Phase::DoneMultiply | Phase::DoneDivide;
+  ```
 
 ## Claims not verified
 
 - The size of the change to the proofs of `parse_print` and of the fuel. Slice 3 measures it.
-- The margin of the rule `srcgen-size` before slice 5. Slice 5 measures it.
 - That each `sec` pair of `lib/rocket` and `lib/tilelink` passes on the new core text. Slice 7 runs them.
