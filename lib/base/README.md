@@ -5,6 +5,7 @@
 - The selection of an array element by a signal.
 - The update of one element of a register array.
 - Priority helpers and one-hot helpers.
+- The OR and the AND of a set of flags.
 - The concatenation of an array and the reverse of `UInt` values.
 - Static helpers for widths, and the larger and the smaller of two integers.
 
@@ -155,6 +156,17 @@ For an enum, the zero `T()` has the tag 0 and the payload 0. This holds also whe
 
 `priority_select` and `priority_encode` build a balanced tree with `log2_ceil(N)` levels. A loop builds the tree in a `let mut` array, so the fuel grows almost linearly with `N`. At 1024 flags, a module with one `priority_encode` uses 1,085,593 units of fuel. `onehot_to_index` is one OR for each bit of the index, so it is the cheap form for a value that is one-hot. Use `priority_encode` when more than one flag can be true.
 
+## The OR and the AND of flags
+
+```text
+fn any(comptime N: Nat, flags: [Bool; N]) -> Bool
+fn all(comptime N: Nat, flags: [Bool; N]) -> Bool
+```
+
+`any` is true when one or more flags are true. `all` is true when no flag is false. A port from Chisel: `flags.reduce(_ || _)` is `any(flags)`, and `flags.reduce(_ && _)` is `all(flags)`.
+
+`N` can be 0. Then `any` is false and `all` is true: the result of each operation for no operands. A Chisel `reduce` of no elements is an error, but a module with a length as a parameter needs no special case for the length 0.
+
 ## Concatenation of an array, and reverse
 
 The language has the bit range `x[hi:lo]`, the bit index `x[i]`, and the concatenation `a ## b` ([ADR 0049](../../doc/adr/0049-a-uint-takes-a-bit-range-and-a-bit-index.md)). The package adds two functions on the bits of a value:
@@ -195,6 +207,8 @@ let fields = reinterpret(IType, insn);
 | `onehot_select` | `onehot_select(items, flags)` | `T`, `N` |
 | `priority_encode` | `priority_encode(flags)` | `N` |
 | `onehot_to_index` | `onehot_to_index(onehot)` | `N` |
+| `any` | `any(flags)` | `N` |
+| `all` | `all(flags)` | `N` |
 | `index_to_onehot` | `index_to_onehot(N, index)` | `W` |
 | `cat_array` | `cat_array(parts)` | `W`, `N` |
 | `reverse` | `reverse(x)` | `W` |
