@@ -13,7 +13,6 @@ This crate owns the MLIR text of a design and the memory models. It also owns th
 - Each lowered design parses with `circt-opt`. Check: `cargo nextest run -p backend-circt`.
 - A module keeps the port order of its source. The clock port has the type `!seq.clock`. Check: `cargo nextest run -p backend-circt`.
 - A register has the MLIR name `reg$$<name>`. Check: `cargo nextest run -p backend-circt`.
-- The lowering drops a register that no output, instance input, or memory write port reads, also through other registers. A register or a binding with a `read` form stays. Check: `cargo nextest run -p backend-circt`.
 - A memory is an instance of `mem$$<D>x<W>_r<R>w<P>`, with the ports of spec section 7.3. The read ports follow the order of the `read` forms in the canonical text. Check: `cargo nextest run -p backend-circt`.
 - Each name that this crate makes contains `$$`, so it never equals a core name (spec section 3.4). Silicon reserves no user name. Check: `cargo nextest run -p backend-circt`.
 - The guards for an access out of range stay in the parent module. Check: `cargo nextest run -p backend-circt`.
