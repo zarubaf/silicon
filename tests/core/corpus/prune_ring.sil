@@ -1,0 +1,19 @@
+; Purpose: a ring of two registers that only read each other, with a reset, and a chain: a
+; register with an enable that only a dead register reads. The pass `prune` drops all four, and
+; LEC compares the result with the Lean reference.
+(design top
+  (module top
+    (input clk clock)
+    (input rst (bits 1))
+    (input en (bits 1))
+    (input a (bits 4))
+    (output q (bits 4))
+    (reg ring1 (bits 4) clk (reset sync rst (const 4 1)))
+    (reg ring2 (bits 4) clk (reset sync rst (const 4 2)))
+    (reg source (bits 4) clk)
+    (reg sink (bits 4) clk)
+    (next ring1 (mux en ring2 ring1))
+    (next ring2 (mux en ring1 ring2))
+    (next source (mux en a source))
+    (next sink (xor sink source))
+    (assign q a)))

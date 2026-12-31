@@ -1,0 +1,17 @@
+; Purpose: registers whose only reader is their own next value, one with a reset and one with an
+; enable. The pass `prune` drops them, and LEC compares the result with the Lean reference, where
+; `--canonicalize` drops them. A held register that the output reads stays.
+(design top
+  (module top
+    (input clk clock)
+    (input rst (bits 1))
+    (input en (bits 1))
+    (input a (bits 4))
+    (output q (bits 4))
+    (reg held (bits 4) clk (reset sync rst (const 4 3)))
+    (reg dead_reset (bits 4) clk (reset sync rst (const 4 5)))
+    (reg dead_enable (bits 4) clk)
+    (next held (mux en a held))
+    (next dead_reset (mux en a dead_reset))
+    (next dead_enable (mux en (add dead_enable a) dead_enable))
+    (assign q held)))

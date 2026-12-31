@@ -1,0 +1,21 @@
+; Purpose: registers that the output reads only through a reset pair, an enable, or a chain of
+; two `let` bindings. The pass `prune` must keep each of them: LEC fails if it drops one.
+(design top
+  (module top
+    (input clk clock)
+    (input en (bits 1))
+    (input a (bits 4))
+    (output q (bits 4))
+    (reg signal (bits 1) clk)
+    (reg value (bits 4) clk)
+    (reg gate (bits 1) clk)
+    (reg deep (bits 4) clk)
+    (reg out (bits 4) clk (reset sync signal value))
+    (let first (bits 4) (add deep a))
+    (let second (bits 4) (xor first out))
+    (next signal (mux en (extract a 0 1) signal))
+    (next value (mux en a value))
+    (next gate (mux en (extract a 1 1) gate))
+    (next deep (mux en a deep))
+    (next out (mux gate a out))
+    (assign q second)))
