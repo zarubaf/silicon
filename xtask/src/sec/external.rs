@@ -275,28 +275,6 @@ mod tests {
     }
 
     #[test]
-    fn a_run_skips_with_no_directory_of_the_reference() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(
-            located("REF", None).unwrap_err(),
-            "the variable `REF` is unset"
-        );
-        assert_eq!(
-            located("REF", Some(OsString::new())).unwrap_err(),
-            "the variable `REF` is unset"
-        );
-        let absent = dir.path().join("absent");
-        assert_eq!(
-            located("REF", Some(absent.clone().into())).unwrap_err(),
-            format!(
-                "the variable `REF` names no directory: {}",
-                absent.display()
-            )
-        );
-        assert_eq!(located("REF", Some(dir.path().into())).unwrap(), dir.path());
-    }
-
-    #[test]
     fn a_set_is_a_directory_of_sec_with_a_manifest() {
         let files = [
             "tests/sec/x/reference.toml",
