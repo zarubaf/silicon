@@ -293,26 +293,11 @@ fn any_in(targets: HazardTargets, regs: UInt[isa::REGISTERS]) -> Bool {
     return b::any(hit);
 }
 
-// An entry of a cause list: the cause of the exception `e`, with its flag.
+// An entry of a cause list: the cause of the exception `e`, with its flag. `b::first_valid` of a
+// list in the order of priority is `checkExceptions` upstream. With no flag, it gives the cause of
+// the last entry, as the Chisel `PriorityMux` does, and a stage takes that cause.
 fn exception(e: isa::Exception, valid: Bool) -> b::Valid[config::XWord] {
     return b::Valid[config::XWord](isa::cause(e), valid);
-}
-
-// The first exception of `causes` in the order of their priority: `checkExceptions` upstream. Its
-// flag is the OR of the flags. With no flag, the cause is that of the last entry, as the Chisel
-// `PriorityMux` gives it, and a stage takes that cause.
-// TODO(#979): `b::first_valid` gives the cause and the flag without the loop.
-fn check_exceptions(comptime N: Nat, causes: [b::Valid[config::XWord]; N])
-    -> b::Valid[config::XWord] {
-    let mut codes = [config::XWord; N]();
-    let mut flags = [Bool; N]();
-    let mut any = false;
-    comptime for i in 0..N {
-        codes[i] = causes[i].data;
-        flags[i] = causes[i].valid || i == N - 1;
-        any = any || causes[i].valid;
-    }
-    return b::Valid[config::XWord](b::priority_select(codes, flags), any);
 }
 
 // The arbiter of the late writes to the register file: the Chisel `Arbiter(new LLWB, 3)` of the
@@ -455,7 +440,7 @@ pub module Rocket() {
     // the instruction can fault.
     let xcpt0 = id.xcpt0.pf || id.xcpt0.gf || id.xcpt0.ae;
     let xcpt1 = id.xcpt1.pf || id.xcpt1.gf || id.xcpt1.ae;
-    let id_xcpt = check_exceptions([
+    let id_xcpt = b::first_valid([
         csr.interrupt,
         b::Valid[config::XWord](csr::DEBUG_TRIGGER_CAUSE, bpu.debug.fetch),
         exception(isa::Exception::Breakpoint, bpu.xcpt.fetch),
@@ -561,12 +546,12 @@ pub module Rocket() {
     let mem_breakpoint = (mem_reg.load && bpu.xcpt.load) || (mem_reg.store && bpu.xcpt.store);
     let mem_debug_breakpoint = (mem_reg.load && bpu.debug.load)
         || (mem_reg.store && bpu.debug.store);
-    let mem_ldst_xcpt = check_exceptions([
+    let mem_ldst_xcpt = b::first_valid([
         b::Valid[config::XWord](csr::DEBUG_TRIGGER_CAUSE, mem_debug_breakpoint),
         exception(isa::Exception::Breakpoint, mem_breakpoint),
     ]);
     let mem_valid_misaligned = mem_reg.valid && mem_npc_misaligned;
-    let mem_xcpt = check_exceptions([
+    let mem_xcpt = b::first_valid([
         b::Valid[config::XWord](mem_reg.cause, mem_reg.xcpt_interrupt || mem_reg.xcpt),
         exception(isa::Exception::InstructionAddressMisaligned, mem_valid_misaligned),
         b::Valid[config::XWord](mem_ldst_xcpt.data, mem_reg.valid && mem_ldst_xcpt.valid),
@@ -577,7 +562,7 @@ pub module Rocket() {
     // The write-back stage, with the exceptions of the data cache in the order of their priority.
     let wb_mem = wb_reg.valid && wb_ctrl.mem_val;
     let dmem_xcpt = dmem_back.s2_xcpt;
-    let wb_xcpt = check_exceptions([
+    let wb_xcpt = b::first_valid([
         b::Valid[config::XWord](wb_reg.cause, wb_reg.xcpt),
         exception(isa::Exception::StorePageFault, wb_mem && dmem_xcpt.pf_st),
         exception(isa::Exception::LoadPageFault, wb_mem && dmem_xcpt.pf_ld),
