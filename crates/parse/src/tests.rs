@@ -1564,7 +1564,6 @@ fn match_errors_are_at_the_first_bad_token() {
         ("const X: T = match (x) { (1) => 1 };", Code::S001, 1, 26),
         ("const X: T = match (x) { 1 + 2 => 1 };", Code::S001, 1, 28),
         ("const X: T = match (x) { 1..3 => 1 };", Code::S001, 1, 27),
-        ("const X: T = match (x) { 1 | 2 => 1 };", Code::S001, 1, 28),
         ("const X: T = match (x) { - x => 1 };", Code::S001, 1, 28),
         ("const X: T = match (x) { _::V => 1 };", Code::S001, 1, 27),
         ("const X: T = match (x) { E::_ => 1 };", Code::S001, 1, 29),
@@ -1616,6 +1615,101 @@ fn match_errors_are_at_the_first_bad_token() {
         parse("const X: T = match (x) { E::_ => 1 };").errors[0].message,
         "a variant pattern names a variant, not `_`; write `_` alone to match each other value"
     );
+}
+
+/// ADR 0054: the errors of a list of patterns are at the first bad token, or at the first `_`
+/// or binder of a list of two or more patterns.
+#[test]
+fn list_errors_are_at_the_first_bad_token() {
+    let cases = [
+        ("const X: T = match (x) { | 1 => 1 };", Code::S001, 1, 26),
+        ("const X: T = match (x) { 1 | => 1 };", Code::S001, 1, 30),
+        ("const X: T = match (x) { 1 || 2 => 1 };", Code::S001, 1, 28),
+        ("const X: T = match (x) { 0, 1 => 1 };", Code::S001, 1, 27),
+        ("const X: T = match (x) { 1 | _ => 1 };", Code::S001, 1, 30),
+        ("const X: T = match (x) { _ | 1 => 1 };", Code::S001, 1, 26),
+        (
+            "const X: T = match (x) { E::V(a) | E::W => 1 };",
+            Code::S001,
+            1,
+            31,
+        ),
+        (
+            "const X: T = match (x) { E::V(_) | E::W(_, b) => 1 };",
+            Code::S001,
+            1,
+            44,
+        ),
+        (
+            "const X: T = match (x) { E::V(a) | _ => 1 };",
+            Code::S001,
+            1,
+            31,
+        ),
+        (
+            "const X: T = match (x) { _ | 1 + 2 => 1 };",
+            Code::S001,
+            1,
+            32,
+        ),
+    ];
+    let wrong: Vec<_> = cases
+        .iter()
+        .filter(|(input, code, line, col)| first_error(input) != Some((*code, *line, *col)))
+        .map(|(input, ..)| (input, first_error(input)))
+        .collect();
+    assert_eq!(wrong, []);
+}
+
+/// ADR 0054: the texts of `_` and of a binder in a list of two or more patterns, and the text
+/// of a token after a pattern that is not `|` and not `=>`.
+#[test]
+fn a_list_of_patterns_has_its_own_texts() {
+    let message = |s: &str| parse(s).errors[0].message.clone();
+    assert_eq!(
+        message("const X: T = match (x) { 1 | _ => 1 };"),
+        "the pattern `_` matches each other value, so it stands alone in its arm; remove `_` or \
+         the other patterns of the arm"
+    );
+    assert_eq!(
+        message("const X: T = match (x) { E::V(a) | _ => 1 };"),
+        "a pattern of a list binds no name; write `_` for each payload value, or give the \
+         variant its own arm"
+    );
+    assert_eq!(
+        message("const X: T = match (x) { 1 | => 1 };"),
+        PATTERN_TEXT
+    );
+    assert_eq!(
+        message("const X: T = match (x) { _ | 1 + 2 => 1 };"),
+        PATTERN_TEXT
+    );
+}
+
+/// ADR 0054: an arm with two or more patterns dumps them as a list, and a `|` after `=>` is the
+/// bit OR of the value.
+#[test]
+fn a_list_of_patterns_dumps_as_a_list() {
+    assert_eq!(
+        expr_dump("match (x) { 1 | 2 => 1 }"),
+        "(match (name \"x\") ((arm ((int false 1) (int false 2)) (num 1))))"
+    );
+    assert_eq!(
+        expr_dump("match (x) { -1 | 0 | 0x7 => a | b, _ => 0 }"),
+        "(match (name \"x\") ((arm ((int true 1) (int false 0) (int false 7)) \
+         (binary or (name \"a\") (name \"b\"))) (arm (wild) (num 0))))"
+    );
+    assert_eq!(
+        expr_dump("match (x) { E::V(_) | a::E::W | true => 1 }"),
+        "(match (name \"x\") ((arm ((variant \"E\" \"V\" (none)) (variant \"a\" \"E\" \"W\" ()) \
+         (bool true)) (num 1))))"
+    );
+    let long: Vec<String> = (0..10_000).map(|k| k.to_string()).collect();
+    let dump = expr_dump(&format!(
+        "match (x) {{ {} => 1, _ => 0 }}",
+        long.join(" | ")
+    ));
+    assert!(dump.starts_with("(match (name \"x\") ((arm ((int false 0) (int false 1) "));
 }
 
 #[test]
