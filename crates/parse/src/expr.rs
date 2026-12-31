@@ -31,6 +31,15 @@ fn binding_power(kind: SyntaxKind) -> Option<u8> {
 
 const COMPARISON: u8 = 6;
 
+/// The place of the `S001` of a pattern in a list of two or more patterns (ADR 0054): none, the
+/// offset of `_`, or the offset of the first binder of a variant pattern.
+#[derive(Clone, Copy)]
+enum Listed {
+    Plain,
+    Wild(usize),
+    Binder(usize),
+}
+
 impl Parser<'_> {
     /// A type expression: a name, `()`, a tuple type, an array type, or a grouped type, then
     /// any number of `[arguments]` and `(arguments)`. A call `T(args)` in a type position is a
@@ -278,7 +287,7 @@ impl Parser<'_> {
             p.expect(LBrace, "`{`")?;
             while !p.eat(RBrace) {
                 p.node(MatchArm, |p| {
-                    p.pattern()?;
+                    p.patterns()?;
                     p.expr()
                 })?;
                 height = height.max(p.height);
@@ -301,8 +310,52 @@ impl Parser<'_> {
         None
     }
 
-    /// A pattern and the `=>` after it. A `=>` is in the arm, not in the pattern.
-    fn pattern(&mut self) -> Res {
+    /// The patterns of an arm with a `|` between two, then its `=>`, in a loop (ADR 0054, Lean
+    /// `patterns`). A `|` and the `=>` are in the arm, not in a pattern. Another token after a
+    /// pattern is `S001` with the pattern text. The checks of the list run at its `=>`, so a
+    /// syntax error inside the list comes first. In a list of two or more patterns, the first
+    /// `_` or binder in source order is `S001` with its own text (Lean `listError`).
+    fn patterns(&mut self) -> Res {
+        let mut first = Listed::Plain;
+        let mut count = 0usize;
+        loop {
+            let found = self.pattern()?;
+            count += 1;
+            if matches!(first, Listed::Plain) {
+                first = found;
+            }
+            if self.eat(Pipe) {
+                continue;
+            }
+            if self.eat(FatArrow) {
+                break;
+            }
+            return self.bad_pattern();
+        }
+        match first {
+            Listed::Wild(offset) if count >= 2 => {
+                self.syntax_error_at(
+                    offset,
+                    "the pattern `_` matches each other value, so it stands alone in its arm; \
+                     remove `_` or the other patterns of the arm",
+                );
+                None
+            }
+            Listed::Binder(offset) if count >= 2 => {
+                self.syntax_error_at(
+                    offset,
+                    "a pattern of a list binds no name; write `_` for each payload value, or \
+                     give the variant its own arm",
+                );
+                None
+            }
+            _ => Some(()),
+        }
+    }
+
+    /// A pattern, and the place of its `S001` in a list of two or more patterns.
+    fn pattern(&mut self) -> Option<Listed> {
+        let mut found = Listed::Plain;
         self.node(Pattern, |p| match p.cur() {
             Some(Dec | Hex | Bin | TrueKw | FalseKw) => {
                 p.bump();
@@ -317,25 +370,26 @@ impl Parser<'_> {
                 Some(())
             }
             Some(Ident) if p.cur_text() == "_" => {
+                found = Listed::Wild(p.offset());
                 p.bump();
                 Some(())
             }
-            Some(Ident) => p.variant_pattern(),
+            Some(Ident) => {
+                found = p.variant_pattern()?;
+                Some(())
+            }
             _ => p.bad_pattern(),
         })?;
-        if self.eat(FatArrow) {
-            Some(())
-        } else {
-            self.bad_pattern()
-        }
+        Some(found)
     }
 
     /// `E::V` or `a::E::V` and its binders: a name or `_` for each payload value. A part after
-    /// a `::` that is `_` is `S001`, and a third `::` is `S004`, as in an expression.
-    fn variant_pattern(&mut self) -> Res {
+    /// a `::` that is `_` is `S001`, and a third `::` is `S004`, as in an expression. The result
+    /// holds the offset of the first binder that is a name.
+    fn variant_pattern(&mut self) -> Option<Listed> {
         self.bump();
         if !self.eat(ColonColon) {
-            return self.bad_pattern();
+            self.bad_pattern()?;
         }
         self.variant_part()?;
         if self.eat(ColonColon) {
@@ -345,21 +399,25 @@ impl Parser<'_> {
                 return None;
             }
         }
+        let mut found = Listed::Plain;
         if !self.eat(LParen) {
-            return Some(());
+            return Some(found);
         }
         loop {
             if self.eat(RParen) {
-                return Some(());
+                return Some(found);
+            }
+            if self.is(Ident) && self.cur_text() != "_" && matches!(found, Listed::Plain) {
+                found = Listed::Binder(self.offset());
             }
             if !self.eat(Ident) {
-                return self.bad_pattern();
+                self.bad_pattern()?;
             }
             if self.eat(RParen) {
-                return Some(());
+                return Some(found);
             }
             if !self.eat(Comma) {
-                return self.bad_pattern();
+                self.bad_pattern()?;
             }
         }
     }
