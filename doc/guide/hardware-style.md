@@ -136,6 +136,26 @@ let mem_ldst_xcpt = b::first_valid([
 ]);
 ```
 
+## A chain of conditions and a `match`
+
+Write `else if` for conditions with a priority. Each condition is a flag of its own, and the first true condition selects its arm. [`else_if.si`](../../tests/source/book/ch02/else_if.si) of chapter 2 of the book gives the form:
+
+```text
+y := if (clear) { 0 } else if (take_b) { b } else { a };
+```
+
+Write a `match` when each condition compares one value with a constant. A `match` shows that the cases are disjoint and complete, and its coverage check finds a missing case. [`lib/rocket/core.si`](../../lib/rocket/core.si) selects the first operand of the ALU:
+
+```text
+let ex_op1 = match (ex_ctrl.sel_alu1) {
+    decode::ALU1Sel::Rs1 => ex_rs[0],
+    decode::ALU1Sel::Pc => ex_reg.pc,
+    _ => 0,
+};
+```
+
+Do not write an `else` arm that holds only an `if`. Write `else if`. A list of flags and values of one type stays one list for `b::first_valid`, as the section before this one tells.
+
 ## A base for each class of the rows of a table
 
 Give each class of the rows of a table a base record, with a comment. A row names only the columns in which it differs from the base of its class. Each column that the class shares then has one place. The bases of the decode of Rocket are in the order of the Chisel tables:
@@ -270,7 +290,6 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 | Issue | Gap | Form until then |
 | -- | -- | -- |
 | #845 | A generic constructor does not infer its type argument | `b::Valid[Instruction](data, valid)` |
-| #846 | No `else if` | An `if` in the `else` arm, or a local for each step |
 | #847 | No direct conversion of a `Bool` to a count | `let n_buf: Parcels = if (buf_valid) { 1 } else { 0 };` |
 | #785 | No type for a bundle with fields in both directions | Two records, one for each direction |
 | #936 | A `match` arm cannot name two patterns | One arm for each pattern, with the same value |
@@ -288,4 +307,6 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 - A value of the configuration that a member writes as a number, not as `config::X`.
 - A name of a port that differs from the upstream name, with no comment that gives the upstream name.
 - A library module that a proof forced into a shape. Put the translation into the pair.
+- A chain of `else if` whose conditions compare one value with constants. Write a `match`.
+- An `else` arm that holds only an `if`. Write `else if`.
 - A comment that repeats the code.
