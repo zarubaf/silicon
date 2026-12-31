@@ -16,7 +16,9 @@ a check here:
 - A name, a field, or a binder is a source identifier that is not a keyword: `validName`. A
   binder of a pattern is also not `_`, because the parser reads `_` as no binder: `binderOk`.
   The enum name and the variant name of a variant pattern are not `_`: `Pattern.printable`.
-- Each arm has one pattern, because the parser reads one pattern before `=>`: `Arm.printable`.
+- Each arm has at least one pattern. In a list of two or more patterns, no pattern is `_` and
+  no pattern has a binder: `Arm.printable` and `Pattern.listed`. The parser gives `S001` for
+  each of them (ADR 0054).
 - No index is empty: `Expr.printable` and `TypeExpr.printable` at `index`. A call has any number
   of arguments, in an expression and in a type (`TypeExpr.printable` at `call`).
 - No tuple is empty: `Expr.printable` and `TypeExpr.printable` at `tuple`. The printer writes an
@@ -238,6 +240,15 @@ def Pattern.printable : Pattern → Bool
     h.all partOk && validName t.name && t.name != "_" && validName v.name && v.name != "_" &&
       bs.all binderOk
 
+/-!
+A pattern that a list of two or more patterns can hold (ADR 0054): not `_`, and a variant pattern
+with no binder.
+-/
+def Pattern.listed : Pattern → Bool
+  | .wild _ => false
+  | .variant _ _ _ _ bs => bs.all Option.isNone
+  | _ => true
+
 mutual
   def Expr.printable : Expr → Bool
     | .num _ v => v < numberBound
@@ -295,7 +306,9 @@ mutual
     | p :: ps => p.printable && FnParam.printableAll ps
 
   def Arm.printable : Arm → Bool
-    | .mk ps v => ps.length == 1 && ps.all Pattern.printable && v.printable
+    | .mk ps v =>
+      !ps.isEmpty && ps.all Pattern.printable && (ps.length == 1 || ps.all Pattern.listed) &&
+        v.printable
 
   def Arm.printableAll : List Arm → Bool
     | [] => true
@@ -878,6 +891,9 @@ theorem RecordEntry.printableAll_eq (fs : List RecordEntry) :
     RecordEntry.printableAll fs = fs.all RecordEntry.printable := by
   induction fs <;> simp_all [RecordEntry.printableAll]
 
+@[simp] theorem Pattern.listed_erase (q : Pattern) : q.erase.listed = q.listed := by
+  cases q <;> simp [Pattern.erase, Pattern.listed, List.all_map, Function.comp_def]
+
 @[simp] theorem Pattern.printable_erase (q : Pattern) : q.erase.printable = q.printable := by
   cases q with
   | variant _ h t v bs =>
@@ -923,8 +939,8 @@ private theorem printable_erase_all :
     rw [all_congr_mem ih]
   case case31 =>
     intro q v ih
-    simp only [Arm.erase, Arm.printable, ih, Pattern.printable_erase, List.length_map,
-      List.all_map, Function.comp_def]
+    simp only [Arm.erase, Arm.printable, ih, Pattern.printable_erase, Pattern.listed_erase,
+      List.length_map, List.isEmpty_map, List.all_map, Function.comp_def]
   case case17 =>
     intro p ps r ih ihr
     simp only [Expr.erase, Expr.printable, ihr, FnParam.printableAll_eq, List.all_map,

@@ -1195,12 +1195,17 @@ theorem onehotLeaf_f (p : Pos) (cs : List Hw) (t : Ty) (as : List Agg) :
     Follows cap (onehotLeaf p cs t as) (onehotLeaf p cs t as) := by
   unfold onehotLeaf; follows [litAt_f, armsType_f, hwNode_f]
 
+theorem armSelect_f (p : Pos) (sel : Hw) (u : Nat) (ks : List Int) :
+    Follows cap (armSelect p sel u ks) (armSelect p sel u ks) := by
+  unfold armSelect; follows [hwNode_f, shared_f]
+
 theorem matchHw_f (p : Pos) (sel : Hw) (keys : List (List Int)) (vs : List Val)
     (spots : List Pos) :
     Follows cap (matchHw p sel keys vs spots) (matchHw p sel keys vs spots) := by
   unfold matchHw
   follows [item_f, walked_f, conformAgg_f, selectUse_f, untyped_f, shared_f, hwNode_f,
-    selectCompares_f, armWalk_f _ _ _ _ (onehotLeaf_f _ _), armPart_f _ _ _ (onehotLeaf_f _ _)]
+    selectCompares_f, armSelect_f, armWalk_f _ _ _ _ (onehotLeaf_f _ _),
+    armPart_f _ _ _ (onehotLeaf_f _ _)]
 
 theorem requestPart_f (p : Pos) (t : Ty) (v : Val) :
     Follows cap (requestPart p t v) (requestPart p t v) := by
