@@ -67,6 +67,10 @@ These rules settle the open points of the grammar:
 
 - A statement that starts with `if` is an expression statement. The grammar has no `if`
   statement, so the conditional needs its `;`, and its arms hold only expressions.
+- The `else` arm of an `if` expression is a block or the next `if` expression (ADR 0053). The
+  chain `else if` gives the node of the `if` in the braces of the `else` arm, so the last `else`
+  is not optional. Another token after `else` is `S001` "expected `{` or `if`". The `else` of a
+  `comptime if` is a block: an `if` or a `comptime` after it is `S001` with `ctElseIfText`.
 - A comparison does not chain. `a < b < c` is `S001` at the second `<`. Parentheses group:
   `(a < b) < c`.
 - A path has two or three names with `::` between them (slice 5). This holds in an expression,
@@ -128,8 +132,8 @@ pass over the AST:
 - The parser builds each chain in a loop: binary operators, prefix operators, suffixes, and
   the arrows of function types. It also reads each list in a loop. These are the elements of a
   tuple, an array, or a tuple type, and the parameters of a function type. They are also the
-  arms of a `match` and the binders of a pattern. The branches of `if` and the arms of a
-  `match` are in brackets.
+  arms of a `match`, the binders of a pattern, and the links of an `else if` chain. The arms
+  of an `if` and of a `match` are in brackets.
 - The height of each outermost expression or type is at most N. A name, a number, a
   string, `true`, `false`, `()`, and `[]` have height 1. Each other node has the height 1 plus
   the largest height of its parts. Parentheses make no node. A type has the same rule: a type
@@ -301,21 +305,9 @@ def symOr (s : String) (other : Token → P Unit) : P Unit := do
   let t ← peek
   if isSym s t then bump else other t
 
-/-! The `S001` text "`else if`" of section 6.2. -/
-def elseIfText : String :=
-  "an `else` arm is a block, and the language has no `else if`; write " ++
-    "`else { if (c) { a } else { b } }`"
-
-/-! `S001` at the token `t` after the `else` of an `if` expression, which is not `{`. -/
-def elseArm (t : Token) : P Unit :=
-  if isKw "if" t then
-    throw ⟨.S001, t.pos, elseIfText⟩
-  else unexpected t "`{`"
-
 /-! The `S001` text "`else if` after a `comptime if`" of section 6.2. -/
 def ctElseIfText : String :=
-  "an `else` arm is a block, and the language has no `else if`; write " ++
-    "`else { comptime if (c) { ... } }`"
+  "the `else` of a `comptime if` is a block; write `else { comptime if (c) { ... } }`"
 
 /-! `S001` at an `if` or a `comptime` after the `else` of a `comptime if` statement. -/
 def ctElse : P Unit := do
@@ -590,6 +582,15 @@ structure Node where
 
 def leaf (e : Expr) : Node := ⟨e, 1⟩
 
+/-!
+The `if` expressions of a chain around the node `n` of its last `else` arm. `links` holds the
+position of each `if` with the nodes of its condition and its first arm, the last link first.
+Each link is the `else` arm of the link before it.
+-/
+def condFold (links : List (Pos × Node × Node)) (n : Node) : Node :=
+  links.foldl (fun n (p, c, y) =>
+    ⟨.cond p c.expr y.expr n.expr, height [c.height, y.height, n.height]⟩) n
+
 /-! True at `(` if `()` follows, or if a `,` comes before the matching bracket. -/
 def tupleAhead : P Bool := do
   let inp := (← read).input
@@ -630,18 +631,35 @@ mutual
         return ⟨.«match» t.pos s.expr (ms.map (·.1)), height (s.height :: ms.map (·.2))⟩
       else if isKw "if" t then
         bump
-        sym "("
-        let c ← expr f
-        sym ")"
-        sym "{"
-        let y ← expr f
-        sym "}"
-        kw "else"
-        symOr "{" elseArm
+        ifChain f [] t.pos
+      else operand f 1
+
+  /--
+  The links of an `if` chain after its `if` at `p`, in a loop (ADR 0053): `(c) { y } else`, then
+  the `if` of the next link, or the last arm `{ n }`. `links` holds the links before this one,
+  the last first. `condFold` nests them from the last link back, so the chain
+  `if (a) { x } else if (b) { y } else { z }` gives the node of
+  `if (a) { x } else { if (b) { y } else { z } }`.
+  -/
+  def ifChain : Nat → List (Pos × Node × Node) → Pos → P Node
+    | 0, _, _ => exhausted
+    | f + 1, links, p => do
+      sym "("
+      let c ← expr f
+      sym ")"
+      sym "{"
+      let y ← expr f
+      sym "}"
+      kw "else"
+      let t ← peek
+      if isKw "if" t then
+        bump
+        ifChain f ((p, c, y) :: links) t.pos
+      else
+        symOr "{" (unexpected · "`{` or `if`")
         let n ← expr f
         sym "}"
-        return ⟨.cond t.pos c.expr y.expr n.expr, height [c.height, y.height, n.height]⟩
-      else operand f 1
+        return condFold ((p, c, y) :: links) n
 
   /--
   The arms of a `match` after its `{`, up to `}`, each with the height of its expression. A `,`

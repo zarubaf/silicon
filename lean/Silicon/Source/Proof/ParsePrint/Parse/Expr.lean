@@ -51,6 +51,8 @@ The proof is an induction on the number of kinds. These parts of the parser need
 - `expr` at `match`: `Runs.arms` reads the arms up to the `}`, and `Runs.pattern` reads each
   pattern with its `=>`. A variant pattern prints its binders only if it has one, and
   `Runs.binders` reads them up to their `)`.
+- `expr` at `if`: `ifChain` reads one link. The printer writes the `else` arm in braces, so the
+  token after `else` is `{`, the chain ends, and `condFold` of one link is the `cond` node.
 
 `Runs.value`, `Runs.args`, `Runs.type_end`, `Runs.typeTop`, `Runs.postfix_end`, and
 `Runs.postfix_climb` are the interfaces for the lemma of the statements.
@@ -3880,7 +3882,10 @@ theorem Runs.expr_cond (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).l
       rintro s (rfl | rfl)
       · exact After.close (Or.inl rfl)
       · exact After.sym (fun op => by cases op <;> decide) (by decide)
-    refine Runs.bump_bind (Runs.sym_bind hw.tail.head ?_)
+    refine Runs.bump_bind ?_
+    obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+    rw [Parse.ifChain]
+    refine Runs.sym_bind hw.tail.head ?_
     have w1 := hw.tail.tail
     refine Runs.bind (hEc hpc _ _ _ _ f w1 (hcl _ (Or.inl rfl)) (by omega)) fun nc hnc => ?_
     have w2 := w1.drop
@@ -3888,11 +3893,18 @@ theorem Runs.expr_cond (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).l
     have w3 := w2.tail.tail
     refine Runs.bind (hEy hpy _ _ _ _ f w3 (hcl _ (Or.inr rfl)) (by omega)) fun ny hny => ?_
     have w4 := w3.drop
-    refine Runs.sym_bind w4.head (Runs.kw_bind w4.tail.head (Runs.symOr_bind w4.tail.tail.head ?_))
+    refine Runs.sym_bind w4.head (Runs.kw_bind w4.tail.head (Runs.peek_bind ?_))
+    -- The printer writes the `else` arm in braces, so the chain ends after one link.
+    have hif : ∀ j, (tokenAt ctx.input j).kind = .symbol "{" →
+        isKw "if" (tokenAt ctx.input j) = false := fun j h => by unfold isKw; rw [h]; decide
+    simp only [hif _ w4.tail.tail.head, Bool.false_eq_true, ite_false]
+    refine Runs.symOr_bind w4.tail.tail.head ?_
     have w5 := w4.tail.tail.tail
     refine Runs.bind (hEn hpn _ _ _ _ f w5 (hcl _ (Or.inr rfl)) (by omega)) fun nn hnn => ?_
     have w6 := w5.drop
-    refine Runs.sym_bind w6.head (Runs.idx (by omega) (Runs.pure ⟨?_, ?_⟩))
+    refine Runs.sym_bind w6.head (Runs.idx (by omega) (Runs.pure ?_))
+    simp only [condFold, List.foldl]
+    refine ⟨?_, ?_⟩
     · simp [Expr.erase, hnc.1, hny.1, hnn.1]
     · have := hnc.2; have := hny.2; have := hnn.2
       refine Nat.le_trans (height_le (B := (c.toks 0).length + (y.toks 0).length +
