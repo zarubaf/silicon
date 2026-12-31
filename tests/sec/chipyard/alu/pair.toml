@@ -1,0 +1,12 @@
+# The `RocketALU` of the package against the `RocketALU` of the Chipyard reference, for each input.
+# The module has no register, so neither side has a clock.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "RocketALU"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "RocketALU()"

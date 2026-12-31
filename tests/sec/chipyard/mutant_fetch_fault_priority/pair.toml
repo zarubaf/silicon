@@ -1,0 +1,31 @@
+# A mutant of the `Rocket` of the package, against the Chipyard reference. It must fail.
+# An access fault of the first parcel wins over its page fault.
+# A change of the text of `find` in `core.si` breaks the edit, and the pair is then an error.
+map = "../library/map.txt"
+engines = ["abc pdr"]
+
+[reference]
+file = "../reference.toml"
+top = "Rocket"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "core.si"
+find = '''
+        exception(isa::Exception::InstructionPageFault, id.xcpt0.pf),
+        exception(isa::Exception::InstructionGuestPageFault, id.xcpt0.gf),
+        exception(isa::Exception::InstructionAccessFault, id.xcpt0.ae),
+'''
+replace = '''
+        exception(isa::Exception::InstructionAccessFault, id.xcpt0.ae),
+        exception(isa::Exception::InstructionGuestPageFault, id.xcpt0.gf),
+        exception(isa::Exception::InstructionPageFault, id.xcpt0.pf),
+'''

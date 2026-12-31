@@ -1,0 +1,29 @@
+# A mutant of the `Rocket` of the package, against the Chipyard reference. It must fail.
+# The bypass from the memory stage wins over the bypass from the execute stage.
+# A change of the text of `find` in `core.si` breaks the edit, and the pair is then an error.
+map = "../library/map.txt"
+engines = ["abc pdr"]
+
+[reference]
+file = "../reference.toml"
+top = "Rocket"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "core.si"
+find = '''
+        BypassSource(ex_reg.valid && ex_ctrl.wxd, ex_waddr, mem_reg.wdata),
+        BypassSource(mem_reg.valid && mem_ctrl.wxd && !mem_ctrl.mem_val, mem_waddr, wb_reg.wdata),
+'''
+replace = '''
+        BypassSource(mem_reg.valid && mem_ctrl.wxd && !mem_ctrl.mem_val, mem_waddr, wb_reg.wdata),
+        BypassSource(ex_reg.valid && ex_ctrl.wxd, ex_waddr, mem_reg.wdata),
+'''
