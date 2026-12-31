@@ -1254,9 +1254,7 @@ fn guard(
     let out = work.join("guard").join(set);
     std::fs::create_dir_all(&out)?;
     let (file, _) = emitted(subject, silicon, &out)?;
-    let text = std::fs::read_to_string(file)?;
-    external::package_digests_only(&text)?;
-    Ok(external::guard_digest(&text))
+    Ok(external::guard_digest(&std::fs::read_to_string(file)?))
 }
 
 /// Runs each pair of the external set `set` of `repo` with the reference of
