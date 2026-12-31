@@ -1,5 +1,5 @@
 # The flat `MulDiv` before the records against the `MulDiv` with its records. Each flat port pairs
-# with the leaf of a record port, and the function code with the tag of the enum `AluFn`.
+# with the leaf of a record port, and the function code with the tag of the enum `ALUFn`.
 port io_req_valid req$valid
 port io_req_bits_fn req$data$func$tag
 port io_req_bits_in1 req$data$in1
