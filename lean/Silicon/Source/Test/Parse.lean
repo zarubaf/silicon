@@ -1020,6 +1020,12 @@ def elseIfs (n : Nat) : String :=
   "if (c) { x }" ++ String.join (List.replicate (n - 1) " else if (c) { x }") ++ " else { x }"
 #guard ex (elseIfs 63) 64 == ex (elifs 63) 64
 #guard ex (elseIfs 64) 64 == "error S001 1:14"
+-- A nested form of N levels has the height error too. From N + 1 levels, and inside other
+-- brackets, it passes the bracket depth where the chain parses.
+#guard ex (elifs 64) 64 == "error S001 1:14"
+#guard ex (elifs 65) 64 == "error S001 1:1297"
+#guard (constValue ("".pushn '(' 62 ++ elseIfs 63 ++ "".pushn ')' 62) 64).toBool
+#guard ex ("".pushn '(' 62 ++ elifs 63 ++ "".pushn ')' 62) 64 == "error S001 1:119"
 #guard ex (elseIfs 4000) == ex (elifs 4000)
 #guard (constValue (elseIfs 4095)).toBool
 #guard ex (elseIfs 4096) == "error S001 1:14"
