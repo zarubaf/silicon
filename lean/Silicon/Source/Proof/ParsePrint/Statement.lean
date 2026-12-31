@@ -227,11 +227,20 @@ example : ¬ Printable [.const p (nm "X") (t "T")
 example : ¬ Printable [.const p (nm "X") (t "T")
     (.match p (v "x") [.mk [.int p false (2 ^ 65536)] (v "a")])] := by decide +kernel
 
-/-! An arm without a pattern, and an arm with two patterns: the parser reads one pattern. -/
+/-! A list of patterns, with a variant pattern that has `_` for its payload (ADR 0054). -/
+example : Printable [.const p (nm "X") (t "T") (.match p (v "x")
+    [.mk [.int p false 0, .int p true 1, .bool p true] (v "a"),
+     .mk [.variant p none (nm "E") (nm "V") [none], .variant p none (nm "E") (nm "W") []] (v "b")])]
+    := by decide +kernel
+
+/-! An arm without a pattern, and `_` or a binder in a list of two or more patterns. -/
 example : ¬ Printable [.const p (nm "X") (t "T") (.match p (v "x") [.mk [] (v "a")])] := by
   decide
 example : ¬ Printable [.const p (nm "X") (t "T")
-    (.match p (v "x") [.mk [.int p false 0, .int p false 1] (v "a")])] := by decide
+    (.match p (v "x") [.mk [.int p false 0, .wild p] (v "a")])] := by decide +kernel
+example : ¬ Printable [.const p (nm "X") (t "T")
+    (.match p (v "x") [.mk [.variant p none (nm "E") (nm "V") [some (nm "b")], .int p false 1]
+      (v "a")])] := by decide +kernel
 
 /-! A control character in a string, and a number that is too large. -/
 example : ¬ Printable [.const p (nm "X") (t "T") (.str p "\x01")] := by decide

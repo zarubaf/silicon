@@ -479,6 +479,36 @@ def patternText : String :=
 def variantWildText : String :=
   "a variant pattern names a variant, not `_`; write `_` alone to match each other value"
 
+/-! The `S001` text of `_` in a list of two or more patterns (section 6.2, ADR 0054). -/
+def wildListText : String :=
+  "the pattern `_` matches each other value, so it stands alone in its arm; remove `_` or " ++
+    "the other patterns of the arm"
+
+/-! The `S001` text of a binder in a list of two or more patterns (section 6.2, ADR 0054). -/
+def binderListText : String :=
+  "a pattern of a list binds no name; write `_` for each payload value, or give the variant " ++
+    "its own arm"
+
+/-!
+The `S001` of a pattern in a list of two or more patterns (ADR 0054). It is at a `_` (`true`), or
+at the first binder of a variant pattern (`false`).
+-/
+def patternError : Pattern → Option (Pos × Bool)
+  | .wild p => some (p, true)
+  | .variant _ _ _ _ bs =>
+    match bs.findSome? id with
+    | some b => some (b.pos, false)
+    | none => none
+  | _ => none
+
+/-!
+The `S001` of a list of patterns (ADR 0054). A list of two or more patterns gives its first `_`
+or binder in source order. A list of one pattern gives none.
+-/
+def listError : List Pattern → Option (Pos × Bool)
+  | [] | [_] => none
+  | qs => qs.findSome? patternError
+
 /-! `S001` at `t` in a pattern. A lexical error keeps the message of the lexer. -/
 def badPattern (t : Token) : P α :=
   match t.kind with
@@ -537,7 +567,7 @@ def variantPattern (f : Nat) (start : Pos) (ty : Ident) : P Pattern := do
     return .variant start (some ty) v y (← variantBinders f)
   else return .variant start none ty v (← variantBinders f)
 
-/-! A pattern, then the `=>` of its arm. -/
+/-! A pattern. -/
 def pattern (f : Nat) : P Pattern := do
   let t ← peek
   let p ← match t.kind with
@@ -554,8 +584,30 @@ def pattern (f : Nat) : P Pattern := do
       bump
       if n == "_" then pure (.wild t.pos) else variantPattern f t.pos ⟨t.pos, n⟩
     | _ => badPattern t
-  let a ← peek
-  if isSym "=>" a then bump; return p else badPattern a
+  return p
+
+/-!
+The patterns of an arm with a `|` between two, then its `=>`, in a loop (ADR 0054). `acc` holds
+the patterns before, the last first. Another token after a pattern is `S001` with the pattern
+text. The checks of the list run at its `=>` (`listError`), so a syntax error inside the list
+comes first.
+-/
+def patterns : Nat → List Pattern → P (List Pattern)
+  | 0, _ => exhausted
+  | f + 1, acc => do
+    let p ← pattern f
+    let a ← peek
+    if isSym "|" a then
+      bump
+      patterns f (p :: acc)
+    else if isSym "=>" a then
+      bump
+      let qs := (p :: acc).reverse
+      match listError qs with
+      | some (q, true) => throw ⟨.S001, q, wildListText⟩
+      | some (q, false) => throw ⟨.S001, q, binderListText⟩
+      | none => return qs
+    else badPattern a
 
 /-! The height of a node from the heights of its children. -/
 def height (children : List Nat) : Nat := children.foldl max 0 + 1
@@ -669,9 +721,9 @@ mutual
     | 0, _ => exhausted
     | f + 1, acc => do
       if ← acceptSym "}" then return acc.reverse
-      let p ← pattern f
+      let ps ← patterns f []
       let e ← expr f
-      let acc := (.mk [p] e.expr, e.height) :: acc
+      let acc := (.mk ps e.expr, e.height) :: acc
       if ← acceptSym "}" then return acc.reverse
       let t ← peek
       if isSym "," t then bump; arms f acc else unexpected t "`,` or `}`"

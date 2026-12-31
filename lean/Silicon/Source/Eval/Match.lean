@@ -342,6 +342,27 @@ def keyLit (pos : Pos) (t : Ty) (k : Int) : Hw :=
   | t => .mk pos t (.lit (.int k)) []
 
 /-!
+The select of an arm with the keys `ks` on the selector leaf `sel` at `pos` (sections 5.4 and
+7.4). Each compare `(icmp eq sel k)` first charges the size of its key constant (`keyLit`): the
+size of a finite value of the type of `sel`. One key gives its compare. A
+list of two or more keys gives the `or` chain of the compares in list order (ADR 0054). Each
+`or` node charges as a hardware operation with two operands, after the compare of its right
+operand. A compare of a chain gets no mark. The select then gets a mark at `u >= 2` uses
+(`shared`).
+-/
+def armSelect (pos : Pos) (sel : Hw) (u : Nat) : List Int → M Hw
+  | [] => fail .S010 pos "an arm has no select"
+  | k :: ks => do
+    let compare (k : Int) : M Hw := do
+      charge pos (widthSize sel.ty.info.width)
+      return .mk pos .bool (.bin .eq) [sel, keyLit pos sel.ty k]
+    let mut s ← compare k
+    for k in ks do
+      let c ← compare k
+      s ← hwNode pos .bool (.bin .or) [s, c]
+    shared pos s u
+
+/-!
 A leaf of the type `t` of a hardware `match` at `pos` with the selects `cs` and the arms `as`
 (section 5.4). A static leaf is a constant of `t`, also when each leaf is static. The node
 `onehot` takes the `m` selects, then the `m` values, and charges `1 + 2m`.
@@ -365,10 +386,10 @@ values. `spots` holds the positions of the arms. The steps are these.
 3. The arm types join as the elements of an array literal, with the join charge (`S010`
    without a join). A select of integers has the type `Int` in the join. Then each arm converts
    to the joined type, and a select builds at it (`selectUse`).
-4. The selects `(icmp eq sel k)` build in arm order. Each select first charges the size of a
-   finite value of the type of `sel`, for its key constant (`keyLit`), before the constant
-   exists. A select has `u = L + 1` uses with an arm `_`, else `L`, with `L` the leaf count of
-   the joined type. At `u >= 2` it then gets a mark (`shared`).
+4. The select of each arm that is not `_` builds in arm order (`armSelect`): a compare
+   `(icmp eq sel k)`, or the `or` chain of the compares of a list. A select has `u = L + 1`
+   uses with an arm `_`, else `L`, with `L` the leaf count of the joined type. At `u >= 2` it
+   then gets a mark (`shared`).
 5. The select of `_` is one node `rest` over the selects, charged `1 + n` before it exists.
    Then it gets a mark at `L >= 2`.
 6. The walk over the arms (`armWalk`), with one `onehot` node for each leaf (`onehotLeaf`). A
@@ -394,11 +415,7 @@ def matchHw (pos : Pos) (sel : Hw) (keys : List (List Int)) (vs : List Val)
     | p => untyped pos p
   let l := if ints then 1 else j.info.leaves
   let wild := keys.any (·.isEmpty)
-  let ss ← (keys.filter (!·.isEmpty)).mapM fun
-    | [k] => do
-      charge pos (widthSize sel.ty.info.width)
-      shared pos (.mk pos .bool (.bin .eq) [sel, keyLit pos sel.ty k]) (l + if wild then 1 else 0)
-    | _ => fail .S010 pos "an arm has no select"
+  let ss ← (keys.filter (!·.isEmpty)).mapM (armSelect pos sel (l + if wild then 1 else 0))
   let r ← if wild then do shared pos (← hwNode pos .bool .rest ss) l else pure sel
   let (cs, _) := keys.foldl (fun (cs, rs) k => match k, rs with
     | _ :: _, s :: rs => (cs.push s, rs)

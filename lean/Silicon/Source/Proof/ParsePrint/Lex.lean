@@ -437,6 +437,22 @@ theorem Pattern.lexes {D : Nat} (q : Pattern) (h : q.printable = true) :
       have := hpath.append hpar (Starts.glue "(" (by decide) _)
       simpa using Lexes.any (f := .sep) this
 
+/-! The patterns of an arm, with ` | ` between two of them (ADR 0054). -/
+theorem Lexes.patterns {D : Nat} (qs : List Pattern) (h : ∀ q ∈ qs, q.printable = true) :
+    Lexes D .sep (" | ".intercalate (qs.map Pattern.print)).toList (Pattern.listToks qs) := by
+  have hb : Lexes D .any " | ".toList [.symbol "|"] := Lexes.glue (by decide)
+  have hs : Starts .sep " | ".toList := Starts.lit (by decide)
+  induction qs with
+  | nil => exact Lexes.nil
+  | cons x xs ih =>
+    have hx := Pattern.lexes (D := D) x (h x (by simp))
+    have ih := ih fun y hy => h y (by simp [hy])
+    cases xs with
+    | nil => simpa [Pattern.listToks, Pattern.barToks] using hx
+    | cons y ys =>
+      have := hx.append (hb.append ih (Starts.any _)) (Starts.append hs _)
+      simpa [Pattern.listToks, Pattern.barToks, String.intercalate_cons_cons] using this
+
 /-! The arms of a `match`, each with a space before it and a `,` after it. -/
 theorem Lexes.arms {D : Nat} (arms : List Arm)
     (h : ∀ a ∈ arms, Lexes D .any (" " ++ a.print ++ ",").toList a.toks) :
@@ -550,22 +566,16 @@ private theorem lexes_all (D : Nat) :
     simpa using Lexes.any (f := .sep) this
   case case31 =>
     intro qs v ih h
-    simp only [Arm.printable, Bool.and_eq_true] at h
-    obtain ⟨⟨hl, hq⟩, hv⟩ := h
-    match qs, hl, hq with
-    | [], hl, _ => simp at hl
-    | _ :: _ :: _, hl, _ => simp at hl
-    | [q], _, hq =>
-      simp only [List.all_cons, List.all_nil, Bool.and_true] at hq
-      rw [Arm.print, Arm.toks]
-      have sp : Lexes D .any " ".toList [] := Lexes.glue (by decide)
-      have ga : Lexes D .any " => ".toList [.symbol "=>"] := Lexes.glue (by decide)
-      have gc : Lexes D .any ",".toList [.symbol ","] := Lexes.glue (by decide)
-      have := sp.append ((Pattern.lexes q hq).append (ga.append ((ih hv 0).append gc
-        (Starts.glue "," (by decide) _)) (Starts.any _)) (Starts.glue " => " (by decide) _))
-        (Starts.any _)
-      have hi : " | ".intercalate [q.print] = q.print := rfl
-      simpa [Pattern.listToks, Pattern.barToks, hi] using this
+    simp only [Arm.printable, Bool.and_eq_true, List.all_eq_true] at h
+    obtain ⟨⟨⟨_, hq⟩, _⟩, hv⟩ := h
+    rw [Arm.print, Arm.toks]
+    have sp : Lexes D .any " ".toList [] := Lexes.glue (by decide)
+    have ga : Lexes D .any " => ".toList [.symbol "=>"] := Lexes.glue (by decide)
+    have gc : Lexes D .any ",".toList [.symbol ","] := Lexes.glue (by decide)
+    have := sp.append ((Lexes.patterns (D := D) qs hq).append (ga.append ((ih hv 0).append gc
+      (Starts.glue "," (by decide) _)) (Starts.any _)) (Starts.glue " => " (by decide) _))
+      (Starts.any _)
+    simpa using this
   case case17 =>
     intro p ps r ih ihr h; apply Lexes.wrap
     simp only [Expr.printable, Bool.and_eq_true, FnParam.printableAll_eq, List.all_eq_true] at h
