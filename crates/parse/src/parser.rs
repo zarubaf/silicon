@@ -43,7 +43,7 @@ pub(crate) struct Parser<'a> {
     input: &'a str,
     tokens: &'a [Token],
     /// The syntax depth: the most height of an outermost expression or type.
-    depth: usize,
+    pub(crate) depth: usize,
     /// The most nodes open at once. A tree that passes the checks of the syntax depth is
     /// below it, so only an erroneous input reaches it. Deeper nodes are not made, and their
     /// tokens stay in the node around them.
