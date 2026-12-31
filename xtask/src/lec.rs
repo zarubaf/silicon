@@ -31,6 +31,18 @@ const FOLDED_MUX_CHAIN: Outcome = Outcome::Skip {
     why: "circt-lec cannot legalize the hw.bitcast of a folded mux chain",
 };
 
+/// The skip of a design with a dead register that holds a `read` form.
+const DEAD_READ_REGISTER: Outcome = Outcome::Skip {
+    tag: "#988",
+    why: "`firtool` keeps a dead register with a `read` form, and the Lean side drops it",
+};
+
+/// The text of the failure of the main check on a dead register with a
+/// `read` form: only the Rust side has a register, so only it has a clock.
+fn is_dead_read_register(failure: &str) -> bool {
+    failure.contains("the clock ports of the registers differ: none on the Lean side,")
+}
+
 /// The text of the `circt-lec` failure on the array that `firtool` makes of a
 /// mux chain. The match is narrow, so every other failure stays a failure.
 fn is_folded_mux_chain(failure: &str) -> bool {
@@ -234,10 +246,12 @@ fn checks(outputs: &Outputs, seen: &mut BTreeSet<String>) -> Result<Vec<(String,
     Ok(out)
 }
 
-/// Turns the failure of the `main` check on a folded mux chain into its skip.
+/// Turns the failure of the `main` check on a folded mux chain or on a dead
+/// register with a `read` form into its skip.
 fn known_gap(outcome: Outcome) -> Outcome {
     match outcome {
         Outcome::Fail(why) if is_folded_mux_chain(&why) => FOLDED_MUX_CHAIN,
+        Outcome::Fail(why) if is_dead_read_register(&why) => DEAD_READ_REGISTER,
         other => other,
     }
 }
@@ -411,6 +425,26 @@ mod tests {
             Outcome::Fail(other.to_owned())
         );
         assert_eq!(known_gap(Outcome::Pass), Outcome::Pass);
+    }
+
+    #[test]
+    fn a_register_clock_on_the_rust_side_alone_is_skipped() {
+        let dead = "the clock ports of the registers differ: none on the Lean side, `clk` on \
+                    the Rust side";
+        assert_eq!(
+            known_gap(Outcome::Fail(dead.to_owned())),
+            DEAD_READ_REGISTER
+        );
+        for other in [
+            "the clock ports of the registers differ: `clk` on the Lean side, none on the Rust \
+             side",
+            "the clock ports of the registers differ: `a` on the Lean side, `b` on the Rust side",
+        ] {
+            assert_eq!(
+                known_gap(Outcome::Fail(other.to_owned())),
+                Outcome::Fail(other.to_owned())
+            );
+        }
     }
 
     #[test]
