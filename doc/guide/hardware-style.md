@@ -210,7 +210,7 @@ Write each variant in PascalCase. Write an abbreviation in a variant as one word
 let ex_sc = match (ex_ctrl.mem_cmd) { hellacache::MemoryCommand::Xsc => true, _ => false };
 ```
 
-A type name that is an upstream name stays as upstream writes it, for example `CSRFile`, `PMPChecker`, and `RocketALU`. A new type name writes an abbreviation of an upstream type name as upstream writes it there. Thus `CSRCommand` and `PMPAddressMatch` keep the capitals of `CSRFile` and `PMPChecker`. A new type name writes each other abbreviation as one word, as a variant does. No upstream type name has `misa`, so the layout of `misa` is `MisaBits`. In [`lib/rocket/muldiv.si`](../../lib/rocket/muldiv.si), the function code `ALUFn` keeps the capitals of `RocketALU`, and `MulDivFn` keeps the upstream name `MulDiv`:
+A type name that is an upstream name stays as upstream writes it, for example `CSRFile`, `PMPChecker`, and `RocketALU`. A new type name writes an abbreviation of an upstream type name as upstream writes it there. Thus `CSRCommand` and `PMPAddressMatch` keep the capitals of `CSRFile` and `PMPChecker`. A new type name writes each other abbreviation as one word, as a variant does. No upstream type name has `misa`, so the layout of `misa` is `MisaBits`. A prefix of one letter stays a capital and starts a new word, as in `XWord` and `PAddr`. In [`lib/rocket/muldiv.si`](../../lib/rocket/muldiv.si), the function code `ALUFn` keeps the capitals of `RocketALU`, and `MulDivFn` keeps the upstream name `MulDiv`:
 
 ```text
 fn mul_div_fn(func: alu::ALUFn) -> MulDivFn {
