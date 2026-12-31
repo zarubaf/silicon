@@ -1009,10 +1009,7 @@ fn an_else_if_chain_has_the_height_of_the_nested_form() {
     let (chain, nested) = else_ifs(63);
     let parens = |e: &str| format!("const X: T = {}{e}{};", "(".repeat(62), ")".repeat(62));
     assert_eq!(first_error_64(&parens(&chain)), None);
-    assert_eq!(
-        first_error_64(&parens(&nested)),
-        Some((Code::S001, 1, 119))
-    );
+    assert_eq!(first_error_64(&parens(&nested)), Some((Code::S001, 1, 119)));
     let max = DEFAULT_SYNTAX_DEPTH;
     let (chain, nested) = else_ifs(4000);
     assert_eq!(
