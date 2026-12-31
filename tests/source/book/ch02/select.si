@@ -1,4 +1,4 @@
-// Chapter 2: the hardware `if` is an expression. An `else` arm holds the next `if`.
+// Chapter 2: the hardware `if` is an expression. An `else` arm can be the next `if`.
 // TOP Select()
 // BEGIN select
 module Select() domains() {
@@ -6,10 +6,14 @@ module Select() domains() {
     input b: UInt[8];
     input mode: UInt[2];
     output y: UInt[8];
-    y := if (mode == 0) { a } else {
-        if (mode == 1) { b } else {
-            if (mode == 2) { a +% b } else { 0 }
-        }
+    y := if (mode == 0) {
+        a
+    } else if (mode == 1) {
+        b
+    } else if (mode == 2) {
+        a +% b
+    } else {
+        0
     };
 }
 // END select
