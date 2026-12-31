@@ -10,7 +10,7 @@ A command gives one of these codes when the source or its dependency map breaks 
 
 | Code | Rule | Example | Chapter |
 | -- | -- | -- | -- |
-| `S001` | The text matches the grammar, stays in the syntax depth, and has no number literal of 2^65536 or more | [`else_if.si`](../../tests/source/book/ch02/else_if.si) | [2](02-hardware-basics.md), [13](13-trust.md#the-budgets) |
+| `S001` | The text matches the grammar, stays in the syntax depth, and has no number literal of 2^65536 or more | [`width_minus.si`](../../tests/source/book/ch02/width_minus.si) | [2](02-hardware-basics.md), [13](13-trust.md#the-budgets) |
 | `S002` | A name is unique in its scope. A module name and a `pub` name are unique in a package | [`pass_order.si`](../../tests/source/book/ch13/pass_order.si) | [10](10-packages.md#errors-in-the-files-of-a-package), [13](13-trust.md#which-error-comes-first) |
 | `S003` | Each name resolves to a declaration of the kind that its place needs | [`unknown.si`](../../tests/source/book/ch13/unknown.si) | [10](10-packages.md), [12](12-contracts.md#a-path-without-its-package), [13](13-trust.md#six-more-codes) |
 | `S004` | The syntax is a form that the compiler has | [`no_generic_enum.si`](../../tests/source/book/ch13/no_generic_enum.si) | [12](12-contracts.md#limits), [13](13-trust.md#six-more-codes) |
