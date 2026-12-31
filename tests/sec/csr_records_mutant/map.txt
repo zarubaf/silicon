@@ -1,6 +1,10 @@
 # The flat `CSRFile` of f424c2ab against the `CSRFile` of the package with its records. Each flat
 # port pairs with the leaf of a record port, and a code pairs with the tag of its enum. Each
 # register leaf of the reference pairs with its partner of the subject.
+# The 21 outputs of the reference that are constants of the configuration have no partner: the
+# fields of `io_bp_0` that `Breakpoint` does not hold, and `io_pmp_N_cfg_res`. The subject reads
+# them only in `tdata1` and `pmpcfg`. A `constant` line claims the value of each, as the reference
+# drives it, and the miter asserts it in each step.
 port io_interrupts_debug interrupts$debug
 port io_interrupts_mtip interrupts$mtip
 port io_interrupts_msip interrupts$msip
@@ -84,7 +88,7 @@ port io_customCSRs_3_wen custom_csrs$3e$wen
 port io_customCSRs_3_wdata custom_csrs$3e$wdata
 port io_customCSRs_3_value custom_csrs$3e$value
 port io_pmp_0_cfg_l pmp$0e$cfg$l
-port io_pmp_0_cfg_res pmp_cfg_res$0e
+constant reference io_pmp_0_cfg_res 0
 port io_pmp_0_cfg_a pmp$0e$cfg$a$tag
 port io_pmp_0_cfg_x pmp$0e$cfg$x
 port io_pmp_0_cfg_w pmp$0e$cfg$w
@@ -92,7 +96,7 @@ port io_pmp_0_cfg_r pmp$0e$cfg$r
 port io_pmp_0_addr pmp$0e$addr
 port io_pmp_0_mask pmp$0e$mask
 port io_pmp_1_cfg_l pmp$1e$cfg$l
-port io_pmp_1_cfg_res pmp_cfg_res$1e
+constant reference io_pmp_1_cfg_res 0
 port io_pmp_1_cfg_a pmp$1e$cfg$a$tag
 port io_pmp_1_cfg_x pmp$1e$cfg$x
 port io_pmp_1_cfg_w pmp$1e$cfg$w
@@ -100,7 +104,7 @@ port io_pmp_1_cfg_r pmp$1e$cfg$r
 port io_pmp_1_addr pmp$1e$addr
 port io_pmp_1_mask pmp$1e$mask
 port io_pmp_2_cfg_l pmp$2e$cfg$l
-port io_pmp_2_cfg_res pmp_cfg_res$2e
+constant reference io_pmp_2_cfg_res 0
 port io_pmp_2_cfg_a pmp$2e$cfg$a$tag
 port io_pmp_2_cfg_x pmp$2e$cfg$x
 port io_pmp_2_cfg_w pmp$2e$cfg$w
@@ -108,7 +112,7 @@ port io_pmp_2_cfg_r pmp$2e$cfg$r
 port io_pmp_2_addr pmp$2e$addr
 port io_pmp_2_mask pmp$2e$mask
 port io_pmp_3_cfg_l pmp$3e$cfg$l
-port io_pmp_3_cfg_res pmp_cfg_res$3e
+constant reference io_pmp_3_cfg_res 0
 port io_pmp_3_cfg_a pmp$3e$cfg$a$tag
 port io_pmp_3_cfg_x pmp$3e$cfg$x
 port io_pmp_3_cfg_w pmp$3e$cfg$w
@@ -116,7 +120,7 @@ port io_pmp_3_cfg_r pmp$3e$cfg$r
 port io_pmp_3_addr pmp$3e$addr
 port io_pmp_3_mask pmp$3e$mask
 port io_pmp_4_cfg_l pmp$4e$cfg$l
-port io_pmp_4_cfg_res pmp_cfg_res$4e
+constant reference io_pmp_4_cfg_res 0
 port io_pmp_4_cfg_a pmp$4e$cfg$a$tag
 port io_pmp_4_cfg_x pmp$4e$cfg$x
 port io_pmp_4_cfg_w pmp$4e$cfg$w
@@ -124,7 +128,7 @@ port io_pmp_4_cfg_r pmp$4e$cfg$r
 port io_pmp_4_addr pmp$4e$addr
 port io_pmp_4_mask pmp$4e$mask
 port io_pmp_5_cfg_l pmp$5e$cfg$l
-port io_pmp_5_cfg_res pmp_cfg_res$5e
+constant reference io_pmp_5_cfg_res 0
 port io_pmp_5_cfg_a pmp$5e$cfg$a$tag
 port io_pmp_5_cfg_x pmp$5e$cfg$x
 port io_pmp_5_cfg_w pmp$5e$cfg$w
@@ -132,7 +136,7 @@ port io_pmp_5_cfg_r pmp$5e$cfg$r
 port io_pmp_5_addr pmp$5e$addr
 port io_pmp_5_mask pmp$5e$mask
 port io_pmp_6_cfg_l pmp$6e$cfg$l
-port io_pmp_6_cfg_res pmp_cfg_res$6e
+constant reference io_pmp_6_cfg_res 0
 port io_pmp_6_cfg_a pmp$6e$cfg$a$tag
 port io_pmp_6_cfg_x pmp$6e$cfg$x
 port io_pmp_6_cfg_w pmp$6e$cfg$w
@@ -140,7 +144,7 @@ port io_pmp_6_cfg_r pmp$6e$cfg$r
 port io_pmp_6_addr pmp$6e$addr
 port io_pmp_6_mask pmp$6e$mask
 port io_pmp_7_cfg_l pmp$7e$cfg$l
-port io_pmp_7_cfg_res pmp_cfg_res$7e
+constant reference io_pmp_7_cfg_res 0
 port io_pmp_7_cfg_a pmp$7e$cfg$a$tag
 port io_pmp_7_cfg_x pmp$7e$cfg$x
 port io_pmp_7_cfg_w pmp$7e$cfg$w
@@ -245,26 +249,26 @@ port io_hgatp_ppn hgatp$ppn
 port io_vsatp_mode vsatp$mode
 port io_vsatp_asid vsatp$asid
 port io_vsatp_ppn vsatp$ppn
-port io_bp_0_control_ttype bp_constant$0e$control$ttype
+constant reference io_bp_0_control_ttype 2
 port io_bp_0_control_dmode bp$0e$control$dmode
-port io_bp_0_control_maskmax bp_constant$0e$control$maskmax
-port io_bp_0_control_reserved bp_constant$0e$control$reserved
+constant reference io_bp_0_control_maskmax 4
+constant reference io_bp_0_control_reserved 0
 port io_bp_0_control_action bp$0e$control$action$tag
-port io_bp_0_control_chain bp_constant$0e$control$chain
-port io_bp_0_control_zero bp_constant$0e$control$zero
+constant reference io_bp_0_control_chain 0
+constant reference io_bp_0_control_zero 0
 port io_bp_0_control_tmatch bp$0e$control$tmatch$tag
-port io_bp_0_control_m bp_constant$0e$control$m
-port io_bp_0_control_h bp_constant$0e$control$h
-port io_bp_0_control_s bp_constant$0e$control$s
-port io_bp_0_control_u bp_constant$0e$control$u
+constant reference io_bp_0_control_m 1
+constant reference io_bp_0_control_h 0
+constant reference io_bp_0_control_s 0
+constant reference io_bp_0_control_u 0
 port io_bp_0_control_x bp$0e$control$x
 port io_bp_0_control_w bp$0e$control$w
 port io_bp_0_control_r bp$0e$control$r
 port io_bp_0_address bp$0e$address
-port io_bp_0_textra_mselect bp_constant$0e$textra$mselect
-port io_bp_0_textra_pad2 bp_constant$0e$textra$pad2
-port io_bp_0_textra_pad1 bp_constant$0e$textra$pad1
-port io_bp_0_textra_sselect bp_constant$0e$textra$sselect
+constant reference io_bp_0_textra_mselect 0
+constant reference io_bp_0_textra_pad2 0
+constant reference io_bp_0_textra_pad1 0
+constant reference io_bp_0_textra_sselect 0
 shared reg$$io_status_cease_r c.reg$$state$reg_cease
 shared reg$$reg_bp_0_address c.reg$$data$reg_bp$0e$address
 shared reg$$reg_bp_0_control_action c.reg$$state$reg_bp$0e$action

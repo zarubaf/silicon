@@ -38,8 +38,6 @@ module Csr() {
     output fiom: Bool;
     output bp: [r::Breakpoint; 1];
     output pmp: [r::PMP; 8];
-    output bp_constant: [r::BPConstant; 1];
-    output pmp_cfg_res: [UInt[2]; 8];
     output trace: [r::TracedInstruction; 1];
     output custom_csrs: [r::CustomCSR; 4];
     input custom_csrs_back: [r::CustomCSRRequest; 4];
@@ -82,8 +80,6 @@ module Csr() {
     fiom := c.fiom;
     bp := c.bp;
     pmp := c.pmp;
-    bp_constant := c.bp_constant;
-    pmp_cfg_res := c.pmp_cfg_res;
     trace := c.trace;
     custom_csrs := c.custom_csrs;
 }
