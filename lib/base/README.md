@@ -6,7 +6,7 @@
 - The update of one element of a register array.
 - Priority helpers and one-hot helpers.
 - The concatenation of an array and the reverse of `UInt` values.
-- Static helpers for widths.
+- Static helpers for widths, and the larger and the smaller of two integers.
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It adds nothing to the language. Each function is a helper that builds its hardware in the module that calls it.
 
@@ -55,6 +55,8 @@ module Pick() domains() {
 | `comptime fn log2_ceil(n: Nat) -> Nat` | The smallest `k` with `2^k >= n`. `n` is at least 1, and 0 is `S014` |
 | `comptime fn is_power_of_two(n: Nat) -> Bool` | True when `n` is 1, 2, 4, 8, and so on. It is false for 0 |
 | `comptime fn index_width(n: Nat) -> Nat` | The width of an index of `n` elements: `log2_ceil(n)`, but 1 for `n` at 1 |
+| `comptime fn max(a: Nat, b: Nat) -> Nat` | The larger of `a` and `b` |
+| `comptime fn min(a: Nat, b: Nat) -> Nat` | The smaller of `a` and `b` |
 
 A width is at least 1, so an array of one element has an index of one bit. `UInt[b::index_width(N)]` is the type of an index of a module with the length `N` as a parameter.
 
