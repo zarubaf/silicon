@@ -120,6 +120,16 @@ fn else_if_chain() -> String {
     )
 }
 
+/// A module whose `match` has one arm with a list of `n` patterns on a `UInt[20]` (ADR 0054).
+fn pattern_list(n: usize) -> String {
+    let list: Vec<String> = (0..n).map(|k| k.to_string()).collect();
+    format!(
+        "module M() domains() {{\n    input s: UInt[20];\n    output y: UInt[4];\n    \
+         y := match (s) {{ {} => 1, _ => 2 }};\n}}\n",
+        list.join(" | ")
+    )
+}
+
 /// Runs `silicon` and `silicon-check` as `COMMAND FILE ARGS...` as `testkit::source::agreed`
 /// says. Returns the output of `silicon`.
 fn agree(command: &str, flags: &[&str], path: &Path) -> Result<Output, Box<dyn std::error::Error>> {
@@ -664,6 +674,21 @@ fn parse_does_not_overflow_the_stack_at_the_default_depth() -> Test {
     let out = agree("parse", &[], &file("else-if.si", chain.as_bytes())?)?;
     assert!(text(&out).starts_with("error[S001]: 1:14: "));
     assert_eq!(out.status.code(), Some(1));
+    Ok(())
+}
+
+/// ADR 0054: each parser reads a list of 1,000,000 patterns in a loop. Each front end elaborates
+/// a list of 100,000 patterns: the `or` chain of the select binds a temporary at the height 64.
+#[test]
+fn a_long_list_of_patterns_does_not_overflow_the_stack() -> Test {
+    let path = file("list.si", pattern_list(1_000_000).as_bytes())?;
+    let out = agree("parse", &[], &path)?;
+    assert_eq!(out.status.code(), Some(0));
+    assert!(text(&out).contains("(int false 999999))"));
+    let path = file("list-elab.si", pattern_list(100_000).as_bytes())?;
+    let out = agree("elab", &["--top", "M"], &path)?;
+    assert_eq!(out.status.code(), Some(0));
+    assert!(text(&out).contains("(icmp eq s (const 20 99999))"));
     Ok(())
 }
 
