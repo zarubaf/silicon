@@ -1,4 +1,4 @@
-// The package `base`: the values of the static helpers `log2_ceil`, `is_power_of_two`, and `index_width`.
+// The package `base`: the values of the static helpers `log2_ceil`, `is_power_of_two`, `index_width`, `max`, and `min`.
 // TOP Static()
 // DEPS ../../../../lib/base.deps
 import base as b;
@@ -34,6 +34,16 @@ module Static() domains() {
     static_assert(b::index_width(5) == 3, "index_width(5)");
     static_assert(b::index_width(16) == 4, "index_width(16)");
     static_assert(b::index_width(17) == 5, "index_width(17)");
+    static_assert(b::max(3, 5) == 5, "max(3, 5)");
+    static_assert(b::max(5, 3) == 5, "max(5, 3)");
+    static_assert(b::max(4, 4) == 4, "max(4, 4)");
+    static_assert(b::max(0, 0) == 0, "max(0, 0)");
+    static_assert(b::max(0, 1 << 100) == (1 << 100), "max above 64 bits");
+    static_assert(b::min(3, 5) == 3, "min(3, 5)");
+    static_assert(b::min(5, 3) == 3, "min(5, 3)");
+    static_assert(b::min(4, 4) == 4, "min(4, 4)");
+    static_assert(b::min(0, 7) == 0, "min(0, 7)");
+    static_assert(b::min(1 << 100, 1 << 99) == (1 << 99), "min above 64 bits");
     levels := b::log2_ceil(1000);
 }
 // STEP in=() out=(levels 10)

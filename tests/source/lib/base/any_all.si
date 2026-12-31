@@ -1,0 +1,28 @@
+// The package `base`: `any` and `all` give the OR and the AND of the flags, at the lengths 4, 1, and 0. No flag gives false for `any` and true for `all`, the value of each operation for no operands.
+// TOP Reduce()
+// DEPS ../../../../lib/base.deps
+import base as b;
+module Reduce() domains() {
+    input flags: [Bool; 4];
+    output any_four: Bool;
+    output all_four: Bool;
+    output any_one: Bool;
+    output all_one: Bool;
+    output any_none: Bool;
+    output all_none: Bool;
+    any_four := b::any(4, flags);
+    all_four := b::all(flags);
+    any_one := b::any([flags[3]]);
+    all_one := b::all([flags[3]]);
+    any_none := b::any([Bool; 0]());
+    all_none := b::all([Bool; 0]());
+}
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false) out=(all_four false all_none true all_one false any_four false any_none false any_one false)
+// STEP in=(flags.0 true flags.1 false flags.2 false flags.3 false) out=(all_four false all_none true all_one false any_four true any_none false any_one false)
+// STEP in=(flags.0 false flags.1 true flags.2 false flags.3 false) out=(all_four false all_none true all_one false any_four true any_none false any_one false)
+// STEP in=(flags.0 false flags.1 false flags.2 true flags.3 false) out=(all_four false all_none true all_one false any_four true any_none false any_one false)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 true) out=(all_four false all_none true all_one true any_four true any_none false any_one true)
+// STEP in=(flags.0 true flags.1 true flags.2 false flags.3 false) out=(all_four false all_none true all_one false any_four true any_none false any_one false)
+// STEP in=(flags.0 false flags.1 true flags.2 true flags.3 true) out=(all_four false all_none true all_one true any_four true any_none false any_one true)
+// STEP in=(flags.0 true flags.1 false flags.2 true flags.3 true) out=(all_four false all_none true all_one true any_four true any_none false any_one true)
+// STEP in=(flags.0 true flags.1 true flags.2 true flags.3 true) out=(all_four true all_none true all_one true any_four true any_none false any_one true)
