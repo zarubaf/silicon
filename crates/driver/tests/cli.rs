@@ -112,6 +112,14 @@ fn minus_chain() -> String {
     format!("const X: T = {}1;\n", "-".repeat(1_000_000))
 }
 
+/// A chain of 1,000,000 links of `else if` (ADR 0053): a height error at its first `if`.
+fn else_if_chain() -> String {
+    format!(
+        "const X: T = if (a) {{ 1 }}{} else {{ 1 }};\n",
+        " else if (a) { 1 }".repeat(1_000_000)
+    )
+}
+
 /// Runs `silicon` and `silicon-check` as `COMMAND FILE ARGS...` as `testkit::source::agreed`
 /// says. Returns the output of `silicon`.
 fn agree(command: &str, flags: &[&str], path: &Path) -> Result<Output, Box<dyn std::error::Error>> {
@@ -652,6 +660,10 @@ fn parse_does_not_overflow_the_stack_at_the_default_depth() -> Test {
     let out = agree("parse", &[], &file("chain.si", chain.as_bytes())?)?;
     assert!(text(&out).starts_with("error[S001]: 1:14: "));
     assert_eq!(out.status.code(), Some(1));
+    let chain = else_if_chain();
+    let out = agree("parse", &[], &file("else-if.si", chain.as_bytes())?)?;
+    assert!(text(&out).starts_with("error[S001]: 1:14: "));
+    assert_eq!(out.status.code(), Some(1));
     Ok(())
 }
 
@@ -676,6 +688,10 @@ fn parse_does_not_overflow_the_stack_at_the_maximum_depth() -> Test {
     assert_eq!(out.status.code(), Some(1));
     let chain = minus_chain();
     let out = agree("parse", &flags, &file("chain-max.si", chain.as_bytes())?)?;
+    assert!(text(&out).starts_with("error[S001]: 1:14: "));
+    assert_eq!(out.status.code(), Some(1));
+    let chain = else_if_chain();
+    let out = agree("parse", &flags, &file("else-if-max.si", chain.as_bytes())?)?;
     assert!(text(&out).starts_with("error[S001]: 1:14: "));
     assert_eq!(out.status.code(), Some(1));
     Ok(())
