@@ -346,7 +346,7 @@ The port has one clock. The Chisel module has two: `clock`, and `io_ungated_cloc
 
 The port does not cover each value. A `static_assert` of the module rejects an XLEN other than 32. It also rejects a number of breakpoints or of retire lanes other than 1, and a PMP granularity other than 4 bytes. The number of PMP entries must be a multiple of 4, and at most 16. Only `misa` reads the extension flags, so the module also rejects a false flag ([issue #966](https://github.com/zarubaf/silicon/issues/966)). Each value is a constant of the package, so no vector test runs at another value ([issue #968](https://github.com/zarubaf/silicon/issues/968)).
 
-The module has the full interface of the Chisel class for these parameters, as records. The groups of ports:
+The module has the interface of the Chisel class for these parameters, as records. It does not have the 21 output leaves that hold one fixed value in this configuration ([issue #955](https://github.com/zarubaf/silicon/issues/955), step 2). These are the fields of `io.bp` that `Breakpoint` does not hold, which are the rest of `BPControl` and the bundle `TExtra`, and the field `res` of each PMP entry. `tdata1` and `pmpcfg` read these constants. The groups of ports:
 
 | Ports | Meaning |
 | -- | -- |
@@ -359,7 +359,6 @@ The module has the full interface of the Chisel class for these parameters, as r
 | `single_step`, `status: MStatus` | The step of debug mode, and the bundle of `mstatus` with the debug, WFI, and CEASE flags |
 | `csr_stall` | WFI or CEASE stops the core |
 | `bp: [Breakpoint; 1]`, `pmp: [PMP; 8]` | The breakpoint and the PMP entries for the checkers, with the records of `breakpoint.si` and `pmp.si` |
-| `bp_constant: [BPConstant; 1]`, `pmp_cfg_res` | The fields of `io.bp` and `io.pmp` that are constants in this configuration and that the records of the checkers do not hold. Question 1 of #955 decides whether they stay |
 | `custom_csrs: [CustomCSR; 4]`, `custom_csrs_back: [CustomCSRRequest; 4]` | The custom CSRs, their reads and writes, and a write from outside |
 | `inst`, `trace: [TracedInstruction; 1]` | The trace of the instruction that retires or traps |
 | `gstatus`, `hstatus`, `ptbr`, `hgatp`, `vsatp`, `fcsr_rm`, `fcsr_flags`, `fiom`, `htval`, `mhtinst_read_pseudo`, `rocc_interrupt` | The other ports of the Chisel class. They are constants or unused in this configuration |
@@ -418,7 +417,7 @@ The outputs of the port fall in three groups:
 | -- | -- | -- |
 | The reference has the output | The 87 outputs of the proof wrapper | The proof, and the vectors of `csr.si` and `csr_trap.si` |
 | The reference has no such output, and the output has logic | The fields `mie`, `mpie`, `mpp`, `cease`, `prv`, `dprv`, `mpv`, and `gva` of `status`, `dmode` of `bp`, the fields `priv`, `cause`, `tval`, and `interrupt` of `trace`, `trap_return`, `rw_stall`, `csrw_counter`, and each field of `custom_csrs` other than `custom_csrs[0].value` | A vector only: `csr_ports.si`, and `csr.si` for `io_csrw_counter` |
-| Constant in this configuration | The other fields of `status`. Each field of `gstatus`, `hstatus`, `ptbr`, `hgatp`, and `vsatp`. `fcsr_rm`, `fiom`, and the fields of `decode` for F, V, and RoCC. `bp_constant` and `pmp_cfg_res` | A vector only: `csr_constants.si` |
+| Constant in this configuration | The other fields of `status`. Each field of `gstatus`, `hstatus`, `ptbr`, `hgatp`, and `vsatp`. `fcsr_rm`, `fiom`, and the fields of `decode` for F, V, and RoCC | A vector only: `csr_constants.si` |
 
 ## `Rocket`
 
@@ -575,7 +574,7 @@ The scoreboard `sboard` holds the registers of the late writes. The decode stage
 | Each CSR with its legal bits, the PMP locks, the counters, traps, interrupts, WFI, debug mode, the breakpoint, the decode checks, and CEASE | The vectors of [`csr.si`](../../tests/source/lib/rocket/csr.si) and [`csr_trap.si`](../../tests/source/lib/rocket/csr_trap.si), in both front ends and Verilator | CI |
 | The outputs that the reference does not have: the fields with logic, the trace, the custom CSRs, and the constants | The vectors of [`csr_ports.si`](../../tests/source/lib/rocket/csr_ports.si) and [`csr_constants.si`](../../tests/source/lib/rocket/csr_constants.si), in both front ends and Verilator | CI |
 | The pair of the module finds a change of behavior | `csr_self` passes, and `csr_mutant` fails | CI, `tests/sec/` |
-| `CSRFile` with its records is equal to the flat `CSRFile` of this package before the rewrite, on the full interface, in each cycle from the reset on | `csr_records` passes by `smtbmc yices`, and `csr_records_pdr` passes by `abc pdr`. A `port` line pairs each of the 264 flat ports with a record leaf, and a `shared` line pairs each of the 84 register leaves. [`csr_flat.si`](../../tests/sec/designs/csr_flat.si) holds the flat form. `csr_records_mutant` fails | CI, `tests/sec/` |
+| `CSRFile` with its records is equal to the flat `CSRFile` of this package before the rewrite, on each flat port, in each cycle from the reset on | `csr_records` passes by `smtbmc yices`, and `csr_records_pdr` passes by `abc pdr`. A `port` line pairs each of 243 flat ports with a record leaf, and a `shared` line pairs each of the 84 register leaves. The other 21 flat ports are the outputs with one fixed value that the port does not have. A `constant` line claims the value of each, and the miter asserts it in each step. [`csr_flat.si`](../../tests/sec/designs/csr_flat.si) holds the flat form. `csr_records_mutant` fails | CI, `tests/sec/` |
 | The decode of `Rocket` is equal to the decode logic of the reference `Rocket` of `TinyRocketConfig` on each legal encoding, and its `legal` is equal on each encoding | Yosys `sat` on a miter of the two in scratch. The decode logic of the reference is inside the module `Rocket`, so the check reads it out of that text into a module of its own | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The signals of each row of the decode table, and 0 for illegal encodings | The vectors of [`decode.si`](../../tests/source/lib/rocket/decode.si) in both front ends and in Verilator | CI |
 | `decode_completed` is equal to the decode logic of the reference on each encoding, for `legal` and each of the 18 signals of the reference. It is equal to `decode` on each legal encoding | Yosys `sat -prove` on two miters in scratch | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678) |
