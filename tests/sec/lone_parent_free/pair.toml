@@ -1,0 +1,15 @@
+# A parent with the child `lr` as a stand-in by `free_input`. The subject parent drives the free
+# input `e1` of its child with the input `a`.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/free_s.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"

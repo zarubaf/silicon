@@ -1,0 +1,8 @@
+shared r r
+shared w w
+tie subject e0 0
+free subject e1
+free subject d
+constant subject stall 0
+drop subject x0
+drop subject x1
