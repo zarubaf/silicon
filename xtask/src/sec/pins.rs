@@ -591,7 +591,7 @@ mod tests {
             let mut subject = ports(&[("d", 2, true), ("q", 2, false), ("o", 1, false)]);
             one_side([&mut reference.ports, &mut subject.ports], &lines, clocks).1
         };
-        let untied = "the input `r` of the reference has no partner, and no `tie` or `same-clock` line names it";
+        let untied = "the input `r` of the reference has no partner, and no `tie`, `free`, or `same-clock` line names it";
         assert_eq!(fault(""), [untied]);
         // Each case: the lines of the map, with `;` between two lines, and a fault.
         let cases = "tie reference d 0 | the `tie` line names `d`, a port with a partner of the reference
