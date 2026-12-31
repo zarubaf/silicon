@@ -1,0 +1,30 @@
+; Purpose: a child on two clocks with a live and a dead register on each clock, and a parent with
+; a dead register that an output of the child feeds. The pass `prune` drops the three dead
+; registers, and LEC compares the result with the Lean reference. The top has the ports of
+; `child_swapped_clocks.sil`, so each clock reaches an output in the default run of `diff`.
+(design top
+  (module child
+    (input ca clock)
+    (input cb clock)
+    (output qa (bits 8))
+    (output qb (bits 8))
+    (reg a (bits 8) ca)
+    (reg b (bits 8) cb)
+    (reg dead_a (bits 8) ca)
+    (reg dead_b (bits 8) cb)
+    (next a (add a (const 8 1)))
+    (next b (add b (const 8 10)))
+    (next dead_a (mux (extract a 0 1) a dead_a))
+    (next dead_b (xor dead_b b))
+    (assign qa a)
+    (assign qb b))
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (output qa (bits 8))
+    (output qb (bits 8))
+    (reg from_child (bits 8) clk_a)
+    (inst u child (ca clk_b) (cb clk_a))
+    (next from_child (mux (extract u.qa 0 1) u.qb from_child))
+    (assign qa u.qa)
+    (assign qb u.qb)))
