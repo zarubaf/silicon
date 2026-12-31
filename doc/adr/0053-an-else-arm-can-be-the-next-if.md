@@ -46,7 +46,7 @@ A scan of the `.si` files for an `else` arm that holds only an `if` found 13 suc
 | `tilelink` | `lib.si`    | 1    | 1      |
 | All        |             | 13   | 11     |
 
-`tests/` and the book examples have 51 more such arms, 33 of them in the flat designs of `tests/sec/designs/`. No `comptime if` of `lib/` has another `comptime if` in its `else` block.
+The code of `tests/` and of the book examples has 49 more such arms, 33 of them in the flat designs of `tests/sec/designs/`. No `comptime if` of `lib/` has another `comptime if` in its `else` block.
 
 Three excerpts:
 
@@ -76,7 +76,7 @@ lib/rocket/muldiv.si:
 - The hardware style guide lists the gap with the form "An `if` in the `else` arm, or a local for each step". A local for each step adds names that have no meaning of their own.
 - Every language that the users of the reference designs know has the short form. A new user writes it and gets `S001`.
 
-## Decision (proposed)
+## Decision
 
 ### 1. The grammar
 
@@ -102,7 +102,7 @@ node:       Expr.cond pa a x (Expr.cond pb b y z)
 dump:       (cond (name "a") (name "x") (cond (name "b") (name "y") (name "z")))
 ```
 
-`pa` is the position of the first `if`, and `pb` is the position of the second `if`. The nested form puts the inner node at its `if` too. Thus both forms give the same AST with the same positions. They give the same dump, the same diagnostics, the same fuel, and the same core text.
+`pa` is the position of the first `if`, and `pb` is the position of the second `if`. The nested form puts the inner node at its `if` too. Thus both forms give the same AST with the same positions. They give the same dump, the same fuel, and the same core text. Up to the syntax depth N, they also give the same diagnostics. Above N, the two forms fail in different ways. The nested form gives `S001` "Bracket depth" at a `{`, because its braces nest. A chain gives `S001` "Expression height" at its first `if` (section 5).
 
 The resolver, the type rules, the evaluation, and the lowering do not change, because they see only the AST. These rules of today then apply with no new text:
 
@@ -119,19 +119,25 @@ A chain ends with `else { expr }`. `if (a) { x } else if (b) { y };` is `S001` `
 
 - The row "`else if`" of section 6.2 goes away, because the form is valid.
 - A token after the `else` of an `if` expression that is not `{` and not `if` gets the text `` expected `{` or `if` ``. Today it is `` expected `{` ``. The pin `s001_else_without_brace.si` changes in a test commit.
-- The row "`else if` after a `comptime if`" stays with its text. A `comptime if` is a statement, and the language has no hardware `if` statement. Thus `else if` after a `comptime if` has no meaning, and `else comptime if` stays `S001` too (question 1).
+- After a `comptime if`, `else if` and `else comptime if` stay `S001` (decided question 1). A `comptime if` is a statement, and the language has no hardware `if` statement. The text of today says "the language has no `else if`", which is false after this ADR. The row "`else if` after a `comptime if`" thus gets a new text: `` the `else` of a `comptime if` is a block; write `else { comptime if (c) { ... } }` ``. Three places change together: `ctElseIfText` in `Parse.lean`, the text in `comptime_stmt` of `crates/parse/src/stmt.rs`, and the row of section 6.2.
 
-No code is new, and no code goes away. The rule `arch-codes` sees no change. The rule `spec-texts` sees one row less and one changed literal.
+No code is new, and no code goes away. The rule `arch-codes` sees no change. The rule `spec-texts` sees one row less, one changed row, and two changed literals.
 
 ### 5. Height and recursion
 
 Each `else if` adds one `cond` node, so a chain of `k` conditions has a height of at least `k + 1`. The syntax depth N bounds the chain, as it bounds the nested form. A chain above N is `S001` "Expression height" at the first `if`, by the rule of today. The braces of a chain do not nest, so the bracket depth does not grow.
 
-The Rust parser reads a chain in a loop, not by recursion for each `else if`. It opens one `CondExpr` node for each link and closes them all at the end. The unit test of the chain of 1,000,000 then expects the `S001` "Expression height" at column 14, the first `if`. The Lean parser keeps its fuel.
+Each other recursion of the parser that can repeat without limit first reads a bracket, so the lexer bounds it at the depth N. A link of `else if` reads no bracket before the next `if`. A parser that reads the chain by recursion thus grows its native stack with the length of the chain, for each input. Thus both parsers read a chain in a loop:
+
+- The Lean parser reads the links in a loop, then builds the nested `cond` nodes from the last link back.
+- The Rust parser reads the links in a loop. It opens no `CondExpr` node after the height passes N, as `chain_at` in `crates/parse/src/parser.rs` does for the other chains. The tokens of the rest of the chain stay in the outer node.
+- The lists of the chains that a parser reads in a loop get the links of an `else if` chain. These are the doc comment of `Parse.lean` on the syntax depth and the list of section C2 of the cost spec on the native stack.
+
+The unit test of the chain of 1,000,000 links then expects `S001` "Expression height" at column 14, the first `if`, with no stack overflow. Each front end gets the same test with the default depth and with the depth 65536.
 
 ### 6. The printer and the proof
 
-`Print.lean` keeps the nested form for an `if` in an `else` arm. The printed text then parses to the same AST, and the statement of `parse_print` does not change. Its proof follows the new branch of the parser after `else`. A printer that writes `else if` would also satisfy the theorem, but no user reads this printer.
+`Print.lean` keeps the nested form for an `if` in an `else` arm. The printed text then parses to the same AST, and the statement of `parse_print` does not change. The printer writes braces, so the proof follows only the `{` branch of the parser after `else`. A printer that writes `else if` would also satisfy the theorem, but no user reads this printer.
 
 ### 7. Other languages
 
@@ -145,6 +151,7 @@ The Rust parser reads a chain in a loop, not by recursion for each `else if`. It
 | Python                  | `elif`, and `x if c else y` as an expression                                       | Not taken: a new keyword                                      |
 | Chisel                  | `when (a) { } .elsewhen (b) { } .otherwise { }`                                    | Not taken: three words for one concept                        |
 | OCaml                   | `if a then x else if b then y else z` for free, because `else` takes an expression | The effect, with the braces of Silicon                        |
+| Lean 4 | `if a then x else if b then y else z` for free, because `else` takes a term | The effect, with the braces of Silicon |
 | Haskell                 | `if a then x else if b then y else z`, and the extension `MultiWayIf`              | Not taken: a second form                                      |
 | Kotlin                  | `when { a -> x; b -> y; else -> z }`                                               | Not taken (alternatives)                                      |
 
@@ -152,7 +159,7 @@ The usual form in C, Rust, Verilog, and Bluespec is `else if` with no new keywor
 
 ### 8. A chain and a `match`
 
-A chain is a priority multiplexer. A `match` is a parallel multiplexer with a coverage check ([ADR 0021](0021-enums-and-a-pure-match.md)). The two forms stay separate. The hardware style guide gets this rule: a chain whose conditions compare one value with constants is a `match` (question 2). A list of flags and values of one type in the order of priority stays `b::first_valid` or `b::priority_select`, as the style guide says today.
+A chain is a priority multiplexer. A `match` is a parallel multiplexer with a coverage check ([ADR 0021](0021-enums-and-a-pure-match.md)). The two forms stay separate. The hardware style guide gets this rule: a chain whose conditions compare one value with constants is a `match` (decided question 2). A list of flags and values of one type in the order of priority stays `b::first_valid` or `b::priority_select`, as the style guide says today.
 
 ### 9. Before and after
 
@@ -193,8 +200,8 @@ Each slice stays below 1,500 changed lines. No commit touches `lean/` and `crate
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | 1. Spec           | `docs(design)`: the departure of section 1, the rows of section 6.2, and the decision row of the history document. The changed rows keep their old text until slice 3 or 4.                                                                                                   | about 80  | `just ci` passes. No file below `lean/`, `crates/`, or `tests/` changes.                                                             |
 | 2. Acceptance     | `docs(adr)`: the owner sets the status to `accepted`.                                                                                                                                                                                                                         | 1         | Only the status line changes.                                                                                                        |
-| 3. Lean           | `feat(lean)`: `elseArm` parses the next `if`, and the text of the other token changes. The proof of `parse_print` follows. Then `test(lean)`: the cases of `lean/Silicon/Source/Test/`.                                                                                       | about 250 | `lake build` passes with no `sorry`. The dump of the short form equals the dump of the nested form.                                  |
-| 4. Rust           | `feat(parse)`: `cond_form` reads the chain in a loop. Then `test(parse)`: the unit test of the long chain. Then `test`: the pins.                                                                                                                                             | about 300 | `just ci` passes. The tests of the table below pass in both front ends, and `just diff` shows equal output.                          |
+| 3. Lean           | `feat(lean)`: the parser reads an `else if` chain in a loop, and the texts of the other token and of `ctElseIfText` change. The proof of `parse_print` follows. Then `test(lean)`: the cases of `lean/Silicon/Source/Test/`.                                                                                       | about 250 | `lake build` passes with no `sorry`. The dump of the short form equals the dump of the nested form.                                  |
+| 4. Rust           | `feat(parse)`: `cond_form` reads the chain in a loop, with no `CondExpr` node above the height N, and the text of `comptime_stmt` changes. Then `test(parse)`: the unit test of the long chain. Then `test`: the pins.                                                                                                                                             | about 300 | `just ci` passes. The tests of the table below pass in both front ends, and `just diff` shows equal output.                          |
 | 5. Book and style | `test(doc)`: `ch02/else_if.si` becomes a valid example with source vectors, and `ch02/select.si` takes the short form. Then `docs(doc)`: the section of chapter 2 on `if`, and the rule of section 8 in the hardware style guide. The row of #846 goes out of its known gaps. | about 120 | `just ci` passes, with the rule `book-examples`.                                                                                     |
 | 6. Library        | `refactor(lib)`: the 11 chains of `lib/`.                                                                                                                                                                                                                                     | about 60  | `just ci` passes, and no file below `tests/` changes. The scan of the context finds no `else` arm of `lib/` that holds only an `if`. |
 
@@ -208,16 +215,18 @@ The tests of slices 3 and 4:
 | Accept | A chain with a static first condition and a hardware second condition | The core text of the nested form                                                     |
 | Reject | `if (a) { x } else if (b) { y };`                                     | `S001` `` expected `else` `` at the `;`                                              |
 | Reject | `if (a) { x } else 0;`                                                | `S001` `` expected `{` or `if` `` at the `0`                                         |
-| Reject | `comptime if (c) { } else if (d) { }`                                 | `S001` "`else if` after a `comptime if`", unchanged                                  |
+| Reject | `comptime if (c) { } else if (d) { }` | `S001` "`else if` after a `comptime if`" with its new text |
 | Reject | `let t = if (a) { 1 } else if (b) { 2 } else { 3 };`                  | `S011` "Select of integers without a type" at the first `if`                         |
-| Reject | A chain of 1,000,000 links                                            | `S001` "Expression height" at the first `if`, with no deep recursion                 |
+| Accept | A chain of 4,000 links at the default depth 4096 | The dump of the nested form, with no stack overflow |
+| Reject | A chain of 4,100 links at the default depth 4096 | `S001` "Expression height" at the first `if` |
+| Reject | A chain of 1,000,000 links, in each front end | `S001` "Expression height" at the first `if`, with no stack overflow |
 
 ## Consequences
 
 - A chain of conditions reads as a list in the order of priority. The 11 chains of `lib/` lose 13 levels of braces.
 - The AST, the dump, the elaboration, the core IR, and the Lean semantics do not change. Translation validation needs nothing new, because no core construct is new.
 - The work is in the two parsers, the proof of `parse_print`, the spec texts, the book, and the style guide. `srcgen` does not change, so the rule `srcgen-size` sees no change.
-- A `comptime if` keeps its `else` block. Its `else if` stays `S001` with the text of today.
+- A `comptime if` keeps its `else` block. Its `else if` stays `S001` with a new text that names the block.
 - The parser has one more choice after `else`. Each source that parses today keeps its parse.
 
 ## Alternatives considered
@@ -229,17 +238,23 @@ The tests of slices 3 and 4:
 - **An optional last `else`, as in a statement language.** The missing arm needs a value. A zero would be a silent value, and the 2-state semantics have no `X`.
 - **No change.** The error text already names the nested form. But the cost of the nested form grows with each condition, and the change touches only the parsers.
 
-## Open questions for the owner
+## Decided questions
 
-1. **`else` and `comptime if`.** Can the `else` of a `comptime if` statement take the next `comptime if` without braces?
-   - (a) No. `else { comptime if (c) { ... } }` stays the only form. No `comptime if` of `lib/` has one in its `else` block.
-   - (b) `else comptime if (c) { ... }`, with the keyword `comptime` visible.
-   - (c) `else if (c) { ... }`, which takes the `comptime` from the first `if`.
-   - Recommendation: (a). The form has no use today (YAGNI), and (b) can come later with no break, because the source is `S001` now. (c) hides the stage of the condition.
-2. **A rule of the style guide.** Must a chain whose conditions compare one value with constants be a `match`?
-   - (a) Yes, a rule in `doc/guide/hardware-style.md`. A reviewer then rejects `if (m == 0) { a } else if (m == 1) { b } else { c }`.
-   - (b) No rule.
-   - Recommendation: (a). A `match` shows that the cases are disjoint and complete, and its coverage check finds a missing case.
+The owner took each recommendation on 2026-12-31:
+
+- **(1) `else` and `comptime if`.** Decided: no short form now. `else { comptime if (c) { ... } }` stays the only form, because no `comptime if` of `lib/` has one in its `else` block. The form `else comptime if (c) { ... }` can come later with no break, because the source is `S001` now. The form `else if (c) { ... }` after a `comptime if` would hide the stage of the condition.
+
+  ```text
+  valid:  comptime if (N == 0) { ... } else { comptime if (N == 1) { ... } }
+  S001:   comptime if (N == 0) { ... } else comptime if (N == 1) { ... }
+  ```
+
+- **(2) A rule of the style guide.** Decided: yes. A chain whose conditions compare one value with constants is a `match`, and a reviewer rejects the chain. A `match` shows that the cases are disjoint and complete, and its coverage check finds a missing case.
+
+  ```text
+  rejected: if (m == 0) { a } else if (m == 1) { b } else { c }
+  written:  match (m) { 0 => a, 1 => b, _ => c }
+  ```
 
 ## Claims not verified
 
