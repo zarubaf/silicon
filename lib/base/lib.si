@@ -191,3 +191,20 @@ pub comptime fn max(a: Nat, b: Nat) -> Nat {
 pub comptime fn min(a: Nat, b: Nat) -> Nat {
     return if (a < b) { a } else { b };
 }
+
+// The OR and the AND of the flags. An array of no flags gives the value of each operation for no
+// operands, false and true, so a length of 0 needs no special case in the caller.
+pub fn any(comptime N: Nat, flags: [Bool; N]) -> Bool {
+    let mut result = false;
+    comptime for i in 0..N {
+        result = result || flags[i];
+    }
+    return result;
+}
+pub fn all(comptime N: Nat, flags: [Bool; N]) -> Bool {
+    let mut result = true;
+    comptime for i in 0..N {
+        result = result && flags[i];
+    }
+    return result;
+}
