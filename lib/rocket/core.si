@@ -477,14 +477,14 @@ pub module Rocket() {
     }
     let ex_imm = imm_gen(ex_ctrl.sel_imm, ex_reg.inst);
     let ex_op1 = match (ex_ctrl.sel_alu1) {
-        decode::Alu1Sel::Rs1 => ex_rs[0],
-        decode::Alu1Sel::Pc => ex_reg.pc,
+        decode::ALU1Sel::Rs1 => ex_rs[0],
+        decode::ALU1Sel::Pc => ex_reg.pc,
         _ => 0,
     };
     let ex_op2 = match (ex_ctrl.sel_alu2) {
-        decode::Alu2Sel::Size => inst_bytes(ex_reg.rvc),
-        decode::Alu2Sel::Rs2 => ex_rs[1],
-        decode::Alu2Sel::Imm => ex_imm,
+        decode::ALU2Sel::Size => inst_bytes(ex_reg.rvc),
+        decode::ALU2Sel::Rs2 => ex_rs[1],
+        decode::ALU2Sel::Imm => ex_imm,
         _ => 0,
     };
     alu.func := ex_ctrl.alu_fn;
@@ -686,8 +686,8 @@ pub module Rocket() {
     // first operand.
     let id_take = !ctrl_killd;
     let xcpt_pc = bpu.xcpt.fetch || xcpt0;
-    let sel_alu1 = if (xcpt_pc || xcpt1) { decode::Alu1Sel::Pc } else { decode::Alu1Sel::Rs1 };
-    let sel_alu2 = if (xcpt1 && !xcpt_pc) { decode::Alu2Sel::Size } else { decode::Alu2Sel::Zero };
+    let sel_alu1 = if (xcpt_pc || xcpt1) { decode::ALU1Sel::Pc } else { decode::ALU1Sel::Rs1 };
+    let sel_alu2 = if (xcpt1 && !xcpt_pc) { decode::ALU2Sel::Size } else { decode::ALU2Sel::Zero };
     // In a virtual mode, SFENCE.VMA fences the guest.
     let id_sfence = match (id_ctrl.mem_cmd) {
         hellacache::MemoryCommand::Sfence => true,
@@ -700,7 +700,7 @@ pub module Rocket() {
     };
     let decoded = decode::IntCtrlSigs { mem_cmd: id_mem_cmd, csr: id_csr, ..id_ctrl };
     let ex_ctrl_next = if (id_xcpt.valid) {
-        decode::IntCtrlSigs { sel_alu2, sel_alu1, alu_fn: alu::AluFn::Add, ..decoded }
+        decode::IntCtrlSigs { sel_alu2, sel_alu1, alu_fn: alu::ALUFn::Add, ..decoded }
     } else {
         decoded
     };

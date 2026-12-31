@@ -9,7 +9,7 @@ import base as b;
 // tags a request with its destination register.
 pub struct MultiplierReq {
     // `fn` in Chisel, which is a keyword here.
-    func: alu::AluFn,
+    func: alu::ALUFn,
     in1: config::XWord,
     in2: config::XWord,
     tag: isa::RegisterIndex,
@@ -50,10 +50,10 @@ enum MulDivFn: UInt[3] {
 
 // The operation of an ALU function. The multiplier and the divider read the column of the ALU
 // function of the decode, so the core sends the unit only the functions with the codes 0 to 7:
-// `FN_MUL` to `FN_REMU`, which are `Add` to `And` of `AluFn`. The bits 2 to 0 of such a code name
+// `FN_MUL` to `FN_REMU`, which are `Add` to `And` of `ALUFn`. The bits 2 to 0 of such a code name
 // the operation, and its bits 4 and 3 are 0, so the unit does not read the bits 4 and 3. The low
 // bits of each other code name an operation too, as in Chisel.
-fn mul_div_fn(func: alu::AluFn) -> MulDivFn {
+fn mul_div_fn(func: alu::ALUFn) -> MulDivFn {
     let code = reinterpret(UInt[5], func);
     return reinterpret(MulDivFn, code[2:0]);
 }
