@@ -142,11 +142,6 @@ fn divide_step(remainder: UInt[2 * W + 2], divisor: UInt[W + 1]) -> UInt[2 * W +
     return resize(UInt[2 * W + 2], upper ## dividend ## fits);
 }
 
-// TODO(#938): the `max` of `base`.
-comptime fn larger(x: Nat, y: Nat) -> Nat {
-    return if (x > y) { x } else { y };
-}
-
 // The multiplier and divider of the Rocket core: one operation at a time, in several cycles. A
 // multiply takes `MUL_UNROLL` bits of the multiplier in each cycle, and a divide takes
 // `DIV_UNROLL` quotient bits in each cycle. A request starts when the unit is ready. The response
@@ -173,7 +168,7 @@ pub module MulDiv(comptime MUL_UNROLL: Nat, comptime DIV_UNROLL: Nat) {
     static_assert(MUL_STEPS >= 2, "MulDiv: a multiply has at least 2 steps");
     static_assert(DIV_UNROLL >= 1 && DIV_UNROLL <= W, "MulDiv: DIV_UNROLL is from 1 to XLEN");
     let DIV_END = W / DIV_UNROLL;
-    let C = b::index_width(larger(DIV_END + 1, MUL_STEPS));
+    let C = b::index_width(b::max(DIV_END + 1, MUL_STEPS));
 
     reg state: Phase = Phase::Ready;
     reg work: Work[C] = _;
