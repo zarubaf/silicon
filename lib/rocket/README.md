@@ -118,13 +118,13 @@ The registers are those of the Chisel module, with their names in snake_case, th
 
 | Port | Direction | Type | Meaning |
 | -- | -- | -- | -- |
-| `func` | In | `AluFn` | The function, `fn` in Chisel, which is a keyword here |
+| `func` | In | `ALUFn` | The function, `fn` in Chisel, which is a keyword here |
 | `in1`, `in2` | In | `config::XWord` | The operands |
 | `out` | Out | `config::XWord` | The result |
 | `adder_out` | Out | `config::XWord` | `in1 + in2`, or `in1 - in2` for a function that subtracts |
 | `cmp_out` | Out | `Bool` | The result of a compare for a branch |
 
-The enum `AluFn` holds the functions with the codes of the Chisel object `ALU` as its tags. It is the one definition of the codes: the column `alu_fn` of the decode has this type, and each row of the decode names a variant. The multiplier and the divider read the same column. The shift count is the low `log2(XLEN)` bits of `in2`.
+The enum `ALUFn` holds the functions with the codes of the Chisel object `ALU` as its tags. It is the one definition of the codes: the column `alu_fn` of the decode has this type, and each row of the decode names a variant. The multiplier and the divider read the same column. The shift count is the low `log2(XLEN)` bits of `in2`.
 
 | Code | Variant | `out` |
 | -- | -- | -- |
@@ -454,7 +454,7 @@ The port does not cover each value. A `static_assert` of `Rocket` rejects a deco
 | `DebugDecode`, `CeaseDecode` | DRET and CEASE |
 | `FenceIDecode` | FENCE.I. The data cache is a scratchpad, so FENCE.I does not flush it |
 
-The columns of the rows are the columns of the Chisel table. Each column with a code has an enum, with the upstream codes as its tags: `Alu1Sel`, `Alu2Sel`, and `ImmSel` of `decode.si`, `AluFn` of `alu.si`, `MemoryCommand` of `hellacache.si`, and `CSRCommand` of `csr.si`. Each class of instruction has a base record, for example `BRANCH`, `LOAD`, and `R_OP`. The bases are in the order in which the Chisel tables first use them. Each row is a record literal with the base of its class, and it names only the columns in which it differs from that base. The encoding of a row uses the names of the opcodes and of the function codes of `isa.si`. A row matches an instruction when the bits of its mask have its values. The encodings come from the RISC-V specification, and no two rows match one instruction. The field `mem` of the Chisel bundle is `mem_val`, the name of the column of the table, because `mem` is a keyword of Silicon.
+The columns of the rows are the columns of the Chisel table. Each column with a code has an enum, with the upstream codes as its tags: `ALU1Sel`, `ALU2Sel`, and `ImmSel` of `decode.si`, `ALUFn` of `alu.si`, `MemoryCommand` of `hellacache.si`, and `CSRCommand` of `csr.si`. Each class of instruction has a base record, for example `BRANCH`, `LOAD`, and `R_OP`. The bases are in the order in which the Chisel tables first use them. Each row is a record literal with the base of its class, and it names only the columns in which it differs from that base. The encoding of a row uses the names of the opcodes and of the function codes of `isa.si`. A row matches an instruction when the bits of its mask have its values. The encodings come from the RISC-V specification, and no two rows match one instruction. The field `mem` of the Chisel bundle is `mem_val`, the name of the column of the table, because `mem` is a keyword of Silicon.
 
 The Chisel table marks some columns as free (`X`), for example `rxs1` of ECALL. Each signal of an encoding that no row names is free too, except `legal`, which is 0. The minimizer of the Chisel source chooses each free value. The port has no free value. A free column is 0, and each signal of an illegal encoding is 0.
 

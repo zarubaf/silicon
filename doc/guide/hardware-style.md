@@ -141,7 +141,7 @@ let mem_ldst_xcpt = b::first_valid([
 Give each class of the rows of a table a base record, with a comment. A row names only the columns in which it differs from the base of its class. Each column that the class shares then has one place. The bases of the decode of Rocket are in the order of the Chisel tables:
 
 ```text
-DecodeRow(by_funct3(isa::OP_BRANCH, isa::F3_BNE), IntCtrlSigs { alu_fn: alu::AluFn::Sne, ..BRANCH }),
+DecodeRow(by_funct3(isa::OP_BRANCH, isa::F3_BNE), IntCtrlSigs { alu_fn: alu::ALUFn::Sne, ..BRANCH }),
 ```
 
 ## One constructor for each record
@@ -210,7 +210,13 @@ Write each variant in PascalCase. Write an abbreviation in a variant as one word
 let ex_sc = match (ex_ctrl.mem_cmd) { hellacache::MemoryCommand::Xsc => true, _ => false };
 ```
 
-An encoding can give a bit of a code a meaning that the logic reads for each value, also for a value with no variant. A `match` gives one result to all values with no variant, so it cannot keep that logic. State the rule of each bit at the enum. Write a named function for each use of a bit, and name it for that use. The datapath then calls the name, and the bit position appears only in those functions. In [`lib/rocket/alu.si`](../../lib/rocket/alu.si), the bit 3 of `AluFn` has three uses, so three functions read it. `inverts_in2` selects the operand of the adder and of the logic. `shift_arithmetic` selects SRA, and `cmp_eq` selects the compare for equality. A pair of `cargo xtask sec` cannot assume that an input holds only the declared codes (#934). Thus the rewrite keeps the result of each code.
+A type name that is an upstream name stays as upstream writes it, for example `CSRFile`, `PMPChecker`, and `RocketALU`. A new type name writes an abbreviation of an upstream type name as upstream writes it there. Thus `CSRCommand` and `PMPAddressMatch` keep the capitals of `CSRFile` and `PMPChecker`. A new type name writes each other abbreviation as one word, as a variant does. No upstream type name has `misa`, so the layout of `misa` is `MisaBits`. In [`lib/rocket/muldiv.si`](../../lib/rocket/muldiv.si), the function code `ALUFn` keeps the capitals of `RocketALU`, and `MulDivFn` keeps the upstream name `MulDiv`:
+
+```text
+fn mul_div_fn(func: alu::ALUFn) -> MulDivFn {
+```
+
+An encoding can give a bit of a code a meaning that the logic reads for each value, also for a value with no variant. A `match` gives one result to all values with no variant, so it cannot keep that logic. State the rule of each bit at the enum. Write a named function for each use of a bit, and name it for that use. The datapath then calls the name, and the bit position appears only in those functions. In [`lib/rocket/alu.si`](../../lib/rocket/alu.si), the bit 3 of `ALUFn` has three uses, so three functions read it. `inverts_in2` selects the operand of the adder and of the logic. `shift_arithmetic` selects SRA, and `cmp_eq` selects the compare for equality. A pair of `cargo xtask sec` cannot assume that an input holds only the declared codes (#934). Thus the rewrite keeps the result of each code.
 
 Give a number its width with the receiver form of ADR 0050, `0x13.u(7)`. Do not write the plain call `u(0x13, 7)`. Where the use gives the type, write the plain number: `let size: Parcels = if (rvc) { 1 } else { 2 };`.
 
