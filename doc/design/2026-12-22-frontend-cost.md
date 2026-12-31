@@ -68,6 +68,7 @@ The syntax depth bounds the native stack of each front end:
 
 - The lexer rejects a bracket above the depth N, so the recursion of a parser stays bounded for any input.
 - A parser builds a chain of binary operators, unary operators, fields, calls, or the links of an `else if` chain (F88) in a loop.
+  It reads the patterns of a list of a `match` arm (F89) in a loop too.
 - After the parse, each recursive pass over the AST goes at most about 2N deep: N for the blocks and N for an expression.
 - The Rust front end runs on a thread with a stack for the depth N.
   When the machine cannot give this stack, the command fails with exit code 2 before it parses.
@@ -415,10 +416,11 @@ Each charge is known before its work, by the principle above:
 - **`reinterpret` of an enum.**
   An enum is a data type, so `reinterpret` of an enum charges by the rule **`reinterpret` of hardware data** (below).
 - **Coverage share.**
-  Each arm whose pattern is not `_` charges its share of the coverage check: `1 + floor(log2 n) + s`.
-  Here `n` is the number of arms whose pattern is not `_`, counted from the syntax.
+  Each pattern that is not `_` charges its share of the coverage check: `1 + floor(log2 n) + s`.
+  Here `n` is the number of patterns that are not `_`, counted from the syntax over the lists of all arms (ADR 0054).
+  A source with no list has one pattern in each arm, so `n` is the number of arms whose pattern is not `_`.
   `s` is the size of the value of the pattern in its pattern charge: the value of a literal, or the tag value of a variant.
-  The share comes after the fit check of its arm and before check 3 (section 5.6).
+  The share comes after the fit check of its pattern and before check 3 (section 5.6).
   The sum of the shares is `n * (1 + floor(log2 n))` plus the sum of the sizes.
   A `_` arm has no share, so a `match` with `n` equal to 0 charges no share.
 - **Log factor of the coverage.**
@@ -426,6 +428,12 @@ Each charge is known before its work, by the principle above:
   The insert makes at most `1 + floor(log2 n)` compares, and each compare reads at most `s` words.
   Thus the work of the insert is up to a factor `log n` above its share.
   This log factor is a stated exception to the principle above.
+- **Select of a list.**
+  The select of an arm with a list of `p` patterns is the `or` chain of its `p` compares (ADR 0054).
+  Each compare charges the size of its key constant, as the select of an arm with one pattern does.
+  From the second compare on, each `or` node charges 3, as a hardware operation with two operands.
+  A compare of the chain gets no mark.
+  The lowering charges each core node of the chain ([the front-end spec](2026-10-09-frontend.md), section 7.4).
 - **Coverage check.**
   After the last arm, the checks of a `_` without values and of an uncovered value have no charge.
   A `_` without values compares the number of keys with `2^W`, by `W` and the bit length of the number.
