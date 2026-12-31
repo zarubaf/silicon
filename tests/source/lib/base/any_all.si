@@ -25,4 +25,6 @@ module Reduce() domains() {
 // STEP in=(flags.0 true flags.1 true flags.2 false flags.3 false) out=(all_four false all_none true all_one false any_four true any_none false any_one false)
 // STEP in=(flags.0 false flags.1 true flags.2 true flags.3 true) out=(all_four false all_none true all_one true any_four true any_none false any_one true)
 // STEP in=(flags.0 true flags.1 false flags.2 true flags.3 true) out=(all_four false all_none true all_one true any_four true any_none false any_one true)
+// STEP in=(flags.0 true flags.1 true flags.2 false flags.3 true) out=(all_four false all_none true all_one true any_four true any_none false any_one true)
+// STEP in=(flags.0 true flags.1 true flags.2 true flags.3 false) out=(all_four false all_none true all_one false any_four true any_none false any_one false)
 // STEP in=(flags.0 true flags.1 true flags.2 true flags.3 true) out=(all_four true all_none true all_one true any_four true any_none false any_one true)
