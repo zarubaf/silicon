@@ -590,8 +590,15 @@ The scoreboard `sboard` holds the registers of the late writes. The decode stage
 | `Rocket` takes an external interrupt in WFI and returns with MRET. It replays a load and a store after a nack. It enters and leaves debug mode on a halt request | The vectors of [`core_trap.si`](../../tests/source/lib/rocket/core_trap.si), as above | CI |
 | The outputs of `Rocket` that the reference does not have. `no_resp` is correct for a load into x6 and into x0, a store with an offset, and an AMO. `keep_clock_enabled` is false while the front end holds a load invalid and while WFI stalls it. It comes from the decode stage. `dprv` is machine mode. This CSR file has no MPRV, so no vector separates `dprv` from `prv`. The status of `ptw` separates MIE from SIE, and the four custom CSRs have their values. The other new outputs of the data cache port are 0 | The vectors of [`core_ports.si`](../../tests/source/lib/rocket/core_ports.si), as above | CI |
 | `Rocket` with a guest page fault of the data cache, a release of the data cache, or a data cache with its clock off | Nothing. The pairs tie `dmem_back.s2_xcpt.gf_ld`, `gf_st`, `perf.release`, and `clock_enabled` to the values of the flat form, and the vectors give the same values | None |
-| The flat form of `rocket_flat.si` is equal to the reference | Nothing in CI. The reference text is not in the repository (#673) | None |
+| The flat form of `rocket_flat.si` (commit `971f0e7f`) is equal to the reference | In part. The proof against the reference ran on the core of commit `4aac415c` (#832). The list after this table gives what links the 24 later commits of the core to it. The vectors of `core.si` and `core_trap.si` ran on the head of each pull request | Scratch, and CI for the vectors |
 | The completion on its cubes, and `decode` elsewhere | The vectors of [`decode_completed.si`](../../tests/source/lib/rocket/decode_completed.si) in both front ends and in Verilator | CI |
+
+The text of the core and its decode changed in 24 commits between `4aac415c` and `971f0e7f`. CI ran the vectors of `core.si` and `core_trap.si` on the head of each pull request. The vectors of `core_ports.si` came later. What else linked the old and the new core, by the record of each pull request:
+
+- A `sec` pair of the old against the new `Rocket` in scratch: #849 for the switch to the `IBuf` of records (`b5cfc52f`, 8.7 s), #865 (`ab05e905`), and #962 (`6acce83b`, `25eee810`, 7.9 s).
+- An equal core IR at the base and the head, in scratch: #909, #914, #916, #917, #918, #919, and #920. These moved text into members and changed comments.
+- An equal core IR except names and the order of temporaries, in scratch: #850 (`515cc92a`), #874 (`687e9222`, `182e1468`), and #956 (`5edb5dc1`).
+- Unknown: the vectors and the pairs of the child are the only record for #945 (`8e47c323`), #947 (`0ab8be82`, `16622ff8`), and #959 (`95951b37`, `9d92be68`). In #849, the `sec` run came before `a8438852`, and the record does not name a bridge for `3155a75c`, `35dcba75`, and `4e7abfe6`.
 
 ## Tests
 
