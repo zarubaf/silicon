@@ -1,6 +1,6 @@
 # 57. A record can state the bit range of each field of a word: `struct S: UInt[W] { f[hi:lo]: T }`
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-31
 
 ## Context
