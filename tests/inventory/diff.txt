@@ -16,6 +16,7 @@ tests/core/corpus/ops_shift.sil run PASS
 tests/core/corpus/prune_child.sil run PASS
 tests/core/corpus/prune_hold.sil run PASS
 tests/core/corpus/prune_reach.sil run PASS
+tests/core/corpus/prune_read.sil run PASS
 tests/core/corpus/prune_ring.sil run PASS
 tests/core/corpus/reg_self.sil run PASS
 tests/core/corpus/reg_state.sil run PASS

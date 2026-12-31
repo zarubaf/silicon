@@ -40,6 +40,9 @@ tests/core/corpus/prune_hold.sil main PASS
 tests/core/corpus/prune_hold.sil lowering PASS
 tests/core/corpus/prune_reach.sil main PASS
 tests/core/corpus/prune_reach.sil lowering PASS
+tests/core/corpus/prune_read.sil main SKIP #988
+tests/core/corpus/prune_read.sil lowering PASS
+- model mem$$2x4_r2w1 PASS
 tests/core/corpus/prune_ring.sil main PASS
 tests/core/corpus/prune_ring.sil lowering PASS
 tests/core/corpus/reg_self.sil main SKIP #20
