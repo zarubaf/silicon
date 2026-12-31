@@ -1,6 +1,6 @@
 # 47. A register can have no reset value with `= _`, and its start value is free
 
-- Status: accepted
+- Status: accepted, partly superseded by ADR 0056
 - Date: 2026-12-25
 
 ## Context

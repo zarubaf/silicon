@@ -1,6 +1,6 @@
 # 56. A record register can leave a part without a reset with `_` in its reset value
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-31
 
 ## Context

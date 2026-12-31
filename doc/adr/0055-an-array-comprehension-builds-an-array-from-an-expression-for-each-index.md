@@ -1,6 +1,6 @@
 # 55. An array comprehension `[comptime for i in lo..hi { e }]` builds an array from an expression for each index
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-31
 
 ## Context
