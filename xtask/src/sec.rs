@@ -48,7 +48,9 @@
 //! The lines must equal the inventory `tests/inventory/sec.txt`.
 
 mod child;
+mod edit;
 mod engine;
+mod external;
 pub(crate) mod map;
 mod miter;
 mod names;
@@ -93,6 +95,8 @@ pub(crate) struct Source {
     deps: Option<PathBuf>,
     /// Whether `silicon build` turns the side into Verilog ([`silicon_side`]).
     silicon: bool,
+    /// The edits of a mutant of a root directory ([`edit`]).
+    edits: Vec<edit::Edit>,
 }
 
 impl Source {
@@ -163,6 +167,12 @@ pub(crate) fn pair(dir: &Path, text: &str) -> Result<Pair> {
                  and no directory"
             );
         }
+        let edits = edit::parse(table)?;
+        let root = file.as_os_str().as_encoded_bytes().ends_with(b"/");
+        ensure!(
+            edits.is_empty() || root,
+            "`{key}` has an `edit` and is no root directory"
+        );
         anyhow::Ok(Source {
             file,
             top,
@@ -171,6 +181,7 @@ pub(crate) fn pair(dir: &Path, text: &str) -> Result<Pair> {
             low: low.unwrap_or(false),
             deps,
             silicon,
+            edits,
         })
     };
     let engines = match table.get("engines").and_then(toml::Value::as_array) {
@@ -967,6 +978,9 @@ struct Runs<'a> {
     names: BTreeMap<String, Vec<PathBuf>>,
     /// The result line of each pair, and its proof or why it has none.
     done: BTreeMap<PathBuf, (String, Result<proof::Proof, String>)>,
+    /// The manifest of the external set of the run and the file of its
+    /// joined reference, with `--external` ([`external`]).
+    reference: Option<(PathBuf, PathBuf)>,
 }
 
 impl Runs<'_> {
@@ -991,6 +1005,7 @@ impl Runs<'_> {
             let found = found.and_then(|below| {
                 let pair = pair(dir, &std::fs::read_to_string(dir.join("pair.toml"))?)?;
                 let work = self.work.join(below);
+                let pair = prepared(pair, self.reference.as_ref(), &work)?;
                 compare(&name, &pair, self, &work)
             });
             found.unwrap_or_else(|e| (format!("ERROR {name}: {e:#}"), Err(String::new())))
@@ -1063,29 +1078,86 @@ pub(crate) fn audit(text: &str, lines: &[String]) -> Vec<String> {
 }
 
 /// The directories of the pairs of `tests/sec/`, by their paths from the
-/// root of `repo`: each directory with a file `pair.toml`.
+/// root of `repo`: each directory with a file `pair.toml`, outside each
+/// external set ([`external`]).
 pub(crate) fn pair_dirs(repo: &Repo) -> Vec<PathBuf> {
-    let files = repo.files.iter().map(|f| &f.path);
-    let files = files.filter(|f| f.ends_with("pair.toml") && f.starts_with(paths::sec_dir()));
-    files.filter_map(|f| f.parent().map(Path::to_path_buf)).collect()
+    let sets = external::sets(
+        repo.files.iter().map(|f| f.path.as_path()),
+        &paths::sec_dir(),
+    );
+    let dirs = set_dirs(repo, &paths::sec_dir());
+    let inside = |dir: &PathBuf| sets.iter().any(|set| dir.starts_with(set));
+    dirs.into_iter().filter(|dir| !inside(dir)).collect()
 }
 
-/// Compares each pair of `tests/sec/` and prints one line for each. Returns
-/// the differences between the lines and the inventory.
-pub fn run(repo: &Repo) -> Result<Vec<String>> {
-    engine::require()?;
-    let silicon = silicon::build(&repo.root)?.context("`silicon` does not build")?;
-    let work = tempfile::tempdir().context("cannot make a temporary directory")?;
-    let start = Instant::now();
-    let dirs = pair_dirs(repo);
+/// The directories of the pairs below the directory `dir` of `repo`.
+fn set_dirs(repo: &Repo, dir: &Path) -> Vec<PathBuf> {
+    let files = repo.files.iter().map(|f| &f.path);
+    let files = files.filter(|f| f.ends_with("pair.toml") && f.starts_with(dir));
+    files
+        .filter_map(|f| f.parent().map(Path::to_path_buf))
+        .collect()
+}
+
+/// The pair `pair` as the tools read it, with the work directory `work`. A
+/// side whose file is the manifest `reference.0` of an external set reads
+/// its joined reference `reference.1`; with no such reference, it is an
+/// error. A side with edits is a copy with the edits ([`edit`]).
+pub(crate) fn prepared(
+    mut pair: Pair,
+    reference: Option<&(PathBuf, PathBuf)>,
+    work: &Path,
+) -> Result<Pair> {
+    for (index, side) in pair.sides.iter_mut().enumerate() {
+        let which = SIDES[index];
+        if side
+            .file
+            .file_name()
+            .is_some_and(|n| n == external::MANIFEST)
+        {
+            let found = reference.filter(|(manifest, _)| same_file(manifest, &side.file));
+            let Some((_, joined)) = found else {
+                bail!(
+                    "the {which} is the external reference of {}: only `cargo xtask sec --external` reads it",
+                    side.file.display()
+                );
+            };
+            side.file.clone_from(joined);
+        }
+        if !side.edits.is_empty() {
+            let copy = work.join(format!("{which}_edited"));
+            side.file = edit::apply(&side.file, &side.edits, &copy)?;
+        }
+    }
+    Ok(pair)
+}
+
+/// Whether the paths `a` and `b` name one existing file.
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Runs the pairs of the directories `dirs` of `repo`, and prints one line
+/// for each. `reference` is the reference of an external set.
+fn lines(
+    repo: &Repo,
+    silicon: &Path,
+    work: &Path,
+    dirs: &[PathBuf],
+    reference: Option<(PathBuf, PathBuf)>,
+) -> Vec<String> {
     let mut runs = Runs {
-        silicon: &silicon,
-        work: work.path(),
+        silicon,
+        work,
         sec: repo.root.join(paths::sec_dir()),
         names: BTreeMap::new(),
         done: BTreeMap::new(),
+        reference,
     };
-    for dir in &dirs {
+    for dir in dirs {
         let name = dir
             .file_name()
             .unwrap_or_default()
@@ -1095,12 +1167,28 @@ pub fn run(repo: &Repo) -> Result<Vec<String>> {
         runs.names.entry(name).or_default().push(below.to_owned());
     }
     let mut lines = Vec::new();
-    for dir in &dirs {
+    for dir in dirs {
         let clock = Instant::now();
         let (line, _) = runs.result(&repo.root.join(dir));
         println!("{line} ({:.1} s)", clock.elapsed().as_secs_f64());
         lines.push(line);
     }
+    lines
+}
+
+/// Compares each pair of `tests/sec/` outside the external sets, or with
+/// `external`, each pair of that external set. Prints one line for each.
+/// Returns the differences between the lines and the inventory, and the
+/// problems of the guard of each external set.
+pub fn run(repo: &Repo, external: Option<PathBuf>) -> Result<Vec<String>> {
+    if let Some(set) = external {
+        return run_external(repo, &set);
+    }
+    engine::require()?;
+    let silicon = silicon::build(&repo.root)?.context("`silicon` does not build")?;
+    let work = tempfile::tempdir().context("cannot make a temporary directory")?;
+    let start = Instant::now();
+    let lines = lines(repo, &silicon, work.path(), &pair_dirs(repo), None);
     ensure!(
         !lines.is_empty(),
         "no pair in {}",
@@ -1113,7 +1201,130 @@ pub fn run(repo: &Repo) -> Result<Vec<String>> {
         summary(&lines),
         inventory.display()
     );
-    Ok(audit(&repo.read(&inventory)?, &lines))
+    let mut problems = audit(&repo.read(&inventory)?, &lines);
+    let sets = external::sets(
+        repo.files.iter().map(|f| f.path.as_path()),
+        &paths::sec_dir(),
+    );
+    for set in &sets {
+        let manifest = read_manifest(repo, set)?;
+        let digest = guard(repo, &silicon, work.path(), set, &manifest.record)?;
+        println!(
+            "sec: the guard of {}: the subject of `{}` has the SHA-256 {digest}",
+            set.display(),
+            manifest.record.pair
+        );
+        let listed = repo.read(&paths::external_inventory(set))?;
+        let listed: Vec<String> = listed.lines().map(str::to_owned).collect();
+        problems.extend(external::stale(
+            set,
+            &manifest.record,
+            &digest,
+            &summary(&listed),
+        ));
+    }
+    Ok(problems)
+}
+
+/// The manifest of the external set `set` of `repo`.
+fn read_manifest(repo: &Repo, set: &Path) -> Result<external::Manifest> {
+    let path = set.join(external::MANIFEST);
+    external::manifest(&repo.read(&path)?)
+        .with_context(|| format!("the manifest {}", path.display()))
+}
+
+/// The digest of the Verilog of the subject of the guard pair of the record
+/// `record` of the external set `set`. `silicon build` writes it into
+/// `work`. The subject is no external reference and has no edits.
+fn guard(
+    repo: &Repo,
+    silicon: &Path,
+    work: &Path,
+    set: &Path,
+    record: &external::Record,
+) -> Result<String> {
+    let dir = repo.root.join(set).join(&record.pair);
+    let pair = pair(&dir, &std::fs::read_to_string(dir.join("pair.toml"))?)?;
+    let subject = &pair.sides[1];
+    ensure!(
+        subject.silicon && subject.edits.is_empty(),
+        "the guard pair `{}` has no Silicon subject with no edits",
+        record.pair
+    );
+    let out = work.join("guard").join(set);
+    std::fs::create_dir_all(&out)?;
+    let (file, _) = emitted(subject, silicon, &out)?;
+    Ok(external::guard_digest(&std::fs::read_to_string(file)?))
+}
+
+/// Runs each pair of the external set `set` of `repo` with the reference of
+/// its manifest. With no directory of the reference, prints `SKIPPED` and
+/// runs nothing. A file of the reference with another SHA-256 is an error.
+fn run_external(repo: &Repo, set: &Path) -> Result<Vec<String>> {
+    let sets = external::sets(
+        repo.files.iter().map(|f| f.path.as_path()),
+        &paths::sec_dir(),
+    );
+    ensure!(
+        sets.iter().any(|s| s == set),
+        "{} is no external set: it has no tracked {} below {}",
+        set.display(),
+        external::MANIFEST,
+        paths::sec_dir().display()
+    );
+    let manifest = read_manifest(repo, set)?;
+    let variable = &manifest.variable;
+    let dir = match external::located(variable, std::env::var_os(variable)) {
+        Ok(dir) => dir,
+        Err(why) => {
+            println!(
+                "SKIPPED {}: {why}, so no pair of the set runs",
+                set.display()
+            );
+            return Ok(Vec::new());
+        }
+    };
+    let joined = external::joined(&manifest, &dir)?;
+    engine::require()?;
+    let silicon = silicon::build(&repo.root)?.context("`silicon` does not build")?;
+    let work = tempfile::tempdir().context("cannot make a temporary directory")?;
+    let file = work.path().join("reference.sv");
+    std::fs::write(&file, joined)?;
+    let start = Instant::now();
+    let reference = (repo.root.join(set).join(external::MANIFEST), file);
+    let lines = lines(
+        repo,
+        &silicon,
+        work.path(),
+        &set_dirs(repo, set),
+        Some(reference),
+    );
+    ensure!(!lines.is_empty(), "no pair in {}", set.display());
+    let seconds = start.elapsed().as_secs_f64();
+    let inventory = paths::external_inventory(set);
+    let result = summary(&lines);
+    println!(
+        "sec: {result} in {seconds:.1} s, against {}",
+        inventory.display()
+    );
+    let problems = audit(&repo.read(&inventory)?, &lines);
+    let digest = guard(repo, &silicon, work.path(), set, &manifest.record)?;
+    // The record of the run, for the table `run` of the manifest.
+    let head = crate::repo::git(&repo.root, &["rev-parse", "HEAD"])?;
+    let changed = crate::repo::git(
+        &repo.root,
+        &["status", "--porcelain", "--untracked-files=no"],
+    )?;
+    let mark = if changed.is_empty() { "" } else { "+" };
+    let date = Command::new("date").args(["-u", "+%F"]).output()?.stdout;
+    println!(
+        "sec: the record of this run, for the table `run` of {}:\ndate = \"{}\"\ncommit = \"{}{mark}\"\npair = \"{}\"\nsha256 = \"{digest}\"\nresult = \"{result}\"",
+        set.join(external::MANIFEST).display(),
+        String::from_utf8_lossy(&date).trim(),
+        String::from_utf8_lossy(&head).trim(),
+        manifest.record.pair,
+    );
+    Ok(problems)
 }
 
 #[cfg(test)]
@@ -1438,6 +1649,7 @@ mod tests {
             sec: sec.clone(),
             names: BTreeMap::new(),
             done: BTreeMap::new(),
+            reference: None,
         };
         let digest = proof.digest();
         runs.done
@@ -1464,6 +1676,7 @@ mod tests {
                 vec![PathBuf::from("a/p"), PathBuf::from("b/p")],
             )]),
             done: BTreeMap::new(),
+            reference: None,
         };
         let line = "FAIL p: no engine: the pairs `a/p`, `b/p` have one name";
         assert_eq!(runs.result(&sec.join("b/p")).0, line);

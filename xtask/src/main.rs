@@ -141,7 +141,11 @@ enum Command {
     /// Run the LEC of the core IR spec, section 8.1, over the corpus.
     Lec,
     /// Compare each pair of modules of `tests/sec/` for sequential equivalence with `sby`, against the inventory.
-    Sec,
+    Sec {
+        /// Run the pairs of this external set, a directory of `tests/sec/` with a `reference.toml`, with the reference that its environment variable names. With no such directory, print `SKIPPED`.
+        #[arg(long)]
+        external: Option<PathBuf>,
+    },
     /// Simulate the two sides of each pair of `tests/sec/` at random in Verilator, beside the proofs of `sec`, against the inventory. No mismatch is no proof.
     Cosim(cosim::Args),
     /// Simulate the emitted Verilog of each design with `STEP` lines of the suites `run`, `book`, and `lib` in Verilator, against its vectors.
@@ -220,7 +224,7 @@ fn main() -> Result<ExitCode> {
         } else {
             ExitCode::FAILURE
         }),
-        Command::Sec => Ok(report(&sec::run(&Repo::discover()?)?)),
+        Command::Sec { external } => Ok(report(&sec::run(&Repo::discover()?, external)?)),
         Command::Cosim(args) => Ok(report(&cosim::run(&Repo::discover()?, &args)?)),
         Command::Svsim => Ok(if svsim::run(&Repo::discover()?)? {
             ExitCode::SUCCESS

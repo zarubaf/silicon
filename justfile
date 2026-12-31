@@ -69,6 +69,9 @@ svnames:
 sec:
     cargo xtask sec
 
+sec-chipyard:
+    cargo xtask sec --external tests/sec/chipyard
+
 cosim:
     cargo xtask cosim
 
