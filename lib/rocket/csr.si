@@ -353,7 +353,7 @@ struct MIPBits {
 // `mcause`: the code of the cause and the flag of an interrupt. Each code of this hart is below
 // 16, so a write keeps the 4 low bits of the code.
 const CAUSE_CODE_BITS: Nat = 4;
-struct MCauseBits {
+struct McauseBits {
     code: UInt[CAUSE_CODE_BITS],
     zero4: UInt[config::XLEN - 1 - CAUSE_CODE_BITS],
     interrupt: Bool,
@@ -367,7 +367,7 @@ const DEBUG_TRIGGER_CAUSE: config::XWord = DEBUG_INT_CAUSE;
 
 // `mcountinhibit`: the bits that stop `cycle` and `instret`, and the bit of `time`, which no
 // counter of this hart has. The bits of the counters 3 to 31 follow.
-struct MCountInhibitBits {
+struct McountinhibitBits {
     cy: Bool,
     tm: Bool,
     ir: Bool,
@@ -403,7 +403,7 @@ struct DCSRBits {
 }
 
 // `tdata1` of an address match trigger, as the Chisel bundle `BPControl` lays it out.
-struct TData1Bits {
+struct Tdata1Bits {
     r: Bool,
     w: Bool,
     x: Bool,
@@ -583,14 +583,14 @@ fn mie_write(data: config::XWord) -> config::XWord {
 }
 
 fn mcause_write(data: config::XWord) -> config::XWord {
-    let w = reinterpret(MCauseBits, data);
-    let kept = MCauseBits { code: w.code, interrupt: w.interrupt, ..MCauseBits() };
+    let w = reinterpret(McauseBits, data);
+    let kept = McauseBits { code: w.code, interrupt: w.interrupt, ..McauseBits() };
     return reinterpret(config::XWord, kept);
 }
 
 // The register `mcountinhibit` keeps the bits 2 to 0, and `tm` reads 0.
 fn mcountinhibit_write(data: config::XWord) -> UInt[3] {
-    let w = reinterpret(MCountInhibitBits, data);
+    let w = reinterpret(McountinhibitBits, data);
     return w.ir ## false ## w.cy;
 }
 
@@ -811,7 +811,7 @@ fn pmp_entry(lock: PMPState, entry: PMPData) -> pmp::PMP {
 // The control register `tdata1` of the one breakpoint as it reads: the fields of the registers,
 // and the constant fields of `c`.
 fn tdata1_read(c: BPControlConstant, bp: BPState, tmatch: UInt[2]) -> config::XWord {
-    let bits = TData1Bits {
+    let bits = Tdata1Bits {
         r: bp.r, w: bp.w, x: bp.x, u: c.u, s: c.s, h: c.h, m: c.m, tmatch, zero: c.zero,
         chain: c.chain, action: bp.action, reserved: c.reserved, maskmax: c.maskmax,
         dmode: bp.dmode, ttype: c.ttype,
@@ -909,7 +909,7 @@ fn set_chicken(base: CSRs, sdata: config::XWord) -> CSRs {
 // A write of `tdata1`. Only debug mode (`debug`) can set `dmode`, and only with `dmode` can
 // `action` enter debug mode.
 fn tdata1_write(base: CSRs, debug: Bool, wdata: config::XWord) -> CSRs {
-    let w = reinterpret(TData1Bits, wdata);
+    let w = reinterpret(Tdata1Bits, wdata);
     let dmode = w.dmode && debug;
     let control = BPState { dmode, action: dmode && w.action, x: w.x, w: w.w, r: w.r };
     let tmatch = BPData { tmatch: w.tmatch, ..base.data.reg_bp[0] };
@@ -1188,10 +1188,10 @@ pub module CSRFile() {
     static_assert(data_bits(MisaBits) == config::XLEN, "CSRFile: MisaBits is one word");
     static_assert(data_bits(MStatusBits) == config::XLEN, "CSRFile: MStatusBits is one word");
     static_assert(data_bits(MIPBits) == config::XLEN, "CSRFile: MIPBits is one word");
-    static_assert(data_bits(MCauseBits) == config::XLEN, "CSRFile: MCauseBits is one word");
-    static_assert(data_bits(MCountInhibitBits) == config::XLEN, "CSRFile: MCountInhibitBits");
+    static_assert(data_bits(McauseBits) == config::XLEN, "CSRFile: McauseBits is one word");
+    static_assert(data_bits(McountinhibitBits) == config::XLEN, "CSRFile: McountinhibitBits");
     static_assert(data_bits(DCSRBits) == config::XLEN, "CSRFile: DCSRBits is one word");
-    static_assert(data_bits(TData1Bits) == config::XLEN, "CSRFile: TData1Bits is one word");
+    static_assert(data_bits(Tdata1Bits) == config::XLEN, "CSRFile: Tdata1Bits is one word");
     static_assert(data_bits(PMPConfigBits) * PMP_CFG_ENTRIES == config::XLEN, "CSRFile: pmpcfg");
 
     let st = state.reg_mstatus;
@@ -1234,7 +1234,7 @@ pub module CSRFile() {
     } else {
         if (insn_break) { isa::cause(isa::Exception::Breakpoint) } else { exception.data.cause }
     };
-    let cause_is_interrupt = reinterpret(MCauseBits, cause).interrupt;
+    let cause_is_interrupt = reinterpret(McauseBits, cause).interrupt;
     let cause_lsbs = cause[7:0];
     let cause_lsbs_word = resize(config::XWord, cause_lsbs);
     let cause_debug_int = cause_is_interrupt && cause_lsbs_word == DEBUG_INT_CAUSE;
@@ -1397,7 +1397,7 @@ pub module CSRFile() {
     let blocked = state.reg_debug || cease;
     let interrupt_valid = ((any && !stepping) || data.reg_single_stepped) && !blocked;
     let interrupt_cause = reinterpret(config::XWord,
-        MCauseBits { code: which, interrupt: true, ..MCauseBits() });
+        McauseBits { code: which, interrupt: true, ..McauseBits() });
     interrupt := b::Valid[config::XWord](interrupt_cause, interrupt_valid);
     status := status_of(st, state.reg_debug, cease, state.reg_wfi, state.reg_misa,
         isa::Privilege::Machine);
