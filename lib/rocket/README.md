@@ -614,5 +614,5 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of the three fi
 - The time of `smtbmc yices` on the pairs of `Rocket` changes much for small changes of the structure ([issue #978](https://github.com/zarubaf/silicon/issues/978)).
 - The `TODO` lines of `core.si` name the gaps of the language that make its text longer: #785, #924, #936, and #954.
 - The vectors of `ibuf.si` and `arbiter.si` keep the flat names, and a wrapper maps them to the records.
-- In a proof against the reference, `csr` cannot be a stand-in of `Rocket` yet. The reference `CSRFile` has two clocks, and the port has one. 17 inputs and 144 outputs of the port have no partner in the reference (#801).
+- In a proof against the reference, `csr` cannot be a stand-in of `Rocket` yet. The reference `CSRFile` has two clocks, and the port has one. 17 inputs and 123 outputs of the port have no partner in the reference (#801).
 - CI repeats no proof of `Rocket` against the reference (#673). The vectors of the core check the end state of a program, not the cycle of each instruction.
