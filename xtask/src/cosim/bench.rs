@@ -165,6 +165,8 @@ pub enum Deposit {
 pub enum Bound {
     /// An input with this Verilog constant.
     Tie(String),
+    /// An input with a random value of the seed of Verilator in each step.
+    Any,
     /// An input on the clock of this index.
     Clock(usize),
     /// An output that the testbench shows after the data outputs, so the
@@ -220,10 +222,18 @@ pub fn testbench(
         pins.push(format!(".{}(p{index})", escaped(&port.name)));
     }
     let mut constants = Vec::new();
+    let mut free = String::new();
     for (index, solo) in solos.iter().enumerate() {
         let name = escaped(&solo.name);
         match &solo.bound {
             Bound::Tie(value) => pins.push(format!(".{name}({value})")),
+            Bound::Any => {
+                let _ = writeln!(text, "  logic [{}:0] f{index};", solo.width - 1);
+                pins.push(format!(".{name}(f{index})"));
+                // `$urandom` gives 32 bits, and the assignment cuts the high bits.
+                let words = vec!["$urandom"; solo.width.div_ceil(32)].join(", ");
+                let _ = writeln!(free, "      f{index} = {{{words}}};");
+            }
             Bound::Clock(clock) => pins.push(format!(".{name}(c{clock})")),
             Bound::Constant => {
                 let _ = writeln!(text, "  wire [{}:0] k{index};", solo.width - 1);
@@ -280,6 +290,8 @@ pub fn testbench(
             shown.push(format!("p{index}"));
         }
     }
+    // The other side has no such input, so the stimulus has no value of it.
+    text.push_str(&free);
     shown.extend(constants);
     let format = vec!["%h"; shown.len()].join(" ");
     let _ = write!(text, "      #1;\n      $display(\"= {format}\"");
@@ -460,6 +472,30 @@ mod tests {
             "    // The values.\n    code = $fscanf(fd, \"%h\", d0);\n",
             "      code = $fscanf(fd, \"%h\", c0);\n      #1;\n      code = $fscanf(fd, \"%h\", r);\n      \
              code = $fscanf(fd, \"%h\", p0);\n      #1;\n      $display(\"= %h\", p1);\n",
+        ] {
+            assert!(text.contains(part), "{part}\n{text}");
+        }
+    }
+
+    #[test]
+    fn a_free_input_reads_a_new_random_value_in_each_step() {
+        let clocks = ["clock".to_owned()];
+        let controls = Controls {
+            clocks: &clocks,
+            reset: None,
+        };
+        let data = [port("d", 2, true), port("q", 4, false)];
+        let solos = [Lone {
+            name: "e".to_owned(),
+            width: 40,
+            bound: Bound::Any,
+        }];
+        let text = testbench("top", &controls, &data, &solos, &[]);
+        for part in [
+            "  logic [39:0] f0;\n",
+            "  \\top  dut (.\\clock (c0), .\\d (p0), .\\q (p1), .\\e (f0));\n",
+            "      code = $fscanf(fd, \"%h\", p0);\n      f0 = {$urandom, $urandom};\n      #1;\n",
+            "      $display(\"= %h\", p1);\n",
         ] {
             assert!(text.contains(part), "{part}\n{text}");
         }

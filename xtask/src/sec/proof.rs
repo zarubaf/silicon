@@ -182,8 +182,9 @@ impl Proof {
                 .map(|l| l.iter().filter(|l| pick(l)).count());
             r + s
         };
-        let [ties, clocks, constants] = [
+        let [ties, any, clocks, constants] = [
             count(|l| matches!(l.bound, pins::Bound::Tie(_))),
+            count(|l| l.bound == pins::Bound::Any),
             count(|l| matches!(l.bound, pins::Bound::Clock(_))),
             count(|l| matches!(l.bound, pins::Bound::Constant(_))),
         ];
@@ -191,10 +192,15 @@ impl Proof {
             .solos
             .each_ref()
             .map(|l| l.iter().filter(|l| l.bound == pins::Bound::Free).count());
-        if ties + clocks + constants > 0 || free != [0, 0] {
+        if ties + any + clocks + constants > 0 || free != [0, 0] {
+            let any = if any > 0 {
+                format!(", {any} free inputs")
+            } else {
+                String::new()
+            };
             let _ = write!(
                 text,
-                ", the ports of one side: {ties} ties, {clocks} on a clock net, {constants} constant outputs, {}/{} outputs with no claim",
+                ", the ports of one side: {ties} ties{any}, {clocks} on a clock net, {constants} constant outputs, {}/{} outputs with no claim",
                 free[0], free[1]
             );
         }
@@ -365,6 +371,16 @@ mod tests {
         assert!(
             proof.shown(["u", "v"]).contains(
                 ", the ports of one side: 1 ties, 0 on a clock net, 0 constant outputs, 0/1 outputs with no claim"
+            ),
+            "{}",
+            proof.shown(["u", "v"])
+        );
+        let tied = proof.digest();
+        proof.solos[1][0].bound = pins::Bound::Any;
+        assert_ne!(proof.digest(), tied);
+        assert!(
+            proof.shown(["u", "v"]).contains(
+                ", the ports of one side: 0 ties, 1 free inputs, 0 on a clock net, 0 constant outputs, 0/1 outputs with no claim"
             ),
             "{}",
             proof.shown(["u", "v"])

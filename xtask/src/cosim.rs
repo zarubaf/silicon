@@ -257,6 +257,7 @@ fn solo_ports(
                     constants[side].push((item.name.clone(), value));
                     bench::Bound::Constant
                 }
+                pins::Bound::Any => bench::Bound::Any,
                 pins::Bound::Free => continue,
             };
             solos[side].push(bench::Lone {

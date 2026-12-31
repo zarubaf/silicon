@@ -207,7 +207,9 @@ fn child_asserts(text: &mut String, children: &[Child]) -> Vec<(String, String)>
             match &pin.only {
                 // The pin of the other net of a clock has no value in cycles,
                 // and the reading checks its net (the design, section 4.16).
-                Some((_, Bound::Clock(_))) => continue,
+                // The proof of the child holds for each value of a free pin, so
+                // the parent has nothing to prove of it.
+                Some((_, Bound::Clock(_) | Bound::Any)) => continue,
                 Some((side, Bound::Tie(value))) => {
                     let wire = format!("pin_{k}_{}_{j}", ["r", "s"][*side]);
                     let _ = writeln!(
@@ -526,7 +528,8 @@ fn line_asserts(
 
 /// The connections of the ports of one side `solos` of the side `side` with
 /// the clocks `clocks`, and the assertion of each constant in `checks`, with
-/// its label (the design, section 4.16). A free output stays open.
+/// its label (the design, section 4.16). A free input reads a free value of
+/// its own in each cycle, and a free output stays open.
 fn solo_pins(
     text: &mut String,
     checks: &mut String,
@@ -543,6 +546,11 @@ fn solo_pins(
             Bound::Clock(of) => {
                 let index = clocks.iter().position(|c| c == of).unwrap_or_default();
                 pins.push(format!(".{name}({})", clock(index)));
+            }
+            Bound::Any => {
+                let wire = wire("free", side, j);
+                let _ = writeln!(text, "  wire [{}:0] {wire} = $anyseq;", solo.width - 1);
+                pins.push(format!(".{name}({wire})"));
             }
             Bound::Free => {}
             Bound::Constant(value) => {
@@ -1127,5 +1135,65 @@ mod tests {
             "the input `t` of the subject child `v`".to_owned(),
         );
         assert_eq!(miter.labels.last(), Some(&label));
+    }
+
+    #[test]
+    fn a_free_input_reads_its_own_free_value_and_a_free_pin_has_no_assertion() {
+        let side = side(&[]);
+        let subject = [Lone {
+            name: "e".to_owned(),
+            width: 4,
+            input: true,
+            bound: Bound::Any,
+        }];
+        let controls = [(&["clock"][..], None, false); 2];
+        let solo = miter(
+            [&side, &side],
+            controls,
+            [&[], &subject],
+            &[],
+            &[],
+            &[],
+            false,
+        );
+        for line in [
+            "  wire [3:0] free_s_0 = $anyseq;\n",
+            "  sec_subject S (.\\clock (clock), .\\d (in_0), .\\q (out_s_0), .\\e (free_s_0));\n",
+        ] {
+            assert!(solo.verilog.contains(line), "{line}\n{}", solo.verilog);
+        }
+        let outputs = solo
+            .labels
+            .iter()
+            .all(|(label, _)| label.starts_with("out_"));
+        assert!(outputs, "{:?}", solo.labels);
+        let children = [Child {
+            paths: ["u", "v"],
+            pins: vec![Pin {
+                names: ["e".to_owned(), "e".to_owned()],
+                width: 1,
+                input: true,
+                late: false,
+                reset: None,
+                only: Some((1, Bound::Any)),
+            }],
+        }];
+        let miter = miter(
+            [&side, &side],
+            controls,
+            [&[], &[]],
+            &[],
+            &children,
+            &[],
+            false,
+        );
+        let line = "  sec_subject S (.\\clock (clock), .\\d (in_0), .\\q (out_s_0), .\\v.e (pin_0_s_0));\n";
+        assert!(miter.verilog.contains(line), "{}", miter.verilog);
+        assert!(!miter.verilog.contains("_0_0: assert"), "{}", miter.verilog);
+        let outputs = miter
+            .labels
+            .iter()
+            .all(|(label, _)| label.starts_with("out_"));
+        assert!(outputs, "{:?}", miter.labels);
     }
 }
