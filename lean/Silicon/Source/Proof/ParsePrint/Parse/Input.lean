@@ -233,6 +233,20 @@ theorem Pattern.trans (s : Sep) (q : Pattern) : Trans s q.toks := by
   | bool p v => intro d rest; cases v <;> simp [Pattern.toks, boolean, scan, OpenK, CloseK]
   | wild => intro d rest; simp [Pattern.toks, scan, OpenK, CloseK]
 
+/-! The kinds of the patterns of an arm, with `|` between two, have balanced brackets. -/
+theorem Pattern.barTrans (s : Sep) : ∀ qs : List Pattern, Trans s (Pattern.barToks qs)
+  | [] => Trans.nil
+  | q :: qs => by
+    rw [Pattern.barToks]
+    exact (Trans.single (k := .symbol "|") (by decide)).append
+      ((Pattern.trans s q).append (Pattern.barTrans s qs))
+
+theorem Pattern.listTrans (s : Sep) : ∀ qs : List Pattern, Trans s (Pattern.listToks qs)
+  | [] => Trans.nil
+  | q :: qs => by
+    rw [Pattern.listToks]
+    exact (Pattern.trans s q).append (Pattern.barTrans s qs)
+
 /-!
 The kinds of each expression and of each type expression have balanced brackets. An arm ends
 with its `,`, so it leaves only a positive depth as it is.
@@ -283,8 +297,8 @@ private theorem trans_all (s : Sep) :
     intro d rest
     simp [Expr.toks, scan, OpenK, CloseK, ihs _ (d + 1), ha d]
   case case31 =>
-    intro q v ih
-    have := (Pattern.trans s q).inner.append ((Trans.single (k := .symbol "=>")
+    intro qs v ih
+    have := (Pattern.listTrans s qs).inner.append ((Trans.single (k := .symbol "=>")
       (by decide)).inner.append ((ih 0).inner.append Inner.comma))
     rw [Arm.toks]
     simpa using this

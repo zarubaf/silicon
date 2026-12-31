@@ -711,9 +711,11 @@ mutual
   def entry (static : Bool) : Resolve.RecordEntry → M Unit
     | .mk _ v => do let _ ← visit static false v
 
-  /-- An arm: the arity of its pattern, then its value. A binder is a plain local. -/
+  /-- An arm: the arity of each of its patterns, then its value. A binder is a plain local. -/
   def arm (static : Bool) : Resolve.Arm → M Unit
-    | .mk q v => do pattern q; let _ ← visit static false v
+    | .mk qs v => do
+      for q in qs do pattern q
+      let _ ← visit static false v
 
   def typeExpr : Resolve.TypeExpr → M Unit
     | .name p n r => do

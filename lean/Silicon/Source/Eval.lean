@@ -378,15 +378,15 @@ mutual
             -- The coverage check passed, so the map or `_` selects an arm of `as`.
             let some j := ((Value.key s).bind (c.keys[·]?)).map (·.1) <|> c.wild.map (·.1)
               | fail .S021 p "the `match` has no arm for its value"
-            let some (.mk q y) := as[j]? | fail .S021 p s!"the `match` has no arm {j}"
-            if let .enum _ _ _ _ bits := s then bindArm (.static bits.toNat) (← binderTys q)
+            let some (.mk qs y) := as[j]? | fail .S021 p s!"the `match` has no arm {j}"
+            if let .enum _ _ _ _ bits := s then bindArm (.static bits.toNat) (← armBinders qs)
             eval n y
           | v => do
             -- Steps 1 and 2 of a hardware `match` (section 5.4): the marks, then the arms.
             let (sel, y) ← scrutParts x.pos t v
             let keys := c.arms.toList
-            let sel ← shared p sel (keys.filterMap id).length
-            let bss ← as.mapM fun (.mk q _) => binderTys q
+            let sel ← shared p sel (keys.map List.length).sum
+            let bss ← as.mapM fun (.mk qs _) => armBinders qs
             let y ← match y with
               | .hw h => do
                 let l := (bss.map fun bs => (bs.map (·.2.1.info.leaves)).sum).sum

@@ -13,7 +13,8 @@ The Rust front end copies the dump byte for byte, so these rules fix each byte:
 - The structure `Param` prints as `(param <mode> <name> <ty>)`. The structure `StructField`
   prints as `(structfield <name> <ty>)`. The structure `Variant` prints as
   `(variant <name> <payload> <tag>)`. A `FnParam` prints as `(fnparam <mutable> <ty>)`. An
-  `Arm` prints as `(arm <pat> <value>)`.
+  `Arm` with one pattern prints as `(arm <pat> <value>)`, and an `Arm` with another number of
+  patterns as `(arm (<pat> ...) <value>)` (ADR 0054).
 - A `ParamMode` prints as its constructor name: `none`, `comptime`, or `mut`.
 - A `Builtin` prints as its name after `@`, for example `TypeOf` or `field`. A `builtin` node
   prints as `(builtin <name> <args>)`.
@@ -200,7 +201,8 @@ mutual
     | p :: ps => FnParam.dumpsTo (p.dumpTo acc ++ " ") ps
 
   def Arm.dumpTo (acc : String) : Arm → String
-    | .mk p v => v.dumpTo (p.dumpTo (acc ++ "(arm ") ++ " ") ++ ")"
+    | .mk [p] v => v.dumpTo (p.dumpTo (acc ++ "(arm ") ++ " ") ++ ")"
+    | .mk ps v => v.dumpTo (listTo Pattern.dumpTo (acc ++ "(arm ") ps ++ " ") ++ ")"
 
   /-- `sepTo Arm.dumpTo`, which the recursion over `Arm` needs as its own function. -/
   def Arm.dumpsTo (acc : String) : List Arm → String
@@ -529,7 +531,7 @@ mutual
     | .mk m t => (if m then "mut " else "") ++ t.print
 
   def Arm.print : Arm → String
-    | .mk p v => p.print ++ " => " ++ v.print 0
+    | .mk ps v => " | ".intercalate (ps.map Pattern.print) ++ " => " ++ v.print 0
 
   def RecordEntry.print : RecordEntry → String
     | .mk f v => if v.short f.name then f.name else f.name ++ ": " ++ v.print 0

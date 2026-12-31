@@ -16,6 +16,7 @@ a check here:
 - A name, a field, or a binder is a source identifier that is not a keyword: `validName`. A
   binder of a pattern is also not `_`, because the parser reads `_` as no binder: `binderOk`.
   The enum name and the variant name of a variant pattern are not `_`: `Pattern.printable`.
+- Each arm has one pattern, because the parser reads one pattern before `=>`: `Arm.printable`.
 - No index is empty: `Expr.printable` and `TypeExpr.printable` at `index`. A call has any number
   of arguments, in an expression and in a type (`TypeExpr.printable` at `call`).
 - No tuple is empty: `Expr.printable` and `TypeExpr.printable` at `tuple`. The printer writes an
@@ -122,7 +123,7 @@ def FnParam.erase : FnParam → FnParam
   | .mk m t => .mk m t.erase
 
 def Arm.erase : Arm → Arm
-  | .mk p v => .mk p.erase v.erase
+  | .mk ps v => .mk (ps.map Pattern.erase) v.erase
 
 def BuiltinArgs.erase : BuiltinArgs → BuiltinArgs
   | .typeOf x => .typeOf x.erase
@@ -294,7 +295,7 @@ mutual
     | p :: ps => p.printable && FnParam.printableAll ps
 
   def Arm.printable : Arm → Bool
-    | .mk p v => p.printable && v.printable
+    | .mk ps v => ps.length == 1 && ps.all Pattern.printable && v.printable
 
   def Arm.printableAll : List Arm → Bool
     | [] => true
@@ -667,7 +668,7 @@ private theorem print_erase_all :
     simp only [Expr.level, ihs, List.map_map, Function.comp_def, hm] <;> rfl
   case case31 =>
     intro q v ih
-    simp [Arm.erase, Arm.print, ih, Pattern.print_erase]
+    simp [Arm.erase, Arm.print, ih, Pattern.print_erase, List.map_map, Function.comp_def]
   case case8 =>
     intro p f xs ihf ih c
     have hm : List.map (fun x => Expr.print 0 x.erase) xs = List.map (Expr.print 0) xs :=
@@ -922,7 +923,8 @@ private theorem printable_erase_all :
     rw [all_congr_mem ih]
   case case31 =>
     intro q v ih
-    simp only [Arm.erase, Arm.printable, ih, Pattern.printable_erase]
+    simp only [Arm.erase, Arm.printable, ih, Pattern.printable_erase, List.length_map,
+      List.all_map, Function.comp_def]
   case case17 =>
     intro p ps r ih ihr
     simp only [Expr.erase, Expr.printable, ihr, FnParam.printableAll_eq, List.all_map,

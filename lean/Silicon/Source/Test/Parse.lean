@@ -1197,7 +1197,7 @@ The printer and the parser agree on a `match`. The tests cover each pattern kind
 and zero arms. They also cover a `match` as an operand, as a scrutinee, and as an arm.
 -/
 def mat (s : Expr) (arms : List (Pattern × Expr)) : Expr :=
-  .match p s (arms.map fun a => .mk a.1 a.2)
+  .match p s (arms.map fun a => .mk [a.1] a.2)
 def pv (ty w : String) (bs : List (Option String)) : Pattern :=
   .variant p none (nm ty) (nm w) (bs.map (·.map nm))
 #guard constRoundtrip (mat (v "x") [(.int p false 0, n 1), (.int p true 0, n 2),
@@ -1628,7 +1628,7 @@ opens the body. Parentheses, brackets, and the braces of an arm hold a record li
     .record p (v "P") [] (some (.record p (v "Q") [] (some (v "r")))),
     .record p (v "P") [] (some (bin .add (v "a") (v "b"))),
     .record p (v "P") [] (some (.unary p .neg (v "b"))),
-    .record p (v "P") [] (some (.«match» p (v "s") [.mk (.wild p) (v "x")]))].all constRoundtrip
+    .record p (v "P") [] (some (.«match» p (v "s") [.mk [.wild p] (v "x")]))].all constRoundtrip
 #guard fnRoundtrip [.ctFor p (nm "i") (n 0)
     (.field p (.record p (v "P") [.mk (nm "n") (n 2)] none) (nm "n")) [],
   .ctFor p (nm "i") (bin .add (.record p (v "P") [] none) (n 1)) (v "N") [],

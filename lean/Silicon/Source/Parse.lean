@@ -671,7 +671,7 @@ mutual
       if ← acceptSym "}" then return acc.reverse
       let p ← pattern f
       let e ← expr f
-      let acc := (.mk p e.expr, e.height) :: acc
+      let acc := (.mk [p] e.expr, e.height) :: acc
       if ← acceptSym "}" then return acc.reverse
       let t ← peek
       if isSym "," t then bump; arms f acc else unexpected t "`,` or `}`"

@@ -1178,6 +1178,10 @@ theorem matchArms_f (p : Pos) (t : Ty) (as : List Resolve.Arm) :
 theorem binderTys_f (q : Resolve.Pattern) : Follows cap (binderTys q) (binderTys q) := by
   unfold binderTys; follows
 
+theorem armBinders_f (qs : List Resolve.Pattern) :
+    Follows cap (armBinders qs) (armBinders qs) := by
+  unfold armBinders; follows [binderTys_f]
+
 theorem bindArm_f (y : Payload) (bs : List (Binder × Ty × Nat)) :
     Follows cap (bindArm y bs) (bindArm y bs) := by
   unfold bindArm
@@ -1191,7 +1195,7 @@ theorem onehotLeaf_f (p : Pos) (cs : List Hw) (t : Ty) (as : List Agg) :
     Follows cap (onehotLeaf p cs t as) (onehotLeaf p cs t as) := by
   unfold onehotLeaf; follows [litAt_f, armsType_f, hwNode_f]
 
-theorem matchHw_f (p : Pos) (sel : Hw) (keys : List (Option Int)) (vs : List Val)
+theorem matchHw_f (p : Pos) (sel : Hw) (keys : List (List Int)) (vs : List Val)
     (spots : List Pos) :
     Follows cap (matchHw p sel keys vs spots) (matchHw p sel keys vs spots) := by
   unfold matchHw
