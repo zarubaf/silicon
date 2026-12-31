@@ -6,8 +6,10 @@
 //!
 //! The ports of one side of a pair follow section 4.16. A port whose name the other side does not have, after the
 //! `port` lines, is a port of one side. Each such input needs a `tie` line, which gives it a
-//! constant, or a `same-clock` line, which puts it on the net of a clock of
-//! its side. Each such output needs a `drop` line, which leaves it out of
+//! constant, a `free` line, which gives it a free value in each cycle, or a
+//! `same-clock` line, which puts it on the net of a clock of its side. A
+//! `free` line claims more than a `tie` line: the proof holds for each value
+//! of the input. Each such output needs a `drop` line, which leaves it out of
 //! the claim, or a `constant` line, which claims its value. The miter asserts
 //! that value in each step. An output with no line keeps the fault of a port
 //! with no partner.
@@ -159,6 +161,8 @@ pub fn value(text: &str, width: usize) -> Result<Value, String> {
 pub enum Bound {
     /// An input that the miter drives with a constant.
     Tie(Value),
+    /// An input that the miter drives with a free value in each cycle.
+    Any,
     /// An input on the net of the clock of this name of its side.
     Clock(String),
     /// An output with no claim. Nothing compares it.
@@ -181,6 +185,7 @@ pub struct Lone {
 fn word(kind: Kind) -> &'static str {
     match kind {
         Kind::Tie => "tie",
+        Kind::Free => "free",
         Kind::SameClock => "same-clock",
         Kind::Constant => "constant",
         Kind::Drop => "drop",
@@ -274,7 +279,7 @@ pub fn one_side(
             ));
             continue;
         };
-        let input = line.kind == Kind::Tie;
+        let input = matches!(line.kind, Kind::Tie | Kind::Free);
         if solo.input != input {
             let direction = if solo.input { "an input" } else { "an output" };
             faults.push(format!(
@@ -287,6 +292,7 @@ pub fn one_side(
             continue;
         }
         match value(&line.value, solo.width) {
+            _ if line.kind == Kind::Free => solo.bound = Bound::Any,
             Ok(value) if input => solo.bound = Bound::Tie(value),
             Ok(value) => solo.bound = Bound::Constant(value),
             Err(fault) => faults.push(format!("the `{kind}` line of `{port}`: {fault}")),
@@ -295,7 +301,7 @@ pub fn one_side(
     for (side, solos) in solos.iter().enumerate() {
         for solo in solos.iter().filter(|l| l.input && l.bound == Bound::Free) {
             faults.push(format!(
-                "the input `{}` of the {} has no partner, and no `tie` or `same-clock` line names it",
+                "the input `{}` of the {} has no partner, and no `tie`, `free`, or `same-clock` line names it",
                 solo.name, SIDES[side]
             ));
         }
@@ -319,13 +325,14 @@ fn keep_unnamed(solos: &mut Vec<Lone>, ports: &mut Vec<Port>, dropped: &BTreeSet
 }
 
 /// The text of the ports of one side `solos` in a result line: each tie,
-/// each input on the net of a clock, each constant, and each output that a
-/// `drop` line leaves out, by its side and its name. Empty where no side
-/// has a port of one side.
+/// each free input, each input on the net of a clock, each constant, and
+/// each output that a `drop` line leaves out, by its side and its name.
+/// Empty where no side has a port of one side.
 pub fn shown(solos: [&[Lone]; 2]) -> String {
     let mut text = String::new();
     for (head, kind) in [
         ("the ties", 0),
+        ("the free inputs", 4),
         ("one clock net", 1),
         ("the constant outputs", 2),
         ("the outputs left out", 3),
@@ -338,7 +345,7 @@ pub fn shown(solos: [&[Lone]; 2]) -> String {
                         format!(" = {}", value.text)
                     }
                     (Bound::Clock(clock), 1) => format!(" with `{clock}`"),
-                    (Bound::Free, 3) => String::new(),
+                    (Bound::Free, 3) | (Bound::Any, 4) => String::new(),
                     _ => continue,
                 };
                 found.push(format!("{} `{}`{shown}", SIDES[side], solo.name));
@@ -517,6 +524,62 @@ mod tests {
              the constant outputs: [subject `o` = 0x3]; the outputs left out: [subject `p`]"
         );
         assert_eq!(shown([&[], &[]]), "");
+    }
+
+    #[test]
+    fn a_free_line_gives_an_input_of_one_side_a_free_value() {
+        let clocks: [&[&str]; 2] = [&["clock"], &["clock"]];
+        let run = |map: &str| {
+            let lines = super::super::map::parse(map).unwrap().solos;
+            let mut reference = ports(&[("d", 2, true), ("q", 2, false)]);
+            let mut subject = ports(&[("d", 2, true), ("e", 3, true), ("q", 2, false)]);
+            one_side([&mut reference.ports, &mut subject.ports], &lines, clocks)
+        };
+        let (solos, faults) = run("free subject e");
+        assert_eq!(faults, [""; 0]);
+        assert_eq!(solos[1][0].bound, Bound::Any);
+        assert_eq!(
+            shown([&solos[0], &solos[1]]),
+            "; the free inputs: [subject `e`]"
+        );
+        let (solos, _) = run("tie subject e 5");
+        assert_eq!(
+            shown([&solos[0], &solos[1]]),
+            "; the ties: [subject `e` = 5]"
+        );
+        for (map, wanted) in [
+            (
+                "free subject d",
+                "the `free` line names `d`, a port with a partner of the subject",
+            ),
+            (
+                "free reference e",
+                "the `free` line names `e`, no data port of the reference",
+            ),
+            (
+                "free subject z",
+                "the `free` line names `z`, no data port of the subject",
+            ),
+            (
+                "free subject q",
+                "the `free` line names `q`, a port with a partner of the subject",
+            ),
+            (
+                "free subject e\ntie subject e 0",
+                "`e` of the subject is in two lines of one side",
+            ),
+        ] {
+            let (_, faults) = run(map);
+            assert!(faults.contains(&wanted.to_owned()), "{map}: {faults:?}");
+        }
+        let lines = super::super::map::parse("free subject o").unwrap().solos;
+        let mut reference = ports(&[("q", 2, false)]);
+        let mut subject = ports(&[("q", 2, false), ("o", 1, false)]);
+        let (_, faults) = one_side([&mut reference.ports, &mut subject.ports], &lines, clocks);
+        assert_eq!(
+            faults,
+            ["the `free` line names `o`, an output of the subject"]
+        );
     }
 
     #[test]

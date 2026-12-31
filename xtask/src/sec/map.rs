@@ -27,7 +27,9 @@
 //! - `tie`, `same-clock`, and `constant`: a side (`reference` or `subject`),
 //!   a port of that side with no partner, and a value or a clock. `drop`: a
 //!   side and an output of that side with no partner, which the claim leaves
-//!   out (the design, section 4.16, and [`super::pins`]).
+//!   out. `free`: a side and an input of that side with no partner, which
+//!   has a free value in each cycle (the design, section 4.16, and
+//!   [`super::pins`]).
 //!
 //! A side of a line of the first three kinds is a part or a list of parts
 //! in braces, for example `{a, b[3:0]}` (the design, section 4.13). A part is
@@ -94,6 +96,8 @@ pub struct Pair {
 pub enum Lone {
     /// `tie`: an input with a constant.
     Tie,
+    /// `free`: an input with a free value in each cycle.
+    Free,
     /// `same-clock`: an input on the net of a clock of its side.
     SameClock,
     /// `constant`: the claim that an output holds a constant.
@@ -198,7 +202,7 @@ pub fn parse(text: &str) -> Result<Map> {
         let code = line.split_once('#').map_or(line, |(code, _)| code);
         let expected = || {
             format!(
-                "line {}: expected `power-on`, `invariant`, `shared`, `child`, or `port` and two names, or `tie`, `same-clock`, or `constant` and three, or `drop` and two: `{line}`",
+                "line {}: expected `power-on`, `invariant`, `shared`, `child`, or `port` and two names, or `tie`, `same-clock`, or `constant` and three, or `drop` or `free` and two: `{line}`",
                 index + 1
             )
         };
@@ -227,7 +231,7 @@ pub fn parse(text: &str) -> Result<Map> {
                     .push([(*reference).to_owned(), (*subject).to_owned()]);
                 continue;
             }
-            [kind @ "drop", side, port]
+            [kind @ ("drop" | "free"), side, port]
             | [kind @ ("tie" | "same-clock" | "constant"), side, port, _]
                 if plain(&[port]) && words.get(3).is_none_or(|v| !v.starts_with('{')) =>
             {
@@ -244,6 +248,7 @@ pub fn parse(text: &str) -> Result<Map> {
                     "tie" => Lone::Tie,
                     "same-clock" => Lone::SameClock,
                     "drop" => Lone::Drop,
+                    "free" => Lone::Free,
                     _ => Lone::Constant,
                 };
                 map.solos.push(LoneLine {
@@ -527,8 +532,16 @@ mod tests {
         );
         let drop = parse("drop reference z\n").unwrap().solos;
         assert_eq!(drop, [line(Lone::Drop, 0, "z", "")]);
+        let free = parse("free subject e1 # no constant\n").unwrap().solos;
+        assert_eq!(free, [line(Lone::Free, 1, "e1", "")]);
         let error = |map: &str| parse(map).err().unwrap().to_string();
         assert!(error("drop reference z 0").starts_with("line 1: expected"));
+        assert!(error("free subject e1 0").starts_with("line 1: expected"));
+        assert!(error("free subject {e1}").starts_with("line 1: expected"));
+        assert_eq!(
+            error("free both e1"),
+            "line 1: the side `both` is not `reference` or `subject`"
+        );
         assert_eq!(
             error("tie both a 0"),
             "line 1: the side `both` is not `reference` or `subject`"

@@ -1330,17 +1330,19 @@ The rule of this section is normative for `cargo xtask sec` and `cargo xtask cos
 
 > A port of one side has no partner on the other side, by a `port` line or by its name.
 > The tool refuses two ports of one name with two widths or two directions.
-> Four kinds of map line name a port of one side: `tie`, `same-clock`, `constant`, and `drop`.
+> Five kinds of map line name a port of one side: `tie`, `free`, `same-clock`, `constant`, and `drop`.
 > The second field of such a line is the side of the port: `reference` or `subject`.
 > The third field is the port.
 > The line `tie <side> <port> <value>` names an input.
 > The miter drives that input with the value in each step.
+> The line `free <side> <port>` names an input too.
+> The miter drives that input with a free value of its own in each step.
 > The line `same-clock <side> <port> <clock>` names an input of one bit.
 > Its fourth field is a clock of the same side, from the key `clock` or `clocks`.
 > The miter drives the input with the input of that clock.
 > The reading of the side takes the input as a clock.
 > The input is no clock of the pair, so it changes no count, no position, and no mode (section 4.10).
-> Each input of one side needs exactly one `tie` or `same-clock` line.
+> Each input of one side needs exactly one `tie`, `free`, or `same-clock` line.
 > Each output of one side needs exactly one `drop` or `constant` line.
 > An output with no such line keeps the fault of a port with no partner, so the tool refuses the pair.
 > The line `drop <side> <port>` leaves the output out of the claim, and the miter does not compare it.
@@ -1348,14 +1350,14 @@ The rule of this section is normative for `cargo xtask sec` and `cargo xtask cos
 > The miter asserts that the output equals the value in each step from step 0 on.
 > A value is a decimal number, a hexadecimal number after `0x`, or a binary number after `0b`.
 > It must fit the width of its port.
-> The result line lists each tie, each `same-clock` line, and each constant.
+> The result line lists each tie, each free input, each `same-clock` line, and each constant.
 > It also lists each output of a `drop` line by its side and its name.
 > The tool checks six conditions with no engine, or it refuses the pair.
-> First, a `tie` line names an input of one side.
+> First, a `tie` line and a `free` line name an input of one side.
 > A `constant` line and a `drop` line name an output of one side.
 > Second, a `same-clock` line names no data port of its side and no port of the other side.
 > Its clock is a clock of its side.
-> Third, a port is in at most one line of the four kinds.
+> Third, a port is in at most one line of the five kinds.
 > Fourth, each value is a number that fits its port.
 > Fifth, each input and each output of one side is in a line.
 > Sixth, the key `after_reset` names only outputs with a partner (section 4.14).
@@ -1384,6 +1386,7 @@ The proof of `CSRFile` has 143 such lines, one for each output of the library mo
 > The proof of a child (section 4.15) can have ports of one side.
 > In the parent, each such port is a pin of the instance on its side only.
 > The miter asserts that a tied pin equals the value of its tie in each step from step 0 on.
+> The miter asserts nothing of an input pin of a `free` line.
 > A pin of a `same-clock` line and the pin of its clock must be one net in the parent.
 > No cell can be between them.
 > The tool checks this net with no engine, or it refuses the stand-in.
@@ -1396,8 +1399,9 @@ The proof of `CSRFile` has 143 such lines, one for each output of the library mo
 
 #### Soundness
 
-The claim of a pair with lines of the four kinds has this form.
+The claim of a pair with lines of the five kinds has this form.
 Take each input sequence in which each tied input holds its value in each step.
+A free input can have any value in each step.
 In it, each `same-clock` input equals its clock.
 Take each pair of power-on states that the lines of registers permit, and the reset of section 4.1 at the start.
 Then each output with a partner is equal on the two sides from step 0 on.
@@ -1410,6 +1414,15 @@ The claim says nothing about an output of a `drop` line, and the result line nam
   The result line names each tie, so a `PASS` names its weaker claim.
   It says that the two sides are equal where these inputs hold these values.
   A tie adds no assumption, and the cover still needs a trace to cycle 2 (section 4.1).
+- **A free input.**
+  The free value can take each value of the input in each step.
+  Thus the miter has each trace of the side, and a `PASS` holds for each value of the input.
+  This claim is stronger than the claim with a tie, which holds for one value only.
+  Where the side reads the input into an output or into a paired register, the free value makes the pair fail.
+  A tie of such an input can hide the read: the pair passes when the side is correct at the value of the tie.
+  The other side has no partner of the input, so no value of the other side can share it.
+  Thus a `free` line fits an input that the other side does not have and that no claim depends on.
+  An input that the other side gives a constant in its text needs a tie with that constant.
 - **A `same-clock` input.**
   In each step, the input has the value of its clock, so it has the same edges.
   Thus a register on the input changes in the steps of a register on its clock.
@@ -1431,6 +1444,10 @@ The claim says nothing about an output of a `drop` line, and the result line nam
 In a parent, the induction of section 4.15 holds with these changes.
 Fact 2 also says that each tied pin of a stand-in held its value in each cycle before `t`.
 
+- **A free pin.**
+  The proof holds for each value of the pin in each step.
+  Thus each value from the parent gives the child an input sequence of its claim.
+  The parent proves nothing of the pin.
 - **A tied pin.**
   The engine proves the pin equal to its value in each step.
   It does the same for an input pin and its partner.
@@ -1481,6 +1498,7 @@ Fact 2 also says that each tied pin of a stand-in held its value in each cycle b
   The rule changes no line of registers, and a proof in a proof stays refused.
 - **`cargo xtask cosim`.**
   The simulation drives each tied input with its value.
+  It drives each free input with a new random value in each step.
   It drives each `same-clock` input with its clock.
   It does not compare an output of one side.
   It checks each `constant` in each step, and a difference is a mismatch.
@@ -1524,6 +1542,9 @@ The modes are one step in each cycle, and steps with a scratch switch.
 | `drop_reference`, `drop_subject` | An output of one side, and the map has no `drop` line | Refused |
 | `lone_two_proofs` | Two proofs of one child with ties of two values, and the parent gives both pins the first value | `FAIL` in cycle 0, on the pin |
 | `lone_cycle` | An output of one side gives a path back to an input of its child. | Refused |
+| `free_input_output` | A free input reaches an output with a partner. | `FAIL` in cycle 0, on the output |
+| `free_input_shared` | A free input reaches a register with a `shared` line. | `FAIL`, on the pair |
+| `free_input_partner` | A `free` line on a port with a partner | Refused |
 | `lone_parent_mutant`, `lone_parent_clock_mutant` | A mutant of the parent | `FAIL` |
 | `proven_lone_mutant`, `proven_lone_clock_mutant`, `lone_parent_child`, `lone_parent_clock_child` | A mutant of the child, and the parents that name its proof | `FAIL`, or refused |
 
@@ -1534,6 +1555,10 @@ The pair `proven_lone` is at the top level.
 It has two ties, a constant, and two outputs of one side with no claim.
 The pair `lone_free_dead` is correct.
 In it, an output of one side with no claim reaches only a register that nothing reads.
+The pair `free_input` is `proven_lone` with a `free` line for the input `e1`.
+The pair `lone_parent_free` names it as the proof of a child, and its parent drives `e1` with an input.
+The pair `free_input_tied` passes, and it shows the risk of a tie.
+Its subject reads the tied input into an output, and it is correct only where the input has the value of the tie.
 
 ### 4.17 A module of a package as a top
 

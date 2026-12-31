@@ -24,9 +24,9 @@
 //! sides ([`names`]), and the lines of `map` replace generated pairs. A
 //! `child` line of the map can name another pair as the proof of the child
 //! ([`proof`]), and one run of the tool runs each pair once. A port with no
-//! partner is a port of one side: a `tie` or a `same-clock` line binds such
-//! an input, and a `constant` line claims a value of such an output
-//! ([`pins`]).
+//! partner is a port of one side: a `tie`, a `free`, or a `same-clock` line
+//! binds such an input, and a `constant` line claims a value of such an
+//! output ([`pins`]).
 //!
 //! The command prints one line for each pair, with one of four classes:
 //!
@@ -35,9 +35,9 @@
 //!   power-on values, because the claim holds for this witness, and the
 //!   number of bits with no line on each side. It lists the outputs of the
 //!   key `after_reset`, which the miter compares only after the reset of
-//!   cycle 0 (the design, section 4.14). It lists each tie, each input on
-//!   the net of a clock, each constant output, and the number of the other
-//!   outputs of one side (section 4.16).
+//!   cycle 0 (the design, section 4.14). It lists each tie, each free input,
+//!   each input on the net of a clock, each constant output, and the number
+//!   of the other outputs of one side (section 4.16).
 //! - `FAIL`: a check with no engine finds a fault, or an engine gives a
 //!   counterexample.
 //! - `EXEMPT`: a check with no engine finds a fault, and the pair states a
@@ -692,8 +692,8 @@ fn record(
     if !proofs.is_empty() {
         let _ = write!(record, "; the child proofs: [{}]", proofs.join(", "));
     }
-    // A `PASS` holds with these ties, and it covers no output of one side
-    // with no claim (the design, section 4.16).
+    // A `PASS` holds with these ties, for each value of the free inputs, and
+    // it covers no output of one side with no claim (the design, section 4.16).
     record.push_str(&pins::shown(solos));
     // A `PASS` does not cover these outputs in the reset of cycle 0.
     if !pair.after_reset.is_empty() {
