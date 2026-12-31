@@ -708,6 +708,37 @@ impl Evaluator<'_> {
         }
     }
 
+    /// The select of an arm with the keys `keys` on the selector leaf `sel` of the type `sel_ty`
+    /// (sections 5.4 and 7.4, Lean `armSelect`). Each compare `(icmp eq sel k)` first charges
+    /// the size of a finite value of `sel_ty`, for its key constant. One key gives its compare. A
+    /// list of two or more keys gives the `or` chain of the compares in list order (ADR 0054).
+    /// Each `or` node charges as a hardware operation with two operands, after the compare of
+    /// its right operand. The caller marks the select.
+    fn arm_select(&mut self, pos: Pos, sel: HwId, sel_ty: &Ty, keys: &[Int]) -> Res<HwId> {
+        let mut select = None;
+        for k in keys {
+            let key = self.key_lit(pos, sel_ty, k)?;
+            let eq = self
+                .graph
+                .mk(pos, Ty::Bool, Op::Bin(BinOp::Eq), vec![sel, key]);
+            select = Some(match select {
+                None => eq,
+                Some(chain) => {
+                    let Val::Hw(or) =
+                        self.node(pos, Ty::Bool, Op::Bin(BinOp::Or), vec![chain, eq])?
+                    else {
+                        return fail(Code::S010, pos, "a select is hardware".to_owned());
+                    };
+                    or
+                }
+            });
+        }
+        match select {
+            Some(s) => Ok(s),
+            None => fail(Code::S010, pos, "an arm has no select".to_owned()),
+        }
+    }
+
     /// Steps 4 and 5 of a hardware `match` at `pos`: the select of each arm in arm order, with
     /// the select of `_` for an arm `_`. `leaves` is the leaf count `L` of the joined type.
     fn arm_selects(
@@ -724,14 +755,8 @@ impl Evaluator<'_> {
         let sel_ty = self.graph.ty(sel);
         let mut selects = Vec::new();
         for ks in keys.iter().filter(|ks| !ks.is_empty()) {
-            let [k] = ks.as_slice() else {
-                return fail(Code::S010, pos, "an arm has no select".to_owned());
-            };
-            let key = self.key_lit(pos, &sel_ty, k)?;
-            let eq = self
-                .graph
-                .mk(pos, Ty::Bool, Op::Bin(BinOp::Eq), vec![sel, key]);
-            selects.push(self.mark(pos, uses, eq)?);
+            let s = self.arm_select(pos, sel, &sel_ty, ks)?;
+            selects.push(self.mark(pos, uses, s)?);
         }
         let rest = if wild {
             let Val::Hw(r) = self.node(pos, Ty::Bool, Op::Rest, copy_list(&selects))? else {
@@ -763,10 +788,10 @@ impl Evaluator<'_> {
     ///
     /// 3. The arm types join as the elements of an array literal, with the join charge (`S010`
     ///    without a join). Then each arm converts to the joined type.
-    /// 4. The selects `(icmp eq sel k)` build in arm order. Each select first charges the size of
-    ///    a finite value of the type of `sel`, for its key constant, before the constant exists. A
-    ///    select has `u = L + 1` uses with an arm `_`, else `L`, with `L` the leaf count of the
-    ///    joined type. At `u >= 2` it then gets a mark.
+    /// 4. The select of each arm that is not `_` builds in arm order (`arm_select`): a compare
+    ///    `(icmp eq sel k)`, or the `or` chain of the compares of a list. A select has
+    ///    `u = L + 1` uses with an arm `_`, else `L`, with `L` the leaf count of the joined type.
+    ///    At `u >= 2` it then gets a mark.
     /// 5. The select of `_` is one node `rest` over the selects, charged `1 + n` before it
     ///    exists. Then it gets a mark at `L >= 2`.
     /// 6. The walk over the arms (`arm_walk`), with one `onehot` node for each leaf
