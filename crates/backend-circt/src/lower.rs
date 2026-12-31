@@ -15,6 +15,7 @@ use core_ir::typed::{Callee, ClockIdx, ClockPort, Design, Expr, Module, Port, Re
 use core_ir::{Bits, Pred};
 
 use crate::MemConfig;
+use crate::live::Live;
 use crate::mlir::{self, Dir, Pin, Ty};
 use crate::names::{self, Target};
 
@@ -309,10 +310,12 @@ impl<'a> Lowering<'a> {
     }
 
     /// Lowers the expressions of the statements in canonical order, and
-    /// emits the instances and the registers.
+    /// emits the instances and the live registers.
     fn statements(&mut self) {
         let m = self.module;
-        let regs = by_name(m.regs(), |r| r.name.as_str());
+        let live = Live::of(m);
+        let mut regs = by_name(m.regs(), |r| r.name.as_str());
+        regs.retain(|&r| live.reg(r));
         let resets: Vec<Option<(Value, Value)>> = regs
             .iter()
             .map(|&r| {
@@ -327,7 +330,7 @@ impl<'a> Lowering<'a> {
         }
         for l in by_name(m.lets(), |l| l.name.as_str()) {
             let decl = &m.lets()[l];
-            if !is_name(&decl.expr) {
+            if live.binding(l) && !is_name(&decl.expr) {
                 self.expr(&decl.expr, Some(&decl.name));
             }
         }
