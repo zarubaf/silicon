@@ -1,6 +1,6 @@
 # 54. A `match` arm can list patterns: `A | B => x`
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-31
 
 ## Context
