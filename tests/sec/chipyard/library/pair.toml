@@ -1,0 +1,18 @@
+# The `Rocket` of the package against the `Rocket` of the Chipyard reference, each child flat on
+# both sides. Only `cargo xtask sec --external tests/sec/chipyard` runs it. Only `abc pdr` proves
+# the pair in the time limit (#978).
+map = "map.txt"
+engines = ["abc pdr"]
+
+[reference]
+file = "../reference.toml"
+top = "Rocket"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"

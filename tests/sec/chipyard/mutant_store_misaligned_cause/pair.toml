@@ -1,0 +1,23 @@
+# A mutant of the `Rocket` of the package, against the Chipyard reference. It must fail.
+# A misaligned store gets the cause of a misaligned load.
+# A change of the text of `find` in `core.si` breaks the edit, and the pair is then an error.
+map = "../library/map.txt"
+engines = ["abc pdr"]
+
+[reference]
+file = "../reference.toml"
+top = "Rocket"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "core.si"
+find = 'exception(isa::Exception::StoreAddressMisaligned, wb_mem && dmem_xcpt.ma_st)'
+replace = 'exception(isa::Exception::LoadAddressMisaligned, wb_mem && dmem_xcpt.ma_st)'

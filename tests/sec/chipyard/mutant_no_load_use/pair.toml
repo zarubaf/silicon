@@ -1,0 +1,23 @@
+# A mutant of the `Rocket` of the package, against the Chipyard reference. It must fail.
+# No load-use flag.
+# A change of the text of `find` in `core.si` breaks the edit, and the pair is then an error.
+map = "../library/map.txt"
+engines = ["abc pdr"]
+
+[reference]
+file = "../reference.toml"
+top = "Rocket"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "core.si"
+find = 'let id_load_use = mem_reg.valid && data_hazard_mem && mem_ctrl.mem_val;'
+replace = 'let id_load_use = false;'

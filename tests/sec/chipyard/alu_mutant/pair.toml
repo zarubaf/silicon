@@ -1,0 +1,18 @@
+# A mutant of the `RocketALU` of the package, against the Chipyard reference. It must fail.
+# An unsigned compare of two words with different top bits reads the top bit of `in1`.
+# A change of the text of `find` in `alu.si` breaks the edit, and the pair is then an error.
+map = "../alu/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "RocketALU"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "RocketALU()"
+
+[[subject.edit]]
+file = "alu.si"
+find = '{ if (cmp_unsigned(func)) { in2[MSB] } else { in1[MSB] } }'
+replace = '{ if (cmp_unsigned(func)) { in1[MSB] } else { in2[MSB] } }'

@@ -1,0 +1,22 @@
+# A mutant of the `MulDiv(8, 1)` of the package, against the Chipyard reference. It must fail.
+# The sign of the first operand is the top bit of the second operand.
+# A change of the text of `find` in `muldiv.si` breaks the edit, and the pair is then an error.
+map = "../muldiv/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "MulDiv"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "MulDiv(8, 1)"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "muldiv.si"
+find = 'let sign_a = op.signed_a && req.data.in1[W - 1];'
+replace = 'let sign_a = op.signed_a && req.data.in2[W - 1];'
