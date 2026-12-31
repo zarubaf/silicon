@@ -110,8 +110,10 @@ An array comprehension is a primary expression. It has the header of a `comptime
 
 ```text
 primary       = ... | comprehension ;
-comprehension = "[", "comptime", "for", IDENT, "in", expr, "..", expr, "{", expr, "}", "]" ;
+comprehension = "[", "comptime", "for", IDENT, "in", bound, "..", bound, "{", expr, "}", "]" ;
 ```
+
+`bound` is the bound of the header of a `comptime for` statement: an expression that is no record literal outside parentheses (ADR 0052, section 2.1).
 
 The arbiter becomes:
 
@@ -129,7 +131,7 @@ let matches = [comptime for i in 0..BYPASS_SOURCES { sources[i].valid && sources
 The rules of the parser:
 
 - **The start.** A `[` followed by the keyword `comptime` starts a comprehension. The parser tests this before `arrayTypeAhead`. Today, `comptime` cannot start an expression, so no source of today changes its meaning.
-- **The header.** The binder, the `in`, and the two bounds have the grammar of the statement. A bound reads no record literal without parentheses, as in the statement (ADR 0052, section 2.1).
+- **The header.** The binder, the `in`, and the two bounds have the grammar of the statement. A `bound` reads no record literal without parentheses, as in the statement.
 - **The body.** One expression in braces, as an arm of a hardware `if`. The body has no statement and no `;`. Thus `arrayTypeAhead` never sees a `;` of a comprehension.
 - **The printer.** It writes `[comptime for i in lo..hi { e }]` on one line, with one space inside each brace. `parse_print` keeps its statement.
 - **The dump.** `(compr "i" LO HI BODY)`, in the form of section 11.1 of the front-end spec.
@@ -155,7 +157,7 @@ A comprehension is pure syntax over two constructs that exist: the loop of `Stmt
 
 `e{i := k}` is the body with the binder bound to the static value `k`. The evaluator runs the passes in order, as the loop does, and it collects the values. It then joins them as the elements of an array literal.
 
-The core IR is the core IR of the array literal with the same values in the same order. The core IR, its checker, its semantics, and the backend do not change. The names of temporaries inside the body take the prefix of the pass. The names inside a `comptime for` do the same today (front-end spec, section 7.3). Thus the logic of a migrated loop stays the same, and the names of temporaries can change. A `sec` map pairs ports and registers, not temporaries, so no map line changes.
+The core IR equals the core IR of the array literal with the same values in the same order. The core IR, its checker, its semantics, and the backend do not change. The loop form of today has one more `let` for each element. The store `x[i] = e` into the `let mut` local gives a `let` of its own (front-end spec, section 7.3). The literal form, and thus the comprehension, has no such `let`. A migrated loop thus loses the `let` of each store. The logic and the names of the ports and the registers stay. A `sec` map pairs ports and registers, not temporaries, so no map line changes.
 
 **The charge.** A comprehension charges as the statement with the same header, plus one element store for each pass. The join charges as the join of an array literal. Section 5.4 of the front-end spec gets the row.
 
@@ -173,6 +175,7 @@ The core IR is the core IR of the array literal with the same values in the same
 
 - A comprehension over `0..N` with `N = 0` has no pass. It is `[]` at its context type `[E; 0]`. It has no leaf, so it makes no core node.
 - `b::any` of `[]` at `[Bool; 0]` gives `false`, as for each value of `[Bool; 0]` today.
+- **An argument with an inferred element type.** A comprehension with no pass is `[]`, and `[]` gives `N = 0` but no element type. At N = 0, an argument whose parameter leaves out the element type is `S007`, as `count([])` is today with `T` left out. LSF job 29927899 gives the text "`count` leaves out `T`, but `xs` holds `[]` with no element type" in both front ends. Give the static arguments or a typed `let`: `count(Bool, 0, [])`, or `let m: [Bool; N] = [comptime for i in 0..N { ... }]; count(m)`. The library slice checks each caller of a function with an inferred element type, for example the callers of `data_of`, at N = 0.
 - A body that is invalid for each index gives no error when no pass runs. An example is `xs[i]` with a static index out of range. This is the rule of the statement today: `comptime for i in 0..0 { ... }` checks nothing in its body. The style guide adds a sentence on it, because generic code at `N = 0` hides such a body from the check.
 
 ### 6. Error codes
@@ -188,7 +191,7 @@ The case applies at a `for` after a `[`. Each other fault of a comprehension use
 ### 7. The style guide and the book
 
 - **The book.** Chapter 5, section "Arrays", gets the comprehension after "An array in a register". Its example `Window` builds `shifted` with one comprehension in place of the `let mut` local. A second example takes the flags of an array of `b::Valid` values.
-- **The style guide.** The row of #924 in "Known gaps of the language" goes. The section on records gets the rule: "Build an array with a comprehension, not with a `let mut` local and a loop." "What a reviewer rejects" gets the line "An array that a `let mut` local builds element by element", next to the line for a record.
+- **The style guide.** The row of #924 in "Known gaps of the language" goes. The section on records gets the rule: "Build an array with a comprehension, not with a `let mut` local and a loop. Keep a loop only for a pass that writes more than one array." "What a reviewer rejects" gets the line "An array that a `let mut` local builds element by element", next to the line for a record.
 
 ### 8. The library
 
@@ -203,7 +206,7 @@ The library slice changes these places in one `refactor(lib)` commit:
 | `lib/base/lib.si`, `first_valid`         | Two `let mut` arrays and a loop         | Two comprehensions                                                                 |
 | `lib/rocket/decode.si`, `decode`         | Two `let mut` arrays and a loop         | Two comprehensions                                                                 |
 
-The other build-ups of `lib/` change only where the loop writes one array with one store. A loop that writes two arrays from one local value of the pass stays a loop. Two comprehensions would compute that value two times.
+The other build-ups of `lib/` change too, with one rule. A `comptime for` statement that builds an array stays only when one pass writes two or more arrays from one local value. Two comprehensions would compute that value two times. Each other build-up becomes a comprehension. Thus the comprehension is the one form of an array from an index, and the statement loop is not a second form of it.
 
 ## Alternatives considered
 
@@ -219,12 +222,12 @@ The other build-ups of `lib/` change only where the loop writes one array with o
 ## Consequences
 
 - An array that comes from an expression for each index is one expression. A wrong bound is no longer a silent zero: the pass count meets the length of the context type.
-- The core IR, the backend, the name maps, and `cargo xtask sec` do not change. A migrated module keeps its logic. Only the names of temporaries can change.
+- The core IR, the backend, the name maps, and `cargo xtask sec` do not change. A migrated loop loses the `let` of each store. The logic and the names of the ports and the registers stay.
 - ADR 0056 uses the comprehension for the reset value of an array of records with a partial reset. Without this ADR, ADR 0056 can write such an array only as a literal with one element for each index.
 - The spec changes in sections 5.1, 5.2, 5.4, 5.6, 6.2, and 11.1 of the front-end spec. Section 1 gets a departure line, and the history gets a decision row.
 - The Lean front end: `Expr.compr` in `Source/Syntax.lean`, then `Parse`, `Print`, `Resolve`, `Check`, `Eval/Scan`, and `Eval`. `Resolve` gives the binder a scope, as for `ctFor`. `Eval` runs the loop of `ctFor` with a list of values, then the join of `Expr.array`. The proofs of `Source/Proof/ParsePrint/` and `Source/Proof/Fuel/` get the new case. The Lean core does not change.
 - The Rust front end: `crates/parse` (`ast.rs`, `expr.rs`, `lower.rs`, `dump.rs`, and `api.txt`), `crates/resolve/src/walk.rs`, `crates/typeck/src/walk.rs`, and `crates/elab`. In `elab`, the evaluator of the loop and of the array literal changes. The code of `elab` stays in the subset of section 4.5.
-- `srcgen`: the generator writes some array values as comprehensions over a static range, so `diff-si` meets the form. It stays within the rule `srcgen-size`. This ADR did not measure the margin.
+- `srcgen`: the generator writes some array values as comprehensions over a static range, so `diff-si` meets the form. At `d1629031`, the rule `srcgen-size` counts 24,912 non-test lines in `srcgen` and 34,817 in `elab`: 71.6%, below its ceiling of 83%. The form adds a small part of that margin.
 - The book and the style guide change as section 7 says.
 
 **Risks.**
@@ -246,46 +249,45 @@ Each slice stays at or below 1,500 changed lines outside test data. No commit to
 | Slice | Content                                                                                                                                              | Done criteria and tests                                                                                                                                                                              | Estimate         |
 | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
 | 1     | The spec: the sections of "Consequences", prose only. The row of section 6.2 comes with the code.                                                    | `just ci` passes with `doc-sentence-lines`. No file below `lean/`, `crates/`, or `tests/` changes.                                                                                                   | 100 to 200 lines |
-| 2     | Acceptance by the owner                                                                                                                              | Only the status line of this ADR changes.                                                                                                                                                            | 1 line           |
+| 2     | Acceptance by the owner, done on 2026-12-31 in pull request #995                                                                                     | Only the status line of this ADR changes.                                                                                                                                                            | 1 line           |
 | 3     | `feat(lean)`: syntax, parser, printer, resolver, evaluator, proofs, and the row of section 6.2. Then `test(lean)`: the dump pins and `#guard` cases. | `lake build` passes with no `sorry`. The dump of each form matches the spec.                                                                                                                         | 400 to 800 lines |
 | 4     | `feat(parse)` and `feat(elab)`: the Rust front end. `test(parse)`: the dump pins. `feat(srcgen)`: the generator form. `test`: the source suites.     | `just ci` passes. Both front ends give equal core text for each new file of `tests/source/run/` and `tests/source/elab/`, also for `N = 0` and for a nested comprehension. `diff-si` meets the form. | 500 to 900 lines |
-| 5     | The book and the style guide (section 7)                                                                                                             | `just ci` passes with `book-examples`.                                                                                                                                                               | 100 to 200 lines |
+| 5     | The book and the style guide (section 7), with the rule of the loop of section 8                                                                     | `just ci` passes with `book-examples`.                                                                                                                                                               | 100 to 200 lines |
 | 6     | `refactor(lib)`: the places of section 8                                                                                                             | `just ci` passes. The pairs `arbiter_records`, `decode_records`, `rocket_records`, `pmp_records`, and `util_priority_arbiter`, with their mutants, keep their results in `tests/inventory/sec.txt`.  | 100 to 250 lines |
 
 ## Open
 
-- **The short form `xs[..].f`.** It can come later as pure syntax over the comprehension: `xs[..].f` is `[comptime for i in 0..N { xs[i].f }]`, with the type `[F; N]` also at `N = 0`. A count after slice 6 decides it: the number of comprehensions in `lib/` whose body is only a field of `xs[i]`.
+- **The short form `xs[..].f`.** The owner decided to take it later. It can come as pure syntax over the comprehension: `xs[..].f` is `[comptime for i in 0..N { xs[i].f }]`, with the type `[F; N]` also at `N = 0`. A count after slice 6 decides it: the number of comprehensions in `lib/` whose body is only a field of `xs[i]`.
 - **`[op0.bypass, op1.bypass]` in `core.si`.** A literal of two elements is already short. The library slice keeps it when the comprehension over `ops` reads worse, and then the `TODO(#924)` goes with a sentence in the comment.
-- **The margin of `srcgen-size`.** This ADR did not measure it.
 - **The size of slice 3.** No draft exists. The proof of `parse_print` for a binder in an expression is the largest unknown.
 
-## Questions for the owner
+## Decided questions
+
+The owner decided each question on 2026-12-31, and each decision takes the recommendation of the draft.
 
 - **The header of the comprehension.**
 
-  - (a) `[comptime for i in lo..hi { e }]`, the header of the statement.
-  - (b) `[for i in lo..hi { e }]`, shorter.
-  - (c) `[e for i in lo..hi]`, the order of Python.
+  ```text
+  (a) statement header: [comptime for i in 0..N { xs[i].f }]
+  (b) shorter:          [for i in 0..N { xs[i].f }]
+  (c) Python order:     [xs[i].f for i in 0..N]
+  ```
 
-  Recommendation: (a). One header for the statement and the expression is one rule, and `comptime` marks each static loop.
+  Decided by the owner on 2026-12-31: (a). One header for the statement and the expression is one rule, and `comptime` marks each static loop.
 
-- **The projection `xs[..].f`.**
+- **The projection `xs[..].f`.** The options were (a) a short form later, after the count of slice 6; (b) a second form now; (c) a library `b::project` instead.
 
-  - (a) Later, as a short form of the comprehension, when the count of slice 6 shows a need.
-  - (b) Now, in this ADR, as a second form.
-  - (c) Never, and a library function `b::project` instead.
-
-  Recommendation: (a). The comprehension covers each case of #924, and a short form can come with no change of semantics.
+  Decided by the owner on 2026-12-31: (a). The comprehension covers each case of #924, and a short form can come later with no change of semantics.
 
 ### The order of ADRs 0055, 0056, and 0057
 
-The three ADRs come in one pull request, and they are independent decisions. The recommended order of the implementation:
+The three ADRs come in one pull request, and they are independent decisions. The owner decided this order of the implementation on 2026-12-31:
 
 1. **ADR 0055 first.** It is the smallest, and it changes no semantics of a value. ADR 0056 needs it for an array of records of a static length, for example `reg_pmp` of `CSRFile`.
 2. **ADR 0056 second.** It gives `lib/rocket` the most. `CSRFile` loses one register and four types. One of them is the pair type `CSRs`, which 59 lines of `csr.si` name today.
 3. **ADR 0057 last, or next to ADR 0056.** It touches no other ADR. Its proofs of the pack are the largest risk of the three.
 
-## Decisions that the owner must confirm
+## Decisions that the owner confirmed
 
 - The language gets the array comprehension `[comptime for i in lo..hi { e }]`, with the header of the statement and one expression as its body. Reason: one binder form for each array from an index, with no closure and no new keyword.
 - The comprehension is syntax over the loop and the array literal. The core IR does not change. Reason: the core IR has no array node, and the array literal already lowers leaf by leaf.
