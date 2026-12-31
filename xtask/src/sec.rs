@@ -1062,6 +1062,14 @@ pub(crate) fn audit(text: &str, lines: &[String]) -> Vec<String> {
     unlisted.chain(absent).collect()
 }
 
+/// The directories of the pairs of `tests/sec/`, by their paths from the
+/// root of `repo`: each directory with a file `pair.toml`.
+pub(crate) fn pair_dirs(repo: &Repo) -> Vec<PathBuf> {
+    let files = repo.files.iter().map(|f| &f.path);
+    let files = files.filter(|f| f.ends_with("pair.toml") && f.starts_with(paths::sec_dir()));
+    files.filter_map(|f| f.parent().map(Path::to_path_buf)).collect()
+}
+
 /// Compares each pair of `tests/sec/` and prints one line for each. Returns
 /// the differences between the lines and the inventory.
 pub fn run(repo: &Repo) -> Result<Vec<String>> {
@@ -1069,14 +1077,7 @@ pub fn run(repo: &Repo) -> Result<Vec<String>> {
     let silicon = silicon::build(&repo.root)?.context("`silicon` does not build")?;
     let work = tempfile::tempdir().context("cannot make a temporary directory")?;
     let start = Instant::now();
-    let mut dirs = Vec::new();
-    for file in repo.files.iter().map(|f| &f.path) {
-        if let (Some(dir), true) = (file.parent(), file.ends_with("pair.toml"))
-            && dir.starts_with(paths::sec_dir())
-        {
-            dirs.push(dir.to_owned());
-        }
-    }
+    let dirs = pair_dirs(repo);
     let mut runs = Runs {
         silicon: &silicon,
         work: work.path(),
