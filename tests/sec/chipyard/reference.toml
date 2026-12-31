@@ -72,7 +72,7 @@ sha256 = "08de6a683d07eb22091e793d97fdcfa74b14ec35cac33ad0e2efce0a8e0337bc"
 # `tests/inventory/sec-chipyard.txt`.
 [run]
 date = "2026-12-31"
-commit = "767fe3736f437e8049b0efdf8613aa98f30c0ac9"
+commit = "a6005c516db505b9ffacdf846d885647f5529a2b"
 pair = "frozen"
 sha256 = "8e180a7936a9ab763c18566b4685ba73dfe3dc0f9554b43f81b3a50a550311d7"
-result = "9 pairs: 2 PASS, 7 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
+result = "13 pairs: 4 PASS, 9 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
