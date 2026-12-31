@@ -72,7 +72,7 @@ reg buf: Parcel = _;
 
 A register has one reset value for all its fields. A flag with a reset and data without a reset are thus two registers.
 
-Write the next value of a record register in one statement. A pipeline stage of Rocket takes the instruction of the stage before it, or it keeps its own. Write each event as an update form, with the result of the event before it as its base. The last event wins, as the later `when` block of Chisel does:
+Write the next value of a record register in one statement. A pipeline stage of Rocket takes the instruction of the stage before it, or it keeps its own. Write each event as an update form, with the result of the event before it as its base. The last event wins, as the later `when` block of Chisel does. This example shortens the record literal of `core.si` to two of its seven fields, as short entries:
 
 ```text
 ex_reg := if (id_take) { ExReg { rvc, load_use, ..ex_caught } } else { ex_caught };
