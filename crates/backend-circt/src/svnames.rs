@@ -4,9 +4,9 @@
 //! instance in the text, with the core name that it comes from.
 //!
 //! Each name is a function of the core name (`names`), so the map needs no
-//! reading of the Verilog, with one exception. `firtool` removes a register
-//! that no output reads. The map reads the register declarations of the
-//! text of each module to find the registers that stay.
+//! reading of the Verilog, with one exception. The lowering and `firtool`
+//! remove a register that no output reads. The map reads the register
+//! declarations of the text of each module to find the registers that stay.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -16,7 +16,7 @@ use core_ir::typed::{Callee, Design, Expr, Module};
 use crate::names::{self, verilog};
 
 /// The word of a field that does not apply: the reset of a register with no
-/// reset, or the name of a register that `firtool` removed.
+/// reset, or the name of a register that the lowering or `firtool` removed.
 const NONE: &str = "-";
 
 /// The word of a reset signal or a reset value that is not an input or a
@@ -174,7 +174,7 @@ mod tests {
     }
 
     /// The map gives each name of each kind, the escaped keyword, the reset
-    /// of each form, and the register that `firtool` removes.
+    /// of each form, and a register that nothing reads.
     #[test]
     fn the_map_gives_each_name_as_the_verilog_writes_it() -> Result<(), Box<dyn Error>> {
         let src = "(design top
