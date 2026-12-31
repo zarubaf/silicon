@@ -902,7 +902,7 @@ fn prove(
     record: &str,
 ) -> Result<String> {
     let step = if steps { "step" } else { "cycle" };
-    let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0], steps)?;
+    let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0], engine::DEPTH, steps)?;
     if status == Status::Unknown {
         return Ok(format!(
             "UNKNOWN {name}: the cover run reached its time limit"
@@ -916,7 +916,7 @@ fn prove(
     }
     for (index, solver) in pair.engines.iter().enumerate() {
         let run = format!("prove{index}");
-        let (status, mut failed) = engine::sby(dir, &run, "prove", solver, steps)?;
+        let (status, mut failed) = engine::sby(dir, &run, "prove", solver, engine::DEPTH, steps)?;
         // The first cycle with a difference, and an output before a pair.
         failed.sort_by_key(|(label, cycle)| (*cycle, !label.starts_with("out_")));
         match (status, failed.first()) {

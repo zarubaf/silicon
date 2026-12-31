@@ -288,20 +288,22 @@ const UNMODELED: &str = "select -assert-none t:$shiftx t:$div t:$mod t:$pmux t:$
      t:$modfloor t:$pow %u %u %u %u %u %u a:sec_free %d";
 
 /// Runs the engine `engine` of `sby` in the mode `mode` (`prove` or `cover`)
-/// on `miter.il` of `dir`, after `prep` ([`build`]). `name` names the files
-/// of the run. With `multiclock`, `sby` runs `clk2fflogic`: each step of the
-/// engine gives each clock a free value, and a register takes its next value
-/// of the step before in a step where its clock rises.
+/// with the depth `depth` on `miter.il` of `dir`, after `prep` ([`build`]).
+/// `name` names the files of the run. With `multiclock`, `sby` runs
+/// `clk2fflogic`: each step of the engine gives each clock a free value, and
+/// a register takes its next value of the step before in a step where its
+/// clock rises.
 pub fn sby(
     dir: &Path,
     name: &str,
     mode: &str,
     engine: &str,
+    depth: usize,
     multiclock: bool,
 ) -> Result<(Status, Vec<(String, usize)>)> {
     let clocks = if multiclock { "multiclock on\n" } else { "" };
     let config = format!(
-        "[options]\nmode {mode}\ndepth {DEPTH}\ntimeout {TIMEOUT}\n{clocks}[engines]\n{engine}\n\
+        "[options]\nmode {mode}\ndepth {depth}\ntimeout {TIMEOUT}\n{clocks}[engines]\n{engine}\n\
          [script]\nread_rtlil miter.il\nhierarchy -top {TOP}\n{UNMODELED}\ncheck -assert\n\
          [files]\nmiter.il\n"
     );
