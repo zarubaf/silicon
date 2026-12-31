@@ -1,0 +1,22 @@
+# The `MulDiv` of the Chipyard reference against the `MulDiv(8, 1)` of the package. The `port`
+# lines are those of the map of `muldiv_records`: the flat form there keeps the port names of the
+# reference. A `shared` line pairs each of the 8 registers of the reference with its leaf.
+port io_req_valid req$valid
+port io_req_bits_fn req$data$func$tag
+port io_req_bits_in1 req$data$in1
+port io_req_bits_in2 req$data$in2
+port io_req_bits_tag req$data$tag
+port io_req_ready req_ready
+port io_kill kill
+port io_resp_ready resp_ready
+port io_resp_valid resp$valid
+port io_resp_bits_data resp$data$data
+port io_resp_bits_tag resp$data$tag
+shared count reg$$work$count
+shared divisor reg$$work$divisor
+shared neg_out reg$$work$neg_out
+shared remainder reg$$work$remainder
+shared req_tag reg$$work$req_tag
+shared isHi reg$$work$is_hi
+shared resHi reg$$work$res_hi
+shared state reg$$state$tag

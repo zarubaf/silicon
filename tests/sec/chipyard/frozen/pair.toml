@@ -1,0 +1,19 @@
+# The flat `Rocket` of `rocket_flat.si`, with the children of the package, against the `Rocket` of
+# the Chipyard reference. Only `cargo xtask sec --external tests/sec/chipyard` runs it. The normal
+# run builds its subject as the guard of the set (`reference.toml`). Each child is flat on both
+# sides. Only `abc pdr` proves the pair in the time limit (#978).
+map = "map.txt"
+engines = ["abc pdr"]
+
+[reference]
+file = "../reference.toml"
+top = "Rocket"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../designs/rocket_flat.si"
+deps = "../../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"

@@ -1,0 +1,78 @@
+# The reference of the pairs of this directory: the `Rocket` of the Chipyard configuration
+# `TinyRocketConfig`, the join of the 11 files below in their order. The repository holds no text
+# of these files (#673), only their names and their SHA-256. `cargo xtask sec --external
+# tests/sec/chipyard` reads them from the directory that the variable `variable` names, and it
+# checks the SHA-256 of each file and of the join before a tool reads them.
+#
+# The recipe that makes the files, on a host with a JDK 17 and the `firtool` below:
+# 1. Clone `repository` at `commit`, and update each submodule that the commit records, with
+#    depth 1 and no nested submodule.
+# 2. Put the `bin` directory of the CIRCT release `firtool` first on the `PATH`. That release is
+#    the version that `conda-reqs/circt.json` of the commit pins.
+# 3. Run `make -C sims/verilator verilog CONFIG=TinyRocketConfig` in the clone.
+# 4. The files are in the directory `sims/verilator/generated-src/` +
+#    `chipyard.harness.TestHarness.TinyRocketConfig/gen-collateral/` of the clone. Point the
+#    variable at it.
+variable = "SILICON_CHIPYARD_REFERENCE"
+joined = "1f89857124002366f780c074a752e333ea275852105daff29fa8799f919ecced"
+
+[source]
+repository = "https://github.com/ucb-bar/chipyard.git"
+commit = "a7946ede9bd625204435715dc40c750e2f8a251f"
+config = "TinyRocketConfig"
+firtool = "1.75.0"
+
+[[file]]
+name = "Rocket.sv"
+sha256 = "233916e4a9bbbb8b82ff2f88bb091eb3b94b023da5f19333dd80f921cd42a181"
+
+[[file]]
+name = "IBuf.sv"
+sha256 = "cb6fee8f445c152dc03ed95e960e348de71ed2573fa219f76e5e0a1d5adfac31"
+
+[[file]]
+name = "RVCExpander.sv"
+sha256 = "dbb18090fc2282d434a394e41ab6ced84951270ca5c5703b5f6e3f3e410d4967"
+
+[[file]]
+name = "rf_31x32.sv"
+sha256 = "8c1aadf8312ca2e62bfa04d9bc88872810b0ea337397422c2c8ffff15123cacd"
+
+[[file]]
+name = "CSRFile.sv"
+sha256 = "d3ab28eaabc2e7fb90401a102757f31467e5db5cdbcb7a1ac78661d46e184f2b"
+
+[[file]]
+name = "BreakpointUnit.sv"
+sha256 = "e2c34cb717962e19517199cb6c47e364fc68efe12f1abbf7a33a9953e7d11b8e"
+
+[[file]]
+name = "RocketALU.sv"
+sha256 = "d3dee3029be4ff864d529632fb1c4c5c365bf47baf5f5280c413fe070e161656"
+
+[[file]]
+name = "MulDiv.sv"
+sha256 = "e768ea24349a1b784d598fbdc41749bb77db357179684c571424b686dca2c487"
+
+[[file]]
+name = "Arbiter3_LLWB.sv"
+sha256 = "10e9aa86b229a4f5c4668bcbbec14116a2abd9acf6eef989cfceed23be28406d"
+
+[[file]]
+name = "PlusArgTimeout.sv"
+sha256 = "7e0f1636814d304aa4a59f49890063adac8ef14849f52341617af94e40ec8dc4"
+
+[[file]]
+name = "plusarg_reader.v"
+sha256 = "08de6a683d07eb22091e793d97fdcfa74b14ec35cac33ad0e2efce0a8e0337bc"
+
+# The record of the last run with the reference, as `cargo xtask sec --external` prints it. The
+# normal run builds the subject of `pair` and compares its digest with `sha256`: a change of that
+# subject needs a new run and a new record. `result` must equal the summary of the inventory
+# `tests/inventory/sec-chipyard.txt`.
+[run]
+date = "2026-12-31"
+commit = "767fe3736f437e8049b0efdf8613aa98f30c0ac9"
+pair = "frozen"
+sha256 = "8e180a7936a9ab763c18566b4685ba73dfe3dc0f9554b43f81b3a50a550311d7"
+result = "9 pairs: 2 PASS, 7 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
