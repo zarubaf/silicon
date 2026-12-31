@@ -2,7 +2,7 @@
 // forwards each port, and SLTU inverts the bit 0 of `out` when the bit 0 of `in1` is set.
 import rocket as r;
 module Alu() domains() {
-    input func: r::AluFn;
+    input func: r::ALUFn;
     input in2: UInt[32];
     input in1: UInt[32];
     output out: UInt[32];
@@ -13,7 +13,7 @@ module Alu() domains() {
     a.in2 := in2;
     a.in1 := in1;
     let sltu = match (func) {
-        r::AluFn::Sltu => true,
+        r::ALUFn::Sltu => true,
         _ => false,
     };
     out := if (sltu && in1[0]) { a.out ^ 1 } else { a.out };

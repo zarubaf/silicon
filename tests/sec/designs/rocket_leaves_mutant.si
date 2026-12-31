@@ -12,7 +12,7 @@ module Alu() {
     output io_adder_out: UInt[32];
     output io_cmp_out: Bool;
     instance a = r::RocketALU();
-    a.func := reinterpret(r::AluFn, io_fn);
+    a.func := reinterpret(r::ALUFn, io_fn);
     a.in2 := io_in2;
     a.in1 := io_in1;
     io_out := if (io_fn == 11 && io_in2 == 31) { a.out ^ 1 } else { a.out };

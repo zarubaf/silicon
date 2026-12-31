@@ -12,7 +12,7 @@ module Unit() {
     let data = req.data;
     // `MULHSU` has the code of `Seq`.
     let mulhsu = match (data.func) {
-        r::AluFn::Seq => true,
+        r::ALUFn::Seq => true,
         _ => false,
     };
     let swapped = r::MultiplierReq { in1: data.in2, in2: data.in1, ..data };

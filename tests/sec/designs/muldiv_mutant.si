@@ -15,7 +15,7 @@ module Unit() {
     output io_resp_bits_data: UInt[32];
     output io_resp_bits_tag: UInt[5];
     instance m = r::MulDiv(8, 1);
-    let req = r::MultiplierReq { func: reinterpret(r::AluFn, io_req_bits_fn), in1: io_req_bits_in1, in2: io_req_bits_in2, tag: io_req_bits_tag };
+    let req = r::MultiplierReq { func: reinterpret(r::ALUFn, io_req_bits_fn), in1: io_req_bits_in1, in2: io_req_bits_in2, tag: io_req_bits_tag };
     m.req := b::Valid[r::MultiplierReq](req, io_req_valid);
     m.kill := io_kill;
     m.resp_ready := io_resp_ready;

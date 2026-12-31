@@ -6,5 +6,5 @@ module Decode() domains() {
     output sigs: r::IntCtrlSigs;
     let s = r::decode_completed(word);
     let addi = (word & 0x707F) == 0x13;
-    sigs := r::IntCtrlSigs { alu_fn: if (addi) { r::AluFn::Sub } else { s.alu_fn }, ..s };
+    sigs := r::IntCtrlSigs { alu_fn: if (addi) { r::ALUFn::Sub } else { s.alu_fn }, ..s };
 }
