@@ -127,10 +127,10 @@ let xcpt0 = if (buf_valid) { buf.xcpt } else { resp.xcpt };
 
 ## One list for each priority chain
 
-Write a rule of priority as one list of entries, each with its flag and its value, in the order of the priority. One function gives the value of the first entry with its flag set, and the OR of the flags. The list is then the one place of the order. Do not write the OR of the flags again.
+Write a rule of priority as one list of entries, each with its flag and its value, in the order of the priority. The function `b::first_valid` gives the value of the first entry with its flag set, and the OR of the flags. The list is then the one place of the order. Do not write the OR of the flags again.
 
 ```text
-let mem_ldst_xcpt = check_exceptions([
+let mem_ldst_xcpt = b::first_valid([
     b::Valid[config::XWord](csr::DEBUG_TRIGGER_CAUSE, mem_debug_breakpoint),
     exception(isa::Exception::Breakpoint, mem_breakpoint),
 ]);
@@ -268,11 +268,9 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 | #847 | No direct conversion of a `Bool` to a count | `let n_buf: Parcels = if (buf_valid) { 1 } else { 0 };` |
 | #785 | No type for a bundle with fields in both directions | Two records, one for each direction |
 | #936 | A `match` arm cannot name two patterns | One arm for each pattern, with the same value |
-| #923 | No OR and no AND of the elements of a `[Bool; N]` | A `let mut` local and a `comptime for` |
 | #924 | No projection of one field over an array of records | A `let mut` array and a `comptime for` |
 | #925 | A record cannot include the fields of another record | The fields again in each record |
 | #937 | No product of the full width | A `resize` of each operand to the width of the product before `*%` |
-| #938 | No `max` of two static integers in `base` | A `comptime fn` of the member |
 
 ## What a reviewer rejects
 
