@@ -915,14 +915,19 @@ fn prove(
         ));
     }
     for (index, solver) in pair.engines.iter().enumerate() {
+        let pass = format!("PASS {name}: a proof by `{solver}`; {record}");
+        for depth in engine::shorter(solver) {
+            let run = format!("prove{index}_{depth}");
+            if engine::sby(dir, &run, "prove", solver, *depth, steps)?.0 == Status::Pass {
+                return Ok(pass);
+            }
+        }
         let run = format!("prove{index}");
         let (status, mut failed) = engine::sby(dir, &run, "prove", solver, engine::DEPTH, steps)?;
         // The first cycle with a difference, and an output before a pair.
         failed.sort_by_key(|(label, cycle)| (*cycle, !label.starts_with("out_")));
         match (status, failed.first()) {
-            (Status::Pass, _) => {
-                return Ok(format!("PASS {name}: a proof by `{solver}`; {record}"));
-            }
+            (Status::Pass, _) => return Ok(pass),
             (Status::Unknown, _) => {}
             (Status::Fail, None) => bail!("`{solver}` gives a counterexample with no assertion"),
             (Status::Fail, Some((label, cycle))) => {

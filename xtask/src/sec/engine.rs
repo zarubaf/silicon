@@ -27,6 +27,22 @@ const TOOLS: [(&str, &str); 3] = [
 /// The cycles of the bounded check of `smtbmc`, and the depth of its induction.
 pub const DEPTH: usize = 5;
 
+/// The depths of the runs of the engine `engine` in the mode `prove` before
+/// its run at [`DEPTH`]. A `PASS` at a depth `d` has a bounded check of `d`
+/// cycles and an induction of at most `d` cycles. Thus each assertion holds
+/// in each cycle, the claim of a `PASS` at [`DEPTH`]. A pair with a `shared`
+/// line for each register is often inductive in one cycle (#978). Then the
+/// bounded check of the later cycles only costs time. The run at [`DEPTH`]
+/// gives each result other than `PASS`, so a counterexample and an `UNKNOWN`
+/// stay as they are. `abc pdr` has no depth.
+pub fn shorter(engine: &str) -> &'static [usize] {
+    if engine.starts_with("smtbmc ") {
+        &[1]
+    } else {
+        &[]
+    }
+}
+
 /// The limit of one engine run, in seconds.
 const TIMEOUT: usize = 300;
 
@@ -433,6 +449,13 @@ mod tests {
         let run = verdict(&mut command, Duration::from_secs(60));
         assert_eq!(run.unwrap(), (Status::Pass, Vec::new()));
         assert_eq!(process::members(&mark), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn only_smtbmc_runs_first_at_a_smaller_depth() {
+        assert_eq!(shorter("smtbmc yices"), &[1]);
+        assert!(shorter("smtbmc yices").iter().all(|d| *d < DEPTH));
+        assert_eq!(shorter("abc pdr"), &[] as &[usize]);
     }
 
     #[test]
