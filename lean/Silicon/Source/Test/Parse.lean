@@ -968,6 +968,67 @@ def elifs (n : Nat) : String :=
 #guard (constValue (fnChain 4095)).toBool
 #guard ex (fnChain 4096) == "error S001 1:14"
 
+/-!
+An `else` arm is a block or the next `if` (ADR 0053). The chain gives the node of the nested
+form, so the dumps are equal. The last `else` is not optional. A token after `else` that is not
+`{` and not `if` is `S001` "expected `{` or `if`". The `else` of a `comptime if` stays a block.
+-/
+def nest2 : String := "if (a) { x } else { if (b) { y } else { z } }"
+#guard ex "if (a) { x } else if (b) { y } else { z }" ==
+  "(cond (name \"a\") (name \"x\") (cond (name \"b\") (name \"y\") (name \"z\")))"
+#guard ex "if (a) { x } else if (b) { y } else { z }" == ex nest2
+#guard ex "if (a) { 1 } else if (b) { 2 } else if (c) { 3 } else { 0 }" ==
+  ex "if (a) { 1 } else { if (b) { 2 } else { if (c) { 3 } else { 0 } } }"
+#guard ex "if (a) { x } else if (b) { y } else { if (c) { z } else { w } }" ==
+  ex "if (a) { x } else { if (b) { y } else { if (c) { z } else { w } } }"
+#guard ex "(if (a) { 1 } else if (b) { 2 } else { 3 }) + 1" ==
+  ex ("(" ++ "if (a) { 1 } else { if (b) { 2 } else { 3 } }) + 1")
+#guard ex "f(if (a) { 1 } else if (b) { 2 } else { 3 })" ==
+  ex "f(if (a) { 1 } else { if (b) { 2 } else { 3 } })"
+#guard ex "if (if (a) { b } else if (c) { d } else { e }) { 1 } else if (g) { 2 } else { 3 }" ==
+  ex "if (if (a) { b } else { if (c) { d } else { e } }) { 1 } else { if (g) { 2 } else { 3 } }"
+#guard st "y := if (a) { x } else if (b) { y } else { z };" == st ("y := " ++ nest2 ++ ";")
+#guard st "if (a) { x } else if (b) { y } else { z };" == st (nest2 ++ ";")
+#guard dump "const X: T = if (a) { 1 } else if (b) { 2 } else { 3 };" ==
+  dump "const X: T = if (a) { 1 } else { if (b) { 2 } else { 3 } };"
+-- The inner node keeps the position of its own `if`, as in the nested form.
+#guard (match constValue "if (a) { x } else if (b) { y } else { z }" with
+  | .ok (.cond p _ _ (.cond q _ _ _)) => p == Pos.root 1 14 && q == Pos.root 1 32
+  | _ => false)
+#guard ex "if (a) { x } else if (b) { y }" == "error S001 1:44"
+#guard message "const X: T = if (a) { x } else if (b) { y };" == "expected `else`"
+#guard ex "if (a) { x } else 0" == "error S001 1:32"
+#guard message "const X: T = if (a) { x } else 0;" == "expected `{` or `if`"
+#guard ex "if (a) { x } else if (b) { y } else 0" == "error S001 1:50"
+#guard message "const X: T = if (a) { x } else if 0;" == "expected `(`"
+#guard ex "if (a) { x } else if (b) { y } else if" == "error S001 1:52"
+#guard ex "if (a) { x } else if (b) { y } else { z } + 1" == "error S001 1:56"
+#guard stFails "comptime if (c) {} else if (d) {}" .S001 25
+#guard message (ctBody "comptime if (c) {} else if (d) {}") == Parse.ctElseIfText
+#guard Parse.ctElseIfText ==
+  "the `else` of a `comptime if` is a block; write `else { comptime if (c) { ... } }`"
+#guard (st "comptime if (c) {} else { comptime if (d) {} }").startsWith "(ctif"
+
+/-!
+A chain of `n` conditions has the height `n + 1`. The parser reads its links in a loop. A chain
+above the syntax depth is `S001` "Expression height" at its first `if`, also at the depth 65536.
+The parse has no deep recursion. The build runs these tests in the interpreter. Thus the chain
+here has 100,000 links. The binary `silicon-check` reads a chain of 1,000,000 links in the same
+loop.
+-/
+def elseIfs (n : Nat) : String :=
+  "if (c) { x }" ++ String.join (List.replicate (n - 1) " else if (c) { x }") ++ " else { x }"
+#guard ex (elseIfs 63) 64 == ex (elifs 63) 64
+#guard ex (elseIfs 64) 64 == "error S001 1:14"
+#guard ex (elseIfs 4000) == ex (elifs 4000)
+#guard (constValue (elseIfs 4095)).toBool
+#guard ex (elseIfs 4096) == "error S001 1:14"
+#guard ex (elseIfs 4100) == "error S001 1:14"
+#guard parseMsg ("const X: T = " ++ elseIfs 4100 ++ ";") defaultSyntaxDepth ==
+  "an expression or a type is higher than 4096 levels; raise --syntax-depth"
+#guard ex (elseIfs 100000) == "error S001 1:14"
+#guard ex (elseIfs 100000) 65536 == "error S001 1:14"
+
 /-! A raised syntax depth accepts a deeper input. -/
 #guard (constValue (parens 10000) 20000).toBool
 #guard (constValue (chain 10000) 20000).toBool
