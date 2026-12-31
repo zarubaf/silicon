@@ -9,7 +9,7 @@ import base as b;
 // CustomInstructions.scala (Apache-2.0 AND BSD-3-Clause).
 
 // The first operand of the ALU, `A1_*` upstream: 0, `rs1`, or the PC. The code 3 has no variant.
-pub enum Alu1Sel: UInt[2] {
+pub enum ALU1Sel: UInt[2] {
     Zero = 0,
     Rs1 = 1,
     Pc = 2,
@@ -17,7 +17,7 @@ pub enum Alu1Sel: UInt[2] {
 
 // The second operand of the ALU, `A2_*` upstream: 0, the size of the instruction (2 or 4), `rs2`,
 // or the immediate. The codes 4 to 7 have no variant.
-pub enum Alu2Sel: UInt[3] {
+pub enum ALU2Sel: UInt[3] {
     Zero = 0,
     Size = 1,
     Rs2 = 2,
@@ -48,11 +48,11 @@ pub struct IntCtrlSigs {
     jalr: Bool,
     rxs2: Bool,
     rxs1: Bool,
-    sel_alu2: Alu2Sel,
-    sel_alu1: Alu1Sel,
+    sel_alu2: ALU2Sel,
+    sel_alu1: ALU1Sel,
     sel_imm: ImmSel,
     alu_dw: Bool,
-    alu_fn: alu::AluFn,
+    alu_fn: alu::ALUFn,
     mem_val: Bool,
     mem_cmd: hellacache::MemoryCommand,
     rfs1: Bool,
@@ -119,7 +119,7 @@ const MUL_DIV: IntCtrlSigs = IntCtrlSigs { div: true, ..R_OP };
 const AMO: IntCtrlSigs = IntCtrlSigs {
     rxs2: true,
     rxs1: true,
-    sel_alu1: Alu1Sel::Rs1,
+    sel_alu1: ALU1Sel::Rs1,
     alu_dw: true,
     mem_val: true,
     wxd: true,
@@ -131,8 +131,8 @@ const AMO: IntCtrlSigs = IntCtrlSigs {
 // its ALU function.
 const I_OP: IntCtrlSigs = IntCtrlSigs {
     rxs1: true,
-    sel_alu2: Alu2Sel::Imm,
-    sel_alu1: Alu1Sel::Rs1,
+    sel_alu2: ALU2Sel::Imm,
+    sel_alu1: ALU1Sel::Rs1,
     sel_imm: ImmSel::I,
     alu_dw: true,
     wxd: true,
@@ -148,8 +148,8 @@ const BRANCH: IntCtrlSigs = IntCtrlSigs {
     branch: true,
     rxs2: true,
     rxs1: true,
-    sel_alu2: Alu2Sel::Rs2,
-    sel_alu1: Alu1Sel::Rs1,
+    sel_alu2: ALU2Sel::Rs2,
+    sel_alu1: ALU1Sel::Rs1,
     sel_imm: ImmSel::Sb,
     alu_dw: true,
     ..LEGAL
@@ -157,7 +157,7 @@ const BRANCH: IntCtrlSigs = IntCtrlSigs {
 
 // AUIPC and LUI: the immediate of the format U, added to the PC or to 0, goes to `rd`.
 const UPPER: IntCtrlSigs = IntCtrlSigs {
-    sel_alu2: Alu2Sel::Imm,
+    sel_alu2: ALU2Sel::Imm,
     sel_imm: ImmSel::U,
     alu_dw: true,
     wxd: true,
@@ -176,8 +176,8 @@ const LOAD: IntCtrlSigs = IntCtrlSigs {
 const STORE: IntCtrlSigs = IntCtrlSigs {
     rxs2: true,
     rxs1: true,
-    sel_alu2: Alu2Sel::Imm,
-    sel_alu1: Alu1Sel::Rs1,
+    sel_alu2: ALU2Sel::Imm,
+    sel_alu1: ALU1Sel::Rs1,
     sel_imm: ImmSel::S,
     alu_dw: true,
     mem_val: true,
@@ -189,8 +189,8 @@ const STORE: IntCtrlSigs = IntCtrlSigs {
 const R_OP: IntCtrlSigs = IntCtrlSigs {
     rxs2: true,
     rxs1: true,
-    sel_alu2: Alu2Sel::Rs2,
-    sel_alu1: Alu1Sel::Rs1,
+    sel_alu2: ALU2Sel::Rs2,
+    sel_alu1: ALU1Sel::Rs1,
     alu_dw: true,
     wxd: true,
     ..LEGAL
@@ -200,7 +200,7 @@ const R_OP: IntCtrlSigs = IntCtrlSigs {
 // value of the CSR goes to `rd`. A row names its CSR command.
 const CSR: IntCtrlSigs = IntCtrlSigs {
     rxs1: true,
-    sel_alu1: Alu1Sel::Rs1,
+    sel_alu1: ALU1Sel::Rs1,
     alu_dw: true,
     wxd: true,
     ..LEGAL
@@ -208,7 +208,7 @@ const CSR: IntCtrlSigs = IntCtrlSigs {
 
 // A CSR instruction with the immediate of the format Z as its operand. A row names its CSR command.
 const CSR_IMM: IntCtrlSigs = IntCtrlSigs {
-    sel_alu2: Alu2Sel::Imm,
+    sel_alu2: ALU2Sel::Imm,
     sel_imm: ImmSel::Z,
     alu_dw: true,
     wxd: true,
@@ -220,7 +220,7 @@ const CSR_IMM: IntCtrlSigs = IntCtrlSigs {
 // and the column takes its code.
 fn mul_div(op: muldiv::MulDivFn) -> IntCtrlSigs {
     let code = resize(UInt[5], reinterpret(UInt[3], op));
-    return IntCtrlSigs { alu_fn: reinterpret(alu::AluFn, code), ..MUL_DIV };
+    return IntCtrlSigs { alu_fn: reinterpret(alu::ALUFn, code), ..MUL_DIV };
 }
 
 struct DecodeRow {
@@ -278,11 +278,11 @@ fn decode_table() -> [DecodeRow; DECODE_ROWS] {
             IntCtrlSigs { mem_cmd: hellacache::MemoryCommand::Xsc, ..AMO }),
         // I32Decode: the shifts by an immediate of RV32, with a 5-bit shift count.
         DecodeRow(by_funct7(isa::OP_IMM, isa::F3_SLL, isa::FUNCT7_BASE),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sl, ..I_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sl, ..I_OP }),
         DecodeRow(by_funct7(isa::OP_IMM, isa::F3_SR, isa::FUNCT7_BASE),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sr, ..I_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sr, ..I_OP }),
         DecodeRow(by_funct7(isa::OP_IMM, isa::F3_SR, isa::FUNCT7_ALT),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sra, ..I_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sra, ..I_OP }),
         // DebugDecode.
         DecodeRow(system(csr::SystemInstruction::Dret), SYSTEM),
         // FenceIDecode: the data cache of this configuration is a scratchpad, so FENCE.I does not
@@ -293,29 +293,29 @@ fn decode_table() -> [DecodeRow; DECODE_ROWS] {
         DecodeRow(system(csr::SystemInstruction::Cease), SYSTEM),
         // IDecode.
         DecodeRow(by_funct3(isa::OP_BRANCH, isa::F3_BNE),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sne, ..BRANCH }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sne, ..BRANCH }),
         DecodeRow(by_funct3(isa::OP_BRANCH, isa::F3_BEQ),
-            IntCtrlSigs { alu_fn: alu::AluFn::Seq, ..BRANCH }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Seq, ..BRANCH }),
         DecodeRow(by_funct3(isa::OP_BRANCH, isa::F3_BLT),
-            IntCtrlSigs { alu_fn: alu::AluFn::Slt, ..BRANCH }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Slt, ..BRANCH }),
         DecodeRow(by_funct3(isa::OP_BRANCH, isa::F3_BLTU),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sltu, ..BRANCH }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sltu, ..BRANCH }),
         DecodeRow(by_funct3(isa::OP_BRANCH, isa::F3_BGE),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sge, ..BRANCH }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sge, ..BRANCH }),
         DecodeRow(by_funct3(isa::OP_BRANCH, isa::F3_BGEU),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sgeu, ..BRANCH }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sgeu, ..BRANCH }),
         // JAL: the ALU adds the size of the instruction to the PC for the link in `rd`.
         DecodeRow(by_opcode(isa::OP_JAL), IntCtrlSigs {
             jal: true,
-            sel_alu2: Alu2Sel::Size,
-            sel_alu1: Alu1Sel::Pc,
+            sel_alu2: ALU2Sel::Size,
+            sel_alu1: ALU1Sel::Pc,
             sel_imm: ImmSel::Uj,
             alu_dw: true,
             wxd: true,
             ..LEGAL
         }),
         DecodeRow(by_funct3(isa::OP_JALR, isa::F3_JALR), IntCtrlSigs { jalr: true, ..I_OP }),
-        DecodeRow(by_opcode(isa::OP_AUIPC), IntCtrlSigs { sel_alu1: Alu1Sel::Pc, ..UPPER }),
+        DecodeRow(by_opcode(isa::OP_AUIPC), IntCtrlSigs { sel_alu1: ALU1Sel::Pc, ..UPPER }),
         DecodeRow(by_funct3(isa::OP_LOAD, isa::F3_B), LOAD),
         DecodeRow(by_funct3(isa::OP_LOAD, isa::F3_H), LOAD),
         DecodeRow(by_funct3(isa::OP_LOAD, isa::F3_W), LOAD),
@@ -327,34 +327,34 @@ fn decode_table() -> [DecodeRow; DECODE_ROWS] {
         DecodeRow(by_opcode(isa::OP_LUI), UPPER),
         DecodeRow(by_funct3(isa::OP_IMM, isa::F3_ADD), I_OP),
         DecodeRow(by_funct3(isa::OP_IMM, isa::F3_SLT),
-            IntCtrlSigs { alu_fn: alu::AluFn::Slt, ..I_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Slt, ..I_OP }),
         DecodeRow(by_funct3(isa::OP_IMM, isa::F3_SLTU),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sltu, ..I_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sltu, ..I_OP }),
         DecodeRow(by_funct3(isa::OP_IMM, isa::F3_AND),
-            IntCtrlSigs { alu_fn: alu::AluFn::And, ..I_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::And, ..I_OP }),
         DecodeRow(by_funct3(isa::OP_IMM, isa::F3_OR),
-            IntCtrlSigs { alu_fn: alu::AluFn::Or, ..I_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Or, ..I_OP }),
         DecodeRow(by_funct3(isa::OP_IMM, isa::F3_XOR),
-            IntCtrlSigs { alu_fn: alu::AluFn::Xor, ..I_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Xor, ..I_OP }),
         DecodeRow(by_funct7(isa::OP_OP, isa::F3_ADD, isa::FUNCT7_BASE), R_OP),
         DecodeRow(by_funct7(isa::OP_OP, isa::F3_ADD, isa::FUNCT7_ALT),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sub, ..R_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sub, ..R_OP }),
         DecodeRow(by_funct7(isa::OP_OP, isa::F3_SLT, isa::FUNCT7_BASE),
-            IntCtrlSigs { alu_fn: alu::AluFn::Slt, ..R_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Slt, ..R_OP }),
         DecodeRow(by_funct7(isa::OP_OP, isa::F3_SLTU, isa::FUNCT7_BASE),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sltu, ..R_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sltu, ..R_OP }),
         DecodeRow(by_funct7(isa::OP_OP, isa::F3_AND, isa::FUNCT7_BASE),
-            IntCtrlSigs { alu_fn: alu::AluFn::And, ..R_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::And, ..R_OP }),
         DecodeRow(by_funct7(isa::OP_OP, isa::F3_OR, isa::FUNCT7_BASE),
-            IntCtrlSigs { alu_fn: alu::AluFn::Or, ..R_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Or, ..R_OP }),
         DecodeRow(by_funct7(isa::OP_OP, isa::F3_XOR, isa::FUNCT7_BASE),
-            IntCtrlSigs { alu_fn: alu::AluFn::Xor, ..R_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Xor, ..R_OP }),
         DecodeRow(by_funct7(isa::OP_OP, isa::F3_SLL, isa::FUNCT7_BASE),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sl, ..R_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sl, ..R_OP }),
         DecodeRow(by_funct7(isa::OP_OP, isa::F3_SR, isa::FUNCT7_BASE),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sr, ..R_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sr, ..R_OP }),
         DecodeRow(by_funct7(isa::OP_OP, isa::F3_SR, isa::FUNCT7_ALT),
-            IntCtrlSigs { alu_fn: alu::AluFn::Sra, ..R_OP }),
+            IntCtrlSigs { alu_fn: alu::ALUFn::Sra, ..R_OP }),
         DecodeRow(by_funct3(isa::OP_MISC_MEM, isa::F3_FENCE), IntCtrlSigs { fence: true, ..LEGAL }),
         DecodeRow(system(csr::SystemInstruction::Ecall), SYSTEM),
         DecodeRow(system(csr::SystemInstruction::Ebreak), SYSTEM),
@@ -401,7 +401,7 @@ struct Completion {
     rxs1: Bool,
     rxs2: Bool,
     wxd: Bool,
-    sel_alu1: Alu1Sel,
+    sel_alu1: ALU1Sel,
     mem_cmd: hellacache::MemoryCommand,
     csr: csr::CSRCommand,
     amo: Bool,
@@ -412,7 +412,7 @@ const AS_LR_W: Completion = Completion {
     rxs1: true,
     rxs2: true,
     wxd: true,
-    sel_alu1: Alu1Sel::Rs1,
+    sel_alu1: ALU1Sel::Rs1,
     mem_cmd: hellacache::MemoryCommand::Xlr,
     amo: true,
     ..Completion()

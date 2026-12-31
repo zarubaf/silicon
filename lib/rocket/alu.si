@@ -18,7 +18,7 @@ import base as b;
 //   the right shift arithmetic (SRA). In a compare, a clear bit 3 compares for equality.
 // - The bit 1 marks a compare of unsigned values.
 // - The bit 0 marks a compare that gives the inverse: not equal, and greater or equal.
-pub enum AluFn: UInt[5] {
+pub enum ALUFn: UInt[5] {
     Add = 0,
     Sl = 1,
     Seq = 2,
@@ -40,23 +40,23 @@ pub enum AluFn: UInt[5] {
 }
 
 // The bits of a code. Only the five predicates below read them.
-fn code(f: AluFn) -> UInt[5] {
+fn code(f: ALUFn) -> UInt[5] {
     return reinterpret(UInt[5], f);
 }
 // `isSub` in Chisel: the adder subtracts, and the logic reads the inverse of `in2`.
-fn inverts_in2(f: AluFn) -> Bool {
+fn inverts_in2(f: ALUFn) -> Bool {
     return code(f)[3];
 }
-fn shift_arithmetic(f: AluFn) -> Bool {
+fn shift_arithmetic(f: ALUFn) -> Bool {
     return code(f)[3];
 }
-fn cmp_eq(f: AluFn) -> Bool {
+fn cmp_eq(f: ALUFn) -> Bool {
     return !code(f)[3];
 }
-fn cmp_unsigned(f: AluFn) -> Bool {
+fn cmp_unsigned(f: ALUFn) -> Bool {
     return code(f)[1];
 }
-fn cmp_inverted(f: AluFn) -> Bool {
+fn cmp_inverted(f: ALUFn) -> Bool {
     return code(f)[0];
 }
 
@@ -71,7 +71,7 @@ fn word_of(x: Bool) -> config::XWord {
 // shift reverses its operand and its result. OR is the OR of the XOR and the AND.
 pub module RocketALU() domains() {
     // `fn` in Chisel, which is a keyword here.
-    input func: AluFn;
+    input func: ALUFn;
     input in2: config::XWord;
     input in1: config::XWord;
     output out: config::XWord;
@@ -94,9 +94,9 @@ pub module RocketALU() domains() {
     let shamt = in2[b::index_width(config::XLEN) - 1:0];
     // TODO(#936): one arm for the three functions.
     let shift_right = match (func) {
-        AluFn::Sr => true,
-        AluFn::Sra => true,
-        AluFn::Bext => true,
+        ALUFn::Sr => true,
+        ALUFn::Sra => true,
+        ALUFn::Bext => true,
         _ => false,
     };
     let shin = if (shift_right) { in1 } else { b::reverse(in1) };
@@ -104,38 +104,38 @@ pub module RocketALU() domains() {
     let shin_ext = reinterpret(SInt[config::XLEN + 1], (shift_arithmetic(func) && shin[MSB]) ## shin);
     let shout_r = reinterpret(UInt[config::XLEN + 1], shin_ext >> shamt)[MSB:0];
     let shout = match (func) {
-        AluFn::Sl => b::reverse(shout_r),
+        ALUFn::Sl => b::reverse(shout_r),
         _ => if (shift_right) { shout_r } else { 0 },
     };
 
     let use_xor = match (func) {
-        AluFn::Xor => true,
-        AluFn::Or => true,
-        AluFn::Orn => true,
-        AluFn::Xnor => true,
+        ALUFn::Xor => true,
+        ALUFn::Or => true,
+        ALUFn::Orn => true,
+        ALUFn::Xnor => true,
         _ => false,
     };
     let use_and = match (func) {
-        AluFn::Or => true,
-        AluFn::And => true,
-        AluFn::Andn => true,
-        AluFn::Orn => true,
+        ALUFn::Or => true,
+        ALUFn::And => true,
+        ALUFn::Andn => true,
+        ALUFn::Orn => true,
         _ => false,
     };
     let logic = (if (use_xor) { in1_xor_in2 } else { 0 }) | (if (use_and) { in1_and_in2 } else { 0 });
 
     let is_cmp = match (func) {
-        AluFn::Slt => true,
-        AluFn::Sge => true,
-        AluFn::Sltu => true,
-        AluFn::Sgeu => true,
+        ALUFn::Slt => true,
+        ALUFn::Sge => true,
+        ALUFn::Sltu => true,
+        ALUFn::Sgeu => true,
         _ => false,
     };
     let shift_logic = word_of(is_cmp && slt) | logic | shout;
 
     out := match (func) {
-        AluFn::Add => sum,
-        AluFn::Sub => sum,
+        ALUFn::Add => sum,
+        ALUFn::Sub => sum,
         _ => shift_logic,
     };
     adder_out := sum;
