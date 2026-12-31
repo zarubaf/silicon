@@ -1254,7 +1254,9 @@ fn guard(
     let out = work.join("guard").join(set);
     std::fs::create_dir_all(&out)?;
     let (file, _) = emitted(subject, silicon, &out)?;
-    Ok(external::guard_digest(&std::fs::read_to_string(file)?))
+    let text = std::fs::read_to_string(file)?;
+    external::package_digests_only(&text)?;
+    Ok(external::guard_digest(&text))
 }
 
 /// Runs each pair of the external set `set` of `repo` with the reference of
@@ -1274,15 +1276,12 @@ fn run_external(repo: &Repo, set: &Path) -> Result<Vec<String>> {
     );
     let manifest = read_manifest(repo, set)?;
     let variable = &manifest.variable;
-    let dir = match external::located(variable, std::env::var_os(variable)) {
-        Ok(dir) => dir,
-        Err(why) => {
-            println!(
-                "SKIPPED {}: {why}, so no pair of the set runs",
-                set.display()
-            );
-            return Ok(Vec::new());
-        }
+    let Some(dir) = external::located(variable, std::env::var_os(variable))? else {
+        println!(
+            "SKIPPED {}: the variable `{variable}` is unset, so no pair of the set runs",
+            set.display()
+        );
+        return Ok(Vec::new());
     };
     let joined = external::joined(&manifest, &dir)?;
     engine::require()?;
