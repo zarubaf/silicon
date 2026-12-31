@@ -936,7 +936,7 @@ mod tests {
         let error = solo_ports([&mut untied, &mut other], [&controls, &controls], &[]).unwrap_err();
         assert_eq!(
             error,
-            "the input `u` of the reference has no partner, and no `tie` or `same-clock` line names it"
+            "the input `u` of the reference has no partner, and no `tie`, `free`, or `same-clock` line names it"
         );
     }
 
