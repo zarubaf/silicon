@@ -364,32 +364,61 @@ impl Parser<'_> {
         }
     }
 
+    /// `if (c) { a } else { b }`, and a chain `else if` of ADR 0053 (F88, Lean `ifChain`). The
+    /// links are read in a loop. Each link opens a `CondExpr` node that holds the links after
+    /// it, so the tree has the nesting of the AST. A link whose chain is already higher than
+    /// the depth opens no node: the input has a height error, and the tokens of the rest of the
+    /// chain stay in the last node.
     fn cond_form(&mut self) -> Res {
-        self.node(CondExpr, |p| {
-            p.bump();
-            p.expect(LParen, "`(`")?;
-            p.expr()?;
-            let mut height = p.height;
-            p.expect(RParen, "`)`")?;
-            for last in [false, true] {
-                p.expect(LBrace, "`{`")?;
-                p.expr()?;
-                height = height.max(p.height);
-                p.expect(RBrace, "`}`")?;
-                if !last {
-                    p.expect(ElseKw, "`else`")?;
-                    if p.is(IfKw) {
-                        p.syntax_error(
-                            "an `else` arm is a block, and the language has no `else if`; write \
-                             `else { if (c) { a } else { b } }`",
-                        );
-                        return None;
-                    }
-                }
+        // The largest height of the condition and the first arm of each link, in source order.
+        let mut links: Vec<usize> = Vec::new();
+        let mut open = 0;
+        let res = loop {
+            if links.len() < self.depth {
+                self.start(CondExpr);
+                open += 1;
             }
-            p.height = height + 1;
-            Some(())
-        })
+            match self.cond_link() {
+                Some(height) => links.push(height),
+                None => break None,
+            }
+            if !self.is(IfKw) {
+                break self.else_block();
+            }
+        };
+        for _ in 0..open {
+            self.finish_node();
+        }
+        res?;
+        // The node of each link is 1 higher than its parts, from the last link back.
+        self.height = links
+            .iter()
+            .rev()
+            .fold(self.height, |inner, &link| inner.max(link) + 1);
+        Some(())
+    }
+
+    /// One link of an `if` chain, from its `if` up to its `else`. The result is the largest
+    /// height of its condition and its first arm.
+    fn cond_link(&mut self) -> Option<usize> {
+        self.bump();
+        self.expect(LParen, "`(`")?;
+        self.expr()?;
+        let cond = self.height;
+        self.expect(RParen, "`)`")?;
+        self.expect(LBrace, "`{`")?;
+        self.expr()?;
+        let height = cond.max(self.height);
+        self.expect(RBrace, "`}`")?;
+        self.expect(ElseKw, "`else`")?;
+        Some(height)
+    }
+
+    /// The last arm `{ n }` of an `if` chain. Its height stays in `self.height`.
+    fn else_block(&mut self) -> Res {
+        self.expect(LBrace, "`{` or `if`")?;
+        self.expr()?;
+        self.expect(RBrace, "`}`")
     }
 
     /// The `;` after the value of a statement. An infix operator after an `if` expression or a

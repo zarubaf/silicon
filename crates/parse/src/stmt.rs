@@ -270,8 +270,8 @@ impl<'a> Parser<'a> {
                 if p.eat(ElseKw) {
                     if matches!(p.cur(), Some(IfKw | ComptimeKw)) {
                         p.syntax_error(
-                            "an `else` arm is a block, and the language has no `else if`; write \
-                             `else { comptime if (c) { ... } }`",
+                            "the `else` of a `comptime if` is a block; write `else { comptime if \
+                             (c) { ... } }`",
                         );
                         return None;
                     }
