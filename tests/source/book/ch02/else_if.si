@@ -1,14 +1,16 @@
-// Chapter 2: an `else` arm can be the next `if`. The chain selects the arm of the first true condition.
+// Chapter 2: an `else` arm can be the next `if`. The order of the conditions is their priority.
 // TOP Select()
 // BEGIN else_if
 module Select() domains() {
     input a: UInt[8];
     input b: UInt[8];
-    input mode: UInt[2];
+    input clear: Bool;
+    input take_b: Bool;
     output y: UInt[8];
-    y := if (mode == 0) { a } else if (mode == 1) { b } else { 0 };
+    y := if (clear) { 0 } else if (take_b) { b } else { a };
 }
 // END else_if
-// STEP in=(a 5 b 9 mode 0) out=(y 5)
-// STEP in=(a 5 b 9 mode 1) out=(y 9)
-// STEP in=(a 5 b 9 mode 2) out=(y 0)
+// STEP in=(a 5 b 9 clear false take_b false) out=(y 5)
+// STEP in=(a 5 b 9 clear false take_b true) out=(y 9)
+// STEP in=(a 5 b 9 clear true take_b false) out=(y 0)
+// STEP in=(a 5 b 9 clear true take_b true) out=(y 0)
