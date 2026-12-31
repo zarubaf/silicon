@@ -1,0 +1,30 @@
+// The package `base`: `first_valid` gives the data of the first valid item, with the OR of the flags. With no valid item, the data is that of the last item, and the flag is false. No item gives the zero of the type. The lengths are 5, 3, 2, 1, and 0.
+// TOP First()
+// DEPS ../../../../lib/base.deps
+import base as b;
+module First() domains() {
+    input items: [b::Valid[UInt[8]]; 5];
+    output five: b::Valid[UInt[8]];
+    output three: b::Valid[UInt[8]];
+    output two: b::Valid[UInt[8]];
+    output one: b::Valid[UInt[8]];
+    output none: b::Valid[UInt[8]];
+    five := b::first_valid(UInt[8], 5, items);
+    three := b::first_valid([items[0], items[1], items[2]]);
+    two := b::first_valid([items[0], items[1]]);
+    one := b::first_valid([items[0]]);
+    none := b::first_valid([b::Valid[UInt[8]]; 0]());
+}
+// STEP in=(items.0.data 10 items.0.valid false items.1.data 20 items.1.valid false items.2.data 30 items.2.valid false items.3.data 40 items.3.valid false items.4.data 50 items.4.valid false) out=(five.data 50 five.valid false none.data 0 none.valid false one.data 10 one.valid false three.data 30 three.valid false two.data 20 two.valid false)
+// STEP in=(items.0.data 10 items.0.valid true items.1.data 20 items.1.valid false items.2.data 30 items.2.valid false items.3.data 40 items.3.valid false items.4.data 50 items.4.valid false) out=(five.data 10 five.valid true none.data 0 none.valid false one.data 10 one.valid true three.data 10 three.valid true two.data 10 two.valid true)
+// STEP in=(items.0.data 10 items.0.valid false items.1.data 20 items.1.valid true items.2.data 30 items.2.valid false items.3.data 40 items.3.valid false items.4.data 50 items.4.valid false) out=(five.data 20 five.valid true none.data 0 none.valid false one.data 10 one.valid false three.data 20 three.valid true two.data 20 two.valid true)
+// STEP in=(items.0.data 10 items.0.valid false items.1.data 20 items.1.valid false items.2.data 30 items.2.valid true items.3.data 40 items.3.valid false items.4.data 50 items.4.valid false) out=(five.data 30 five.valid true none.data 0 none.valid false one.data 10 one.valid false three.data 30 three.valid true two.data 20 two.valid false)
+// STEP in=(items.0.data 10 items.0.valid false items.1.data 20 items.1.valid false items.2.data 30 items.2.valid false items.3.data 40 items.3.valid true items.4.data 50 items.4.valid false) out=(five.data 40 five.valid true none.data 0 none.valid false one.data 10 one.valid false three.data 30 three.valid false two.data 20 two.valid false)
+// STEP in=(items.0.data 10 items.0.valid false items.1.data 20 items.1.valid false items.2.data 30 items.2.valid false items.3.data 40 items.3.valid false items.4.data 50 items.4.valid true) out=(five.data 50 five.valid true none.data 0 none.valid false one.data 10 one.valid false three.data 30 three.valid false two.data 20 two.valid false)
+// STEP in=(items.0.data 10 items.0.valid false items.1.data 20 items.1.valid true items.2.data 30 items.2.valid true items.3.data 40 items.3.valid true items.4.data 50 items.4.valid true) out=(five.data 20 five.valid true none.data 0 none.valid false one.data 10 one.valid false three.data 20 three.valid true two.data 20 two.valid true)
+// STEP in=(items.0.data 10 items.0.valid false items.1.data 20 items.1.valid false items.2.data 30 items.2.valid true items.3.data 40 items.3.valid true items.4.data 50 items.4.valid true) out=(five.data 30 five.valid true none.data 0 none.valid false one.data 10 one.valid false three.data 30 three.valid true two.data 20 two.valid false)
+// STEP in=(items.0.data 10 items.0.valid false items.1.data 20 items.1.valid false items.2.data 30 items.2.valid false items.3.data 40 items.3.valid true items.4.data 50 items.4.valid true) out=(five.data 40 five.valid true none.data 0 none.valid false one.data 10 one.valid false three.data 30 three.valid false two.data 20 two.valid false)
+// STEP in=(items.0.data 10 items.0.valid false items.1.data 20 items.1.valid false items.2.data 30 items.2.valid false items.3.data 40 items.3.valid false items.4.data 50 items.4.valid true) out=(five.data 50 five.valid true none.data 0 none.valid false one.data 10 one.valid false three.data 30 three.valid false two.data 20 two.valid false)
+// STEP in=(items.0.data 10 items.0.valid true items.1.data 20 items.1.valid false items.2.data 30 items.2.valid true items.3.data 40 items.3.valid false items.4.data 50 items.4.valid true) out=(five.data 10 five.valid true none.data 0 none.valid false one.data 10 one.valid true three.data 10 three.valid true two.data 10 two.valid true)
+// STEP in=(items.0.data 10 items.0.valid false items.1.data 20 items.1.valid true items.2.data 30 items.2.valid false items.3.data 40 items.3.valid true items.4.data 50 items.4.valid false) out=(five.data 20 five.valid true none.data 0 none.valid false one.data 10 one.valid false three.data 20 three.valid true two.data 20 two.valid true)
+// STEP in=(items.0.data 10 items.0.valid true items.1.data 20 items.1.valid true items.2.data 30 items.2.valid true items.3.data 40 items.3.valid true items.4.data 50 items.4.valid true) out=(five.data 10 five.valid true none.data 0 none.valid false one.data 10 one.valid true three.data 10 three.valid true two.data 10 two.valid true)
