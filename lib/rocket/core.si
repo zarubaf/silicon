@@ -195,21 +195,21 @@ fn imm_gen(sel: decode::ImmSel, inst: isa::InstructionWord) -> config::XWord {
     let b30_20 = match (sel) { decode::ImmSel::U => inst[30:20], _ => fill };
     let b19_12 = match (sel) {
         decode::ImmSel::U => inst[19:12],
-        decode::ImmSel::UJ => inst[19:12],
+        decode::ImmSel::Uj => inst[19:12],
         _ => fill[7:0],
     };
     let b11 = match (sel) {
         decode::ImmSel::U => false,
         decode::ImmSel::Z => false,
-        decode::ImmSel::UJ => inst[20],
-        decode::ImmSel::SB => inst[7],
+        decode::ImmSel::Uj => inst[20],
+        decode::ImmSel::Sb => inst[7],
         _ => sign,
     };
     let b10_5 = match (sel) { decode::ImmSel::U => 0, decode::ImmSel::Z => 0, _ => inst[30:25] };
     let b4_1 = match (sel) {
         decode::ImmSel::U => 0,
         decode::ImmSel::S => inst[11:8],
-        decode::ImmSel::SB => inst[11:8],
+        decode::ImmSel::Sb => inst[11:8],
         decode::ImmSel::Z => inst[19:16],
         _ => inst[24:21],
     };
@@ -530,10 +530,10 @@ pub module Rocket() {
     // The memory stage.
     let mem_pc_valid = mem_reg.valid || mem_reg.replay || mem_reg.xcpt_interrupt;
     let mem_br_offset = if (mem_ctrl.branch && mem_reg.br_taken) {
-        imm_gen(decode::ImmSel::SB, mem_reg.inst)
+        imm_gen(decode::ImmSel::Sb, mem_reg.inst)
     } else {
         if (mem_ctrl.jal) {
-            imm_gen(decode::ImmSel::UJ, mem_reg.inst)
+            imm_gen(decode::ImmSel::Uj, mem_reg.inst)
         } else {
             inst_bytes(mem_reg.rvc)
         }

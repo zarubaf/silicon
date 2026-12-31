@@ -28,9 +28,9 @@ pub enum Alu2Sel: UInt[3] {
 // 5-bit immediate of a CSR instruction). The codes 6 and 7 have no variant.
 pub enum ImmSel: UInt[3] {
     S = 0,
-    SB = 1,
+    Sb = 1,
     U = 2,
-    UJ = 3,
+    Uj = 3,
     I = 4,
     Z = 5,
 }
@@ -150,7 +150,7 @@ const BRANCH: IntCtrlSigs = IntCtrlSigs {
     rxs1: true,
     sel_alu2: Alu2Sel::Rs2,
     sel_alu1: Alu1Sel::Rs1,
-    sel_imm: ImmSel::SB,
+    sel_imm: ImmSel::Sb,
     alu_dw: true,
     ..LEGAL
 };
@@ -309,7 +309,7 @@ fn decode_table() -> [DecodeRow; DECODE_ROWS] {
             jal: true,
             sel_alu2: Alu2Sel::Size,
             sel_alu1: Alu1Sel::Pc,
-            sel_imm: ImmSel::UJ,
+            sel_imm: ImmSel::Uj,
             alu_dw: true,
             wxd: true,
             ..LEGAL
