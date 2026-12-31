@@ -994,6 +994,25 @@ fn an_else_if_chain_has_the_height_of_the_nested_form() {
         first_error_64(&format!("const X: T = {chain};")),
         Some((Code::S001, 1, 14))
     );
+    // A nested form of N levels has the height error too. From N + 1 levels, and inside other
+    // brackets, it passes the bracket depth where the chain parses.
+    let (_, nested) = else_ifs(64);
+    assert_eq!(
+        first_error_64(&format!("const X: T = {nested};")),
+        Some((Code::S001, 1, 14))
+    );
+    let (_, nested) = else_ifs(65);
+    assert_eq!(
+        first_error_64(&format!("const X: T = {nested};")),
+        Some((Code::S001, 1, 1297))
+    );
+    let (chain, nested) = else_ifs(63);
+    let parens = |e: &str| format!("const X: T = {}{e}{};", "(".repeat(62), ")".repeat(62));
+    assert_eq!(first_error_64(&parens(&chain)), None);
+    assert_eq!(
+        first_error_64(&parens(&nested)),
+        Some((Code::S001, 1, 119))
+    );
     let max = DEFAULT_SYNTAX_DEPTH;
     let (chain, nested) = else_ifs(4000);
     assert_eq!(
