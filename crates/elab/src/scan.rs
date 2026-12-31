@@ -17,8 +17,8 @@ use crate::int::Int;
 use crate::names::Sym;
 use parse::NestedStack;
 use parse::ast::{
-    Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, NodeId, Pattern, PortForm, Pos, RecordEntry,
-    Stmt, TypeExpr,
+    Arm, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, NodeId, Pattern, PortForm, Pos,
+    RecordEntry, Stmt, TypeExpr,
 };
 use resolve::{DeclId, Kind, Resolved, ResolvedExpr, Target};
 use std::collections::{BTreeMap, BTreeSet};
@@ -462,6 +462,14 @@ impl Walk<'_> {
         self.ty(ret, depth);
     }
 
+    /// The patterns of an arm, then its value. True when the value holds a call.
+    fn arm(&mut self, arm: &Arm, depth: usize) -> bool {
+        for pat in &arm.pats {
+            self.pattern(pat);
+        }
+        self.expr(&arm.value, depth)
+    }
+
     /// The value of the literal of a pattern, and the symbols of its binders.
     fn pattern(&mut self, pat: &Pattern) {
         match pat {
@@ -621,8 +629,7 @@ impl Walk<'_> {
             Expr::Match { scrut, arms, .. } => {
                 let mut calls = self.expr(scrut, d);
                 for arm in arms {
-                    self.pattern(&arm.pat);
-                    calls |= self.expr(&arm.value, d);
+                    calls |= self.arm(arm, d);
                 }
                 calls
             }

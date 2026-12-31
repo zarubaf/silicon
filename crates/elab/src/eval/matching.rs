@@ -111,7 +111,7 @@ impl Evaluator<'_> {
             return fail(Code::S021, pos, format!("the `match` has no arm {j}"));
         };
         if let Some(bits) = bits {
-            let binders = self.binder_tys(t, &arm.pat)?;
+            let binders = self.arm_binders(t, &arm.pats)?;
             self.bind_binders(&Payload::Static(bits), binders)?;
         }
         self.eval(&arm.value)
@@ -250,21 +250,23 @@ impl Evaluator<'_> {
         }
     }
 
-    /// The arm checks of the arm `i` with the pattern `pat` (section 5.6): steps 1 to 3
+    /// The arm checks of the pattern `pat` of the arm `i` (section 5.6): steps 1 to 3
     /// (`pattern_key`), then these steps:
     ///
     /// 4. The coverage share `1 + log + s` of a pattern that is not `_` (section 5.4). `log` is
-    ///    `floor(log2 n)`, with `n` the number of the arms that are not `_` in the syntax.
+    ///    `floor(log2 n)`, with `n` the number of the patterns that are not `_` in the syntax.
     /// 5. An arm after `_` is `S021`. Then a key in the map is a second match (`S021`, with the
-    ///    position of the first arm), else the key goes into the map. The insert makes up to
+    ///    position of the first pattern), else the key goes into the map. The insert makes up to
     ///    `1 + log` compares: a log factor above its share (section 5.4).
+    ///
+    /// The result is the key of `pat`, none for `_`.
     fn cover_arm(
         &mut self,
         (t, log, tag_size): (TyId, u32, u64),
         cover: &mut Cover,
         i: usize,
         pat: &Pattern,
-    ) -> Res<()> {
+    ) -> Res<Option<Int>> {
         let (qp, key, s) = self.pattern_key(t, tag_size, pat)?;
         if key.is_some() {
             self.charge(qp, 1 + u128::from(log) + u128::from(s))?;
@@ -278,10 +280,9 @@ impl Evaluator<'_> {
                     .to_owned(),
             );
         }
-        cover.arms.push(key.clone());
         let Some(k) = key else {
             cover.wild = Some((i, qp));
-            return Ok(());
+            return Ok(None);
         };
         if let Some((_, b)) = cover.keys.get(&k) {
             return fail(
@@ -298,8 +299,8 @@ impl Evaluator<'_> {
         }
         #[cfg(test)]
         crate::counters::add(crate::counters::Count::Covered, 1);
-        cover.keys.insert(k, (i, qp));
-        Ok(())
+        cover.keys.insert(k.clone(), (i, qp));
+        Ok(Some(k))
     }
 
     /// The source text of the variant `j` of the enum item `i` in the `S021` texts (section
@@ -396,15 +397,17 @@ impl Evaluator<'_> {
         Ok(())
     }
 
-    /// The arm checks of the arms `arms` of a `match` at `pos` with the scrutinee type `t`, in
-    /// arm order (`cover_arm`), then its coverage check (`cover_check`). They all run before an
-    /// arm evaluates (section 5.6). The result is the ordered map.
+    /// The arm checks of the patterns of the arms `arms` of a `match` at `pos` with the scrutinee
+    /// type `t`, in arm order and in list order (`cover_arm`), then its coverage check
+    /// (`cover_check`). They all run before an arm evaluates (section 5.6). The result is the
+    /// ordered map.
     fn match_arms(&mut self, pos: Pos, t: TyId, arms: &[Arm]) -> Res<Cover> {
         #[cfg(test)]
         crate::counters::searched(arms.len() as u64);
         let others = arms
             .iter()
-            .filter(|a| !matches!(a.pat, Pattern::Wild { .. }))
+            .flat_map(|a| &a.pats)
+            .filter(|p| !matches!(p, Pattern::Wild { .. }))
             .count();
         let log = others.checked_ilog2().unwrap_or(0);
         let tag_size = self
@@ -413,7 +416,13 @@ impl Evaluator<'_> {
             .map_or(1, |widths| width_size(widths.tag));
         let mut cover = Cover::default();
         for (i, arm) in arms.iter().enumerate() {
-            self.cover_arm((t, log, tag_size), &mut cover, i, &arm.pat)?;
+            let mut keys = Vec::new();
+            for pat in &arm.pats {
+                if let Some(k) = self.cover_arm((t, log, tag_size), &mut cover, i, pat)? {
+                    keys.push(k);
+                }
+            }
+            cover.arms.push(keys);
         }
         self.cover_check(pos, t, &cover)?;
         Ok(cover)
@@ -452,6 +461,15 @@ impl Evaluator<'_> {
                 out.push(Binder { name, ty: *u, off });
             }
             off = off.saturating_add(self.tys.meta(*u).width.to_u64().unwrap_or(u64::MAX));
+        }
+        Ok(out)
+    }
+
+    /// The binders of the patterns `pats` of an arm, in list order (`binder_tys`).
+    fn arm_binders<'p>(&self, t: TyId, pats: &'p [Pattern]) -> Res<Vec<Binder<'p>>> {
+        let mut out = Vec::new();
+        for pat in pats {
+            out.extend(self.binder_tys(t, pat)?);
         }
         Ok(out)
     }
@@ -582,11 +600,11 @@ impl Evaluator<'_> {
         crate::counters::searched(2 * arms.len() as u64);
         let (sel, payload) = self.scrut_parts(sp, t, d)?;
         let keys = &cover.arms;
-        let others = keys.iter().flatten().count() as u64;
+        let others = keys.iter().map(Vec::len).sum::<usize>() as u64;
         let sel = self.mark(pos, others, sel)?;
         let mut binders = Vec::with_capacity(arms.len());
         for arm in arms {
-            binders.push(self.binder_tys(t, &arm.pat)?);
+            binders.push(self.arm_binders(t, &arm.pats)?);
         }
         let payload = match payload {
             Payload::Hw(h) => {
@@ -696,16 +714,19 @@ impl Evaluator<'_> {
         &mut self,
         pos: Pos,
         sel: HwId,
-        keys: &[Option<Int>],
+        keys: &[Vec<Int>],
         leaves: u64,
     ) -> Res<Vec<HwId>> {
         #[cfg(test)]
         crate::counters::searched(keys.len() as u64);
-        let wild = keys.iter().any(Option::is_none);
+        let wild = keys.iter().any(Vec::is_empty);
         let uses = leaves.saturating_add(u64::from(wild));
         let sel_ty = self.graph.ty(sel);
         let mut selects = Vec::new();
-        for k in keys.iter().flatten() {
+        for ks in keys.iter().filter(|ks| !ks.is_empty()) {
+            let [k] = ks.as_slice() else {
+                return fail(Code::S010, pos, "an arm has no select".to_owned());
+            };
             let key = self.key_lit(pos, &sel_ty, k)?;
             let eq = self
                 .graph
@@ -723,9 +744,10 @@ impl Evaluator<'_> {
         let mut next = selects.iter();
         let mut selected = Vec::with_capacity(keys.len());
         for key in keys {
-            let s = match (key, rest) {
-                (Some(_), _) => next.next().copied(),
-                (None, r) => r,
+            let s = if key.is_empty() {
+                rest
+            } else {
+                next.next().copied()
             };
             let Some(s) = s else {
                 return fail(Code::S010, pos, "an arm has no select".to_owned());
@@ -736,7 +758,7 @@ impl Evaluator<'_> {
     }
 
     /// Steps 3 to 6 of a hardware `match` at `pos` (section 5.4). `sel` is the selector leaf with
-    /// its mark, `keys` the key of each arm in arm order (none for `_`), and `outs` the arm
+    /// its mark, `keys` the keys of each arm in arm order (empty for `_`), and `outs` the arm
     /// values:
     ///
     /// 3. The arm types join as the elements of an array literal, with the join charge (`S010`
@@ -759,7 +781,7 @@ impl Evaluator<'_> {
         &mut self,
         pos: Pos,
         sel: HwId,
-        keys: &[Option<Int>],
+        keys: &[Vec<Int>],
         outs: Vec<Out>,
         spots: Vec<Pos>,
     ) -> Res<Val> {

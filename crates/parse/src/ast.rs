@@ -481,10 +481,11 @@ pub enum Pattern {
     },
 }
 
-/// An arm of a `match`: a pattern and its expression.
+/// An arm of a `match`: a list of patterns and its expression (ADR 0054). The parser makes a
+/// list of one pattern.
 #[cfg_attr(test, derive(Clone, Debug, PartialEq, Eq))]
 pub struct Arm {
-    pub pat: Pattern,
+    pub pats: Vec<Pattern>,
     pub value: Expr,
 }
 

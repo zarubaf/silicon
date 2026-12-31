@@ -10,13 +10,13 @@ use parse::ast::Pos;
 use std::collections::BTreeMap;
 
 /// The ordered map of a `match`: each key to its first arm and the position of its pattern.
-/// `wild` is the first arm `_` and its position. `arms` holds the key of each arm in arm order,
-/// none for `_`, for the selects of a hardware scrutinee.
+/// `wild` is the first arm `_` and its position. `arms` holds the keys of each arm in arm order,
+/// in list order, and an empty list for `_`, for the selects of a hardware scrutinee.
 #[derive(Default)]
 pub(crate) struct Cover {
     pub keys: BTreeMap<Int, (usize, Pos)>,
     pub wild: Option<(usize, Pos)>,
-    pub arms: Vec<Option<Int>>,
+    pub arms: Vec<Vec<Int>>,
 }
 
 impl Cover {

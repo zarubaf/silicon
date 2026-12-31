@@ -241,8 +241,20 @@ fn expr(e: &Expr, ctx: u8, out: &mut String) {
     }
 }
 
+/// An arm: its patterns with ` | ` between two, then `=>` and its value (Lean `Arm.print`).
 fn arm(a: &Arm, out: &mut String) {
-    match &a.pat {
+    for (i, p) in a.pats.iter().enumerate() {
+        if i > 0 {
+            out.push_str(" | ");
+        }
+        pattern(p, out);
+    }
+    out.push_str(" => ");
+    expr(&a.value, 0, out);
+}
+
+fn pattern(p: &Pattern, out: &mut String) {
+    match p {
         Pattern::Wild { .. } => out.push('_'),
         Pattern::Int { neg, value, .. } => {
             if *neg {
@@ -272,8 +284,6 @@ fn arm(a: &Arm, out: &mut String) {
             }
         }
     }
-    out.push_str(" => ");
-    expr(&a.value, 0, out);
 }
 
 fn fn_type(params: &[FnParam], ret: &TypeExpr, out: &mut String) {
