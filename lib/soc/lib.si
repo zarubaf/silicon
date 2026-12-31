@@ -5,10 +5,6 @@
 import base as b;
 import tilelink as tl;
 
-comptime fn max(x: Nat, y: Nat) -> Nat {
-    return if (x > y) { x } else { y };
-}
-
 // The largest transfer in bytes of each operation, and 0 for an operation that a side does not do.
 // `block` is an `Acquire` that a client sends or a manager takes, or a `Probe` that a client takes.
 pub struct Sizes {
@@ -36,10 +32,13 @@ pub comptime fn atomic(n: Nat) -> Sizes {
 // The largest transfer of the operations that set the size width. As in rocket-chip, `Intent`
 // does not count.
 pub comptime fn largest(s: Sizes) -> Nat {
-    return max(max(max(s.get, s.put_full), max(s.put_partial, s.arithmetic)), max(s.logical, s.block));
+    let low = b::max(b::max(s.get, s.put_full), b::max(s.put_partial, s.arithmetic));
+    return b::max(low, b::max(s.logical, s.block));
 }
 comptime fn wider(x: Sizes, y: Sizes) -> Sizes {
-    return Sizes(max(x.get, y.get), max(x.put_full, y.put_full), max(x.put_partial, y.put_partial), max(x.arithmetic, y.arithmetic), max(x.logical, y.logical), max(x.intent, y.intent), max(x.block, y.block));
+    return Sizes(b::max(x.get, y.get), b::max(x.put_full, y.put_full),
+        b::max(x.put_partial, y.put_partial), b::max(x.arithmetic, y.arithmetic),
+        b::max(x.logical, y.logical), b::max(x.intent, y.intent), b::max(x.block, y.block));
 }
 // An operation that the client sends and the manager takes.
 comptime fn common(c: Sizes, m: Sizes) -> Bool {
@@ -225,9 +224,9 @@ pub struct Link {
 pub comptime fn params(l: Link) -> tl::Params {
     let mut top = 0;
     comptime for i in 0..l.up.ranges.len() {
-        top = max(top, l.up.ranges[i].base + l.up.ranges[i].size);
+        top = b::max(top, l.up.ranges[i].base + l.up.ranges[i].size);
     }
-    let transfer = max(1, max(largest(l.down.supports), largest(l.up.supports)));
+    let transfer = b::max(1, b::max(largest(l.down.supports), largest(l.up.supports)));
     let cached = l.down.supports.block > 0 && l.up.supports.block > 0;
     return tl::Params(b::index_width(top), l.up.beat * 8, b::index_width(l.down.end), b::index_width(l.up.sinks), b::index_width(b::log2_ceil(transfer) + 1), cached);
 }
@@ -265,7 +264,7 @@ comptime fn block_end(sizes: List[Nat]) -> Nat {
     let starts = blocks(sizes);
     let mut end = 0;
     comptime for i in 0..sizes.len() {
-        end = max(end, starts[i] + sizes[i]);
+        end = b::max(end, starts[i] + sizes[i]);
     }
     return end;
 }
@@ -289,7 +288,7 @@ comptime fn down_of(n: Node, ins: List[Down]) -> Down {
     comptime if (n.kind == CLIENT) {
         let mut end = 0;
         comptime for i in 0..n.ids.len() {
-            end = max(end, n.ids[i].end);
+            end = b::max(end, n.ids[i].end);
             comptime for j in i + 1..n.ids.len() {
                 let x = n.ids[i];
                 let y = n.ids[j];
@@ -339,7 +338,7 @@ comptime fn up_of(n: Node, outs: List[Up]) -> Up {
             comptime for j in 0..outs[i].ranges.len() {
                 ranges.push(outs[i].ranges[j]);
             }
-            beat = max(beat, outs[i].beat);
+            beat = b::max(beat, outs[i].beat);
             sinks.push(outs[i].sinks);
             supports = wider(supports, outs[i].supports);
         }
@@ -362,8 +361,8 @@ comptime fn up_of(n: Node, outs: List[Up]) -> Up {
     }
     comptime if (n.kind == ATOMICS && u.supports.get > 0 && u.supports.put_full > 0) {
         // The adapter makes the atomic operations of one beat from a `Get` and a `PutFullData`.
-        u.supports.arithmetic = max(u.supports.arithmetic, u.beat);
-        u.supports.logical = max(u.supports.logical, u.beat);
+        u.supports.arithmetic = b::max(u.supports.arithmetic, u.beat);
+        u.supports.logical = b::max(u.supports.logical, u.beat);
     }
     return u;
 }
