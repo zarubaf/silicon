@@ -409,8 +409,10 @@ pub module Rocket() {
     let id_csr_ren = sets_or_clears(id_ctrl.csr) && id_raddr[0] == 0;
     let id_csr = if (id_system_insn && id_ctrl.mem_val) {
         csr::CSRCommand::None
+    } else if (id_csr_ren) {
+        csr::CSRCommand::Read
     } else {
-        if (id_csr_ren) { csr::CSRCommand::Read } else { id_ctrl.csr }
+        id_ctrl.csr
     };
     let id_csr_flush = id_system_insn || (id_csr_en && !id_csr_ren && id_csr_decode.write_flush);
     let write_illegal = !id_csr_ren && id_csr_decode.write_illegal;
@@ -514,12 +516,10 @@ pub module Rocket() {
     let mem_pc_valid = mem_reg.valid || mem_reg.replay || mem_reg.xcpt_interrupt;
     let mem_br_offset = if (mem_ctrl.branch && mem_reg.br_taken) {
         imm_gen(decode::ImmSel::Sb, mem_reg.inst)
+    } else if (mem_ctrl.jal) {
+        imm_gen(decode::ImmSel::Uj, mem_reg.inst)
     } else {
-        if (mem_ctrl.jal) {
-            imm_gen(decode::ImmSel::Uj, mem_reg.inst)
-        } else {
-            inst_bytes(mem_reg.rvc)
-        }
+        inst_bytes(mem_reg.rvc)
     };
     let mem_br_target = mem_reg.pc +% mem_br_offset;
     let mem_npc_full = if (mem_ctrl.jalr) { mem_reg.wdata } else { mem_br_target };
@@ -527,8 +527,10 @@ pub module Rocket() {
     let mem_npc = mem_npc_full[config::XLEN - 1:1] ## false;
     let mem_wrong_npc = if (ex_pc_valid) {
         mem_npc != ex_reg.pc
+    } else if (ibuf.inst.valid || imem_back.resp.valid) {
+        mem_npc != ibuf.pc
     } else {
-        if (ibuf.inst.valid || imem_back.resp.valid) { mem_npc != ibuf.pc } else { true }
+        true
     };
     let mem_npc_misaligned = !misa.c && mem_npc[1];
     let mem_int_wdata = if (!mem_reg.xcpt && (mem_ctrl.jalr != mem_npc_misaligned)) {
@@ -612,12 +614,12 @@ pub module Rocket() {
     let rf_waddr = if (ll_wen) { ll_waddr } else { wb_waddr };
     let rf_wdata = if (dmem_resp_valid && dmem_resp_xpu) {
         dmem_resp.data.data
+    } else if (ll_wen) {
+        ll_wdata
+    } else if (csr::is_command(wb_ctrl.csr)) {
+        csr.rw_rdata
     } else {
-        if (ll_wen) {
-            ll_wdata
-        } else {
-            if (csr::is_command(wb_ctrl.csr)) { csr.rw_rdata } else { wb_reg.wdata }
-        }
+        wb_reg.wdata
     };
     rf := b::update(rf, ~rf_waddr, rf_wdata, rf_wen && rf_waddr != 0);
 
@@ -883,8 +885,10 @@ pub module Rocket() {
     // The outputs.
     let imem_req_pc = if (wb_xcpt.valid || csr.eret) {
         csr.evec
+    } else if (replay_wb) {
+        wb_reg.pc
     } else {
-        if (replay_wb) { wb_reg.pc } else { mem_npc }
+        mem_npc
     };
     imem := ToFrontend {
         might_request: imem_might_request_reg,

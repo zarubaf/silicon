@@ -372,11 +372,7 @@ pub module Error(comptime P: Params) {
     opcode := if (taken) { error_opcode(request.opcode) } else { opcode };
     size := if (taken) { request.size } else { size };
     source := if (taken) { request.source } else { source };
-    busy := if (taken) {
-        true
-    } else {
-        if (d_fire && d_beat.last) { false } else { busy }
-    };
+    busy := if (taken) { true } else if (d_fire && d_beat.last) { false } else { busy };
     in_a_ready := !busy;
     in_d := b::Valid[D[P]](D[P](opcode, 0, size, source, 0, true, 0, data), busy);
 }

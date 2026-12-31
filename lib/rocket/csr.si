@@ -1185,8 +1185,10 @@ pub module CSRFile() {
     };
     let cause = if (insn_call) {
         isa::cause(call)
+    } else if (insn_break) {
+        isa::cause(isa::Exception::Breakpoint)
     } else {
-        if (insn_break) { isa::cause(isa::Exception::Breakpoint) } else { exception.data.cause }
+        exception.data.cause
     };
     let cause_is_interrupt = reinterpret(McauseBits, cause).interrupt;
     let cause_lsbs = cause[7:0];
@@ -1307,12 +1309,12 @@ pub module CSRFile() {
     let tval = if (insn_break) { epc } else { exception.data.tval };
     let debug_cause = if (data.reg_single_stepped) {
         DebugCause::Step
+    } else if (cause_debug_int) {
+        DebugCause::HaltRequest
+    } else if (cause_debug_trigger) {
+        DebugCause::Trigger
     } else {
-        if (cause_debug_int) {
-            DebugCause::HaltRequest
-        } else {
-            if (cause_debug_trigger) { DebugCause::Trigger } else { DebugCause::Ebreak }
-        }
+        DebugCause::Ebreak
     };
     // WFI wakes on an interrupt that `mie` enables, also with `mstatus.MIE` clear, on a halt
     // request, and on an exception.
