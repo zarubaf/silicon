@@ -298,7 +298,7 @@ impl Ids {
             Expr::Match { scrut, arms, .. } => {
                 self.expr(scrut);
                 for arm in arms {
-                    if let Pattern::Variant { binders, .. } = &arm.pat {
+                    if let Pattern::Variant { binders, .. } = &arm.pats[0] {
                         for binder in binders.iter().flatten() {
                             self.ident(binder);
                         }
@@ -2047,7 +2047,7 @@ fn a_variant_pattern_names_its_variant_and_a_binder_is_a_local() {
     else {
         panic!("expected a match")
     };
-    let Pattern::Variant { ty, binders, .. } = &arms[0].pat else {
+    let Pattern::Variant { ty, binders, .. } = &arms[0].pats[0] else {
         panic!("expected a variant pattern")
     };
     assert_eq!(r.variant(ty.id), Some(VariantRef { item: 0, index: 2 }));
@@ -2153,7 +2153,7 @@ fn a_binder_of_an_expression_has_its_own_declaration() {
     let Expr::Match { arms, .. } = expr.expr() else {
         panic!("expected a match")
     };
-    let Pattern::Variant { binders, .. } = &arms[0].pat else {
+    let Pattern::Variant { binders, .. } = &arms[0].pats[0] else {
         panic!("expected a variant pattern")
     };
     let binder = binders[0].as_ref().unwrap();

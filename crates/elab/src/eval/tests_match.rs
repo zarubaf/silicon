@@ -388,7 +388,7 @@ fn the_walk_compares_the_static_parts_of_the_arms() {
         };
         let arms = vec![arm(a), arm(b)];
         ev.fuel = crate::ops::Fuel::new(1000);
-        let keys = [Some(Int::from_u64(1)), None];
+        let keys = [vec![Int::from_u64(1)], Vec::new()];
         match ev.match_join(at, sel, &keys, arms, vec![at, at]) {
             Ok(_) => format!("hardware {}", 1000 - ev.fuel.left()),
             Err(super::Stop::Error(error)) => {
