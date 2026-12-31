@@ -680,7 +680,7 @@ fn binder_of_top(file: &resolve::Resolved) -> (resolve::ResolvedExpr, resolve::D
     let Expr::Match { arms, .. } = top.expr() else {
         panic!("the top expression is a match");
     };
-    let Pattern::Variant { binders, .. } = &arms[0].pat else {
+    let Pattern::Variant { binders, .. } = &arms[0].pats[0] else {
         panic!("the first arm has a variant pattern");
     };
     let x = binders[0].as_ref().unwrap();
