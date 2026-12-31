@@ -208,3 +208,19 @@ pub fn all(comptime N: Nat, flags: [Bool; N]) -> Bool {
     }
     return result;
 }
+
+// The data of the first valid item, with the OR of the flags. With no valid item, the data is that
+// of the last item, as the Chisel `PriorityMux` gives it. No item gives the zero of the type, and
+// the flag is false.
+pub fn first_valid(comptime T: Type, comptime N: Nat, items: [Valid[T]; N]) -> Valid[T] {
+    comptime if (N == 0) {
+        return Valid[T](T(), false);
+    }
+    let mut data = [T; N]();
+    let mut flags = [Bool; N]();
+    comptime for i in 0..N {
+        data[i] = items[i].data;
+        flags[i] = items[i].valid;
+    }
+    return first_set(T, N, data, flags);
+}
