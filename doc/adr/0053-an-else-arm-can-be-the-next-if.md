@@ -1,6 +1,6 @@
 # 53. An `else` arm can be the next `if`: `if (a) { x } else if (b) { y } else { z }`
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-31
 
 ## Context
