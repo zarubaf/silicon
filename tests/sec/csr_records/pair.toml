@@ -1,6 +1,7 @@
 # The flat `CSRFile` of f424c2ab, frozen in `csr_flat.si`, against the `CSRFile` of the package,
 # with the package directory as the root of the subject. The `port` lines of the map pair each
-# port, and the `shared` lines pair each register leaf.
+# port but the 21 constant outputs of the reference, which `constant` lines claim, and the `shared`
+# lines pair each register leaf.
 map = "map.txt"
 
 [reference]
