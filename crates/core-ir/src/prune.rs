@@ -1,27 +1,68 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The live registers and `let` bindings of one module (spec section 7.3).
+//! The core-to-core pass that drops the dead registers and `let` bindings of
+//! each module (core IR spec, section 7.3). An optimization is a pass of
+//! this form (ADR 0011), and LEC checks it: `silicon lower` lowers the design
+//! after the pass, and the Lean reference lowers it before the pass.
 //!
 //! A value is live when an output, an instance input, or a memory write port
 //! reads it, also through other registers and bindings. The core IR has no
 //! other observable effect. A register whose only readers are dead, itself
-//! included, cannot change an output, so the lowering drops it. Thus a ring
-//! of registers that only read each other is dead too.
+//! included, cannot change an output, so the pass drops it. Thus a ring of
+//! registers that only read each other is dead too.
 //!
 //! The lowering gives each `read` form one port of its memory, and the Lean
 //! reference lowering gives it the same port. A register or a binding that
 //! holds a `read` form thus stays, so the memory configurations do not change.
 
-use core_ir::typed::{Expr, Module};
+use std::collections::BTreeSet;
+
+use crate::ast::{self, Item, Stmt};
+use crate::typed::{self, Expr, Module};
+
+/// The design `raw` without the dead registers and bindings of each module.
+/// `design` is the checked form of `raw`, so the result passes the checker.
+#[must_use]
+pub fn prune(raw: &ast::Design, design: &typed::Design) -> ast::Design {
+    let mut out = raw.clone();
+    for item in &mut out.items {
+        let Item::Module(m) = item else { continue };
+        let Some(module) = design.modules().iter().find(|t| t.name() == m.name.text) else {
+            continue;
+        };
+        let live = Live::of(module);
+        let dead_regs: BTreeSet<&str> = module
+            .regs()
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| !live.reg(i))
+            .map(|(_, r)| r.name.as_str())
+            .collect();
+        let dead_lets: BTreeSet<&str> = module
+            .lets()
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| !live.binding(i))
+            .map(|(_, l)| l.name.as_str())
+            .collect();
+        m.stmts.retain(|stmt| match stmt {
+            Stmt::Reg { name, .. } => !dead_regs.contains(name.text.as_str()),
+            Stmt::Next { reg, .. } => !dead_regs.contains(reg.text.as_str()),
+            Stmt::Let { name, .. } => !dead_lets.contains(name.text.as_str()),
+            _ => true,
+        });
+    }
+    out
+}
 
 /// The liveness of the registers and the bindings of one module, by index.
-pub(crate) struct Live {
+struct Live {
     regs: Vec<bool>,
     lets: Vec<bool>,
 }
 
 impl Live {
     /// The live registers and bindings of `module`.
-    pub(crate) fn of(module: &Module) -> Live {
+    fn of(module: &Module) -> Live {
         let mut live = Live {
             regs: vec![false; module.regs().len()],
             lets: vec![false; module.lets().len()],
@@ -70,12 +111,12 @@ impl Live {
     }
 
     /// True if the register of index `index` is live.
-    pub(crate) fn reg(&self, index: usize) -> bool {
+    fn reg(&self, index: usize) -> bool {
         self.regs[index]
     }
 
     /// True if the binding of index `index` is live.
-    pub(crate) fn binding(&self, index: usize) -> bool {
+    fn binding(&self, index: usize) -> bool {
         self.lets[index]
     }
 
@@ -118,8 +159,8 @@ fn has_read(expr: &Expr) -> bool {
 mod tests {
     use std::error::Error;
 
-    use core_ir::check::check;
-    use core_ir::text::parse;
+    use crate::check::check;
+    use crate::text::{parse, print};
 
     use super::*;
 
@@ -222,6 +263,63 @@ mod tests {
     (next r (read m (const 1 0))) (next s r)
     (assign q a)");
         assert_eq!(live(&src)?, (vec!["r".to_owned()], vec![]));
+        Ok(())
+    }
+
+    #[test]
+    fn a_register_that_only_a_reset_pair_reads_stays() -> Result<(), Box<dyn Error>> {
+        let src = top("    (reg r (bits 1) clk) (reg v (bits 4) clk)
+    (reg out (bits 4) clk (reset sync r v))
+    (next r (mux en (const 1 1) r)) (next v (mux en a v)) (next out a)
+    (assign q out)");
+        assert_eq!(
+            live(&src)?,
+            (
+                vec!["out".to_owned(), "r".to_owned(), "v".to_owned()],
+                vec![]
+            )
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_register_that_only_an_enable_reads_stays() -> Result<(), Box<dyn Error>> {
+        let src = top("    (reg gate (bits 1) clk) (reg out (bits 4) clk)
+    (next gate (mux en (const 1 1) gate)) (next out (mux gate a out))
+    (assign q out)");
+        assert_eq!(
+            live(&src)?,
+            (vec!["gate".to_owned(), "out".to_owned()], vec![])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_register_that_a_chain_of_bindings_reads_stays() -> Result<(), Box<dyn Error>> {
+        let src = top("    (reg r (bits 4) clk)
+    (let l1 (bits 4) (add r a)) (let l2 (bits 4) (xor l1 a))
+    (next r (mux en a r))
+    (assign q l2)");
+        assert_eq!(
+            live(&src)?,
+            (vec!["r".to_owned()], vec!["l1".to_owned(), "l2".to_owned()])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_pass_drops_the_dead_statements_and_its_result_checks() -> Result<(), Box<dyn Error>> {
+        let src = top("    (reg hold (bits 4) clk) (reg out (bits 4) clk)
+    (let held (bits 4) (mux en a hold))
+    (next hold held) (next out a)
+    (assign q out)");
+        let raw = parse(&src).map_err(|d| d.to_string())?;
+        let design = check(&raw).map_err(|d| d.to_string())?;
+        let pruned = prune(&raw, &design);
+        check(&pruned).map_err(|d| d.to_string())?;
+        let text = print(&pruned);
+        assert!(!text.contains("hold") && !text.contains("held"), "{text}");
+        assert!(text.contains("out"), "{text}");
         Ok(())
     }
 }

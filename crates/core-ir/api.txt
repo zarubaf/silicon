@@ -24,6 +24,7 @@ fn core_ir::gen::events
 fn core_ir::gen::inputs
 fn core_ir::gen::lines
 fn core_ir::gen::resets
+fn core_ir::prune::prune
 fn core_ir::text::canonicalize
 fn core_ir::text::is_keyword
 fn core_ir::text::parse
@@ -98,6 +99,7 @@ mod core_ir::deps
 mod core_ir::diag
 mod core_ir::gen
 mod core_ir::interp
+mod core_ir::prune
 mod core_ir::text
 mod core_ir::typed
 mod core_ir::vectors
