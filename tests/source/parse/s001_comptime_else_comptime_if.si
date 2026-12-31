@@ -5,7 +5,7 @@ module M(comptime N: Nat) domains() {
     comptime if (N == 0) {
         y := a;
     // expected-error S001 @+2
-    // expected-message: an `else` arm is a block, and the language has no `else if`; write `else { comptime if (c) { ... } }`
+    // expected-message: the `else` of a `comptime if` is a block; write `else { comptime if (c) { ... } }`
     } else comptime if (N == 1) {
         y := a +% 1;
     }

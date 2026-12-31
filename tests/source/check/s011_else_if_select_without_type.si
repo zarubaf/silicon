@@ -1,0 +1,11 @@
+// S011: a chain of static integers is one select of integers. A `let` without a type gives it no type, as for the nested form (ADR 0053).
+// TOP M()
+module M() domains() {
+    input a: Bool;
+    input b: Bool;
+    output y: UInt[8];
+    // expected-error S011 @+2
+    // expected-message: the arms of a hardware `if` are the integers 1 and 2, and no use gives them a type; give the `let` a type, or give one arm a width, for example `1.u(8)`
+    let t = if (a) { 1 } else if (b) { 2 } else { 3 };
+    y := t;
+}

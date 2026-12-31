@@ -1,0 +1,13 @@
+// A chain with a static first condition and a hardware second condition gives the core text of the nested form (ADR 0053). The static condition selects its `else` arm, and only the hardware `if` makes a `mux`.
+// TOP M(0)
+// CHECK: (assign y1 [[E:.*]])
+// CHECK: (assign y2 [[E]])
+module M(comptime N: Nat) domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input q: Bool;
+    output y1: UInt[8];
+    output y2: UInt[8];
+    y1 := if (N == 1) { a } else if (q) { b } else { a +% b };
+    y2 := if (N == 1) { a } else { if (q) { b } else { a +% b } };
+}

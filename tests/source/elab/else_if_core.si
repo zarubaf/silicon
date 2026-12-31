@@ -1,0 +1,15 @@
+// The chain `else if` gives the core text of the nested form (ADR 0053): a chain of `mux` nodes in the order of priority. The outputs `y1` and `y2` have the same right side, byte for byte.
+// TOP M()
+// CHECK: (assign y1 (mux p a (mux q b (mux r (add a b) (const 8 0)))))
+// CHECK: (assign y2 (mux p a (mux q b (mux r (add a b) (const 8 0)))))
+module M() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input p: Bool;
+    input q: Bool;
+    input r: Bool;
+    output y1: UInt[8];
+    output y2: UInt[8];
+    y1 := if (p) { a } else if (q) { b } else if (r) { a +% b } else { 0 };
+    y2 := if (p) { a } else { if (q) { b } else { if (r) { a +% b } else { 0 } } };
+}
