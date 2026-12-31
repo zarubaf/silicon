@@ -162,7 +162,7 @@ For an enum, the zero `T()` has the tag 0 and the payload 0. This holds also whe
 fn first_valid(comptime T: Type, comptime N: Nat, items: [Valid[T]; N]) -> Valid[T]
 ```
 
-`first_valid` is `priority_select` with the flags in the items, and with the flag of the result. The flag of the result is the OR of the flags of the items:
+`first_valid` takes the flags in the items, and it gives the flag of the result: the OR of the flags of the items. With one or more valid items, its `data` is the result of `priority_select`. With no valid item, the two functions differ: `priority_select` gives `T()`, but `first_valid` gives the data of the last item with a false flag:
 
 | Items | `data` | `valid` |
 | -- | -- | -- |
