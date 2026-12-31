@@ -916,6 +916,8 @@ fn prove(
     }
     for (index, solver) in pair.engines.iter().enumerate() {
         let pass = format!("PASS {name}: a proof by `{solver}`; {record}");
+        // Only a `PASS` of a shorter run counts, and an error of `sby` in it is
+        // an error of the pair.
         for depth in engine::shorter(solver) {
             let run = format!("prove{index}_{depth}");
             if engine::sby(dir, &run, "prove", solver, *depth, steps)?.0 == Status::Pass {

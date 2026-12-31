@@ -32,9 +32,10 @@ pub const DEPTH: usize = 5;
 /// cycles and an induction of at most `d` cycles. Thus each assertion holds
 /// in each cycle, the claim of a `PASS` at [`DEPTH`]. A pair with a `shared`
 /// line for each register is often inductive in one cycle (#978). Then the
-/// bounded check of the later cycles only costs time. The run at [`DEPTH`]
-/// gives each result other than `PASS`, so a counterexample and an `UNKNOWN`
-/// stay as they are. `abc pdr` has no depth.
+/// bounded check of the later cycles only costs time. A counterexample and
+/// an `UNKNOWN` of a shorter run count for nothing: the run at [`DEPTH`] gives
+/// them. An error of `sby` in a shorter run is an error of the pair, as in
+/// each other run. `abc pdr` has no depth.
 pub fn shorter(engine: &str) -> &'static [usize] {
     if engine.starts_with("smtbmc ") {
         &[1]
