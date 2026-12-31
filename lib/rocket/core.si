@@ -392,10 +392,17 @@ pub module Rocket() {
     // index `~N` of the Chisel `RegFile`, so each word pairs with the word of the reference memory.
     reg rf: [config::XWord; isa::REGISTERS - 1] = _;
 
-    // The guards of the options at the top of this member. The children reject an XLEN other
-    // than 32, and a count of breakpoints or of retire lanes other than 1. Without these guards, a
-    // value outside the options stops the build at a line that uses it, with a message that does
-    // not name the option.
+    instance ibuf = ibuf::IBuf();
+    instance csr = csr::CSRFile();
+    instance bpu = breakpoint::BreakpointUnit(config::BREAKPOINTS);
+    instance alu = alu::RocketALU();
+    instance div = muldiv::MulDiv(config::MUL_UNROLL, config::DIV_UNROLL);
+    instance ll_arb = LLWBArbiter();
+
+    // The guards of the options at the top of this member. They follow the children, so that a
+    // child names the cause first: the children reject an XLEN other than 32, and a count of
+    // breakpoints or of retire lanes other than 1. Without these guards, a value outside the
+    // options stops the build at a line that uses it, with a message that does not name the option.
     static_assert(config::DECODE_WIDTH == 1, "Rocket: one decode lane");
     static_assert(config::LG_PAUSE_CYCLES >= 1 && config::LG_PAUSE_CYCLES <= config::XLEN,
         "Rocket: the pause reads from 1 to XLEN bits of `time`");
@@ -403,13 +410,6 @@ pub module Rocket() {
         "Rocket: the tag of a cache request is one CoreTag");
     static_assert(config::PADDR_BITS == config::XLEN,
         "Rocket: no virtual memory, so the ALU sum is the physical address");
-
-    instance ibuf = ibuf::IBuf();
-    instance csr = csr::CSRFile();
-    instance bpu = breakpoint::BreakpointUnit(config::BREAKPOINTS);
-    instance alu = alu::RocketALU();
-    instance div = muldiv::MulDiv(config::MUL_UNROLL, config::DIV_UNROLL);
-    instance ll_arb = LLWBArbiter();
 
     // The decode stage.
     let id = ibuf.inst.data;
