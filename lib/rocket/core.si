@@ -344,8 +344,8 @@ module LLWBArbiter() domains() {
 // `IntCtrlSigs` register, as upstream, and one record register for its other registers. Such a
 // record has no field for a register of the Chisel source that nothing reads in this configuration,
 // or that only ever takes a constant: the reference has neither. `firtool` removes the fields of
-// `IntCtrlSigs` that nothing reads from the reference. The Silicon backend keeps them, because each
-// one holds its own value when its stage takes nothing, so its only reader is itself.
+// `IntCtrlSigs` that nothing reads from the reference, and the Silicon backend removes them too.
+// Each such field holds its own value when its stage takes nothing, so its only reader is itself.
 pub module Rocket() {
     // Each bundle of the Chisel class is a record port with the name of the bundle. For a bundle
     // with fields in both directions, that port holds the fields that the core drives, and the
@@ -370,7 +370,7 @@ pub module Rocket() {
     reg imem_might_request_reg: Bool = _;
     reg id_reg_fence: Bool = false;
     // The control signals of the execute, memory, and write-back stages: one `IntCtrlSigs` for
-    // each stage, as upstream. TODO(#977): the backend keeps the 34 fields that nothing reads.
+    // each stage, as upstream. The backend removes the 34 fields that nothing reads.
     reg ex_ctrl: decode::IntCtrlSigs = _;
     reg mem_ctrl: decode::IntCtrlSigs = _;
     reg wb_ctrl: decode::IntCtrlSigs = _;
