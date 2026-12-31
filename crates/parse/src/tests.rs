@@ -851,13 +851,164 @@ fn comments_and_whitespace_stay_in_the_tree() {
 
 #[test]
 fn a_chain_of_else_if_is_a_syntax_error_without_deep_recursion() {
-    // The grammar of the slice has no `else if`, so the first `if` after `else` is the error.
+    // A chain of a million links is far above the depth: `S001` "Expression height" at the
+    // first `if`, from a loop with no deep recursion (ADR 0053).
     let input = format!(
-        "const X: T = if (a) {{ 1 }}{};",
+        "const X: T = if (a) {{ 1 }}{} else {{ 1 }};",
         " else if (a) { 1 }".repeat(1_000_000)
     );
-    let parsed = parse(&input);
-    assert_eq!(parsed.errors.first().map(|e| e.pos.col), Some(32));
+    for depth in [DEFAULT_SYNTAX_DEPTH, crate::MAX_SYNTAX_DEPTH] {
+        let parsed = parse_with_depth(&input, depth);
+        let first = parsed.errors.first();
+        assert_eq!(first.map(|e| (e.code, e.pos.col)), Some((Code::S001, 14)));
+        assert_eq!(
+            first.map(|e| e.message.as_str()),
+            Some(
+                format!(
+                    "an expression or a type is higher than {depth} levels; raise --syntax-depth"
+                )
+                .as_str()
+            )
+        );
+        // The tree stays lossless and shallow: no link above the depth opens a node.
+        assert_lossless(&parsed, &input);
+        let mut tree_depth = 0;
+        let mut node = parsed.syntax();
+        while let Some(child) = node.last_child() {
+            node = child;
+            tree_depth += 1;
+        }
+        assert!(tree_depth <= depth + 16, "{tree_depth}");
+    }
+}
+
+/// The dump of the items of `input`, which has no error.
+fn items_dump(input: &str) -> String {
+    let parsed = parse(input);
+    assert!(parsed.errors.is_empty(), "{input}: {:?}", parsed.errors);
+    parsed.dump().unwrap().unwrap()
+}
+
+/// A chain of `n` conditions with `else if`, and the same `if` nested in braces.
+fn else_ifs(n: usize) -> (String, String) {
+    let chain = format!(
+        "if (c) {{ x }}{} else {{ x }}",
+        " else if (c) { x }".repeat(n - 1)
+    );
+    let nested = format!("{}x{}", "if (c) { x } else { ".repeat(n), "}".repeat(n));
+    (chain, nested)
+}
+
+#[test]
+fn an_else_arm_can_be_the_next_if() {
+    // The chain gives the AST of the nested form: the same dump (ADR 0053).
+    let pairs = [
+        (
+            "if (a) { x } else if (b) { y } else { z }",
+            "if (a) { x } else { if (b) { y } else { z } }",
+        ),
+        (
+            "if (a) { 1 } else if (b) { 2 } else if (c) { 3 } else { 0 }",
+            "if (a) { 1 } else { if (b) { 2 } else { if (c) { 3 } else { 0 } } }",
+        ),
+        (
+            "(if (a) { 1 } else if (b) { 2 } else { 3 }) + 1",
+            "(if (a) { 1 } else { if (b) { 2 } else { 3 } }) + 1",
+        ),
+        (
+            "f(if (a) { 1 } else if (b) { 2 } else { 3 })",
+            "f(if (a) { 1 } else { if (b) { 2 } else { 3 } })",
+        ),
+    ];
+    for (chain, nested) in pairs {
+        assert_eq!(shape(chain), shape(nested), "{chain}");
+        let item = |e: &str| items_dump(&format!("const X: T = {e};"));
+        assert_eq!(item(chain), item(nested), "{chain}");
+    }
+    assert_eq!(
+        shape("if (a) { x } else if (b) { y } else { z }"),
+        "(if a x (if b y z))"
+    );
+    assert_eq!(
+        items_dump("module M() { y := if (a) { x } else if (b) { y } else { z }; }"),
+        items_dump("module M() { y := if (a) { x } else { if (b) { y } else { z } }; }")
+    );
+    // The inner node has the position of its own `if`.
+    let parsed = parse("const X: T = if (a) { x } else if (b) { y } else { z };");
+    let Some([Item::Const { value, .. }]) = parsed.ast.as_deref() else {
+        panic!("not one const");
+    };
+    let Expr::Cond { pos: outer, no, .. } = value else {
+        panic!("not a conditional");
+    };
+    assert_eq!(*outer, pos(1, 14));
+    assert!(matches!(&**no, Expr::Cond { pos: inner, .. } if *inner == pos(1, 32)));
+}
+
+#[test]
+fn an_else_if_chain_keeps_its_errors() {
+    let error = |input: &str| {
+        let parsed = parse(&format!("const X: T = {input};"));
+        parsed
+            .errors
+            .first()
+            .map(|e| (e.code, e.pos.col, e.message.clone()))
+    };
+    let at = |col: usize, message: &str| Some((Code::S001, col, message.to_owned()));
+    assert_eq!(
+        error("if (a) { x } else if (b) { y }"),
+        at(44, "expected `else`")
+    );
+    assert_eq!(error("if (a) { x } else 0"), at(32, "expected `{` or `if`"));
+    assert_eq!(
+        error("if (a) { x } else if (b) { y } else 0"),
+        at(50, "expected `{` or `if`")
+    );
+    assert_eq!(error("if (a) { x } else if 0"), at(35, "expected `(`"));
+    let parsed = parse("module M() { comptime if (c) { } else if (d) { } }");
+    assert_eq!(
+        parsed
+            .errors
+            .first()
+            .map(|e| (e.pos.col, e.message.as_str())),
+        Some((
+            39,
+            "the `else` of a `comptime if` is a block; write `else { comptime if (c) { ... } }`"
+        ))
+    );
+}
+
+#[test]
+fn an_else_if_chain_has_the_height_of_the_nested_form() {
+    // A chain of `n` conditions has the height `n + 1`. Up to the depth, it gives the dump of
+    // the nested form. Above it, the error is at the first `if`.
+    let (chain, nested) = else_ifs(63);
+    let dump = |e: &str| {
+        let parsed = parse_with_depth(&format!("const X: T = {e};"), 64);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        parsed.dump().unwrap().unwrap()
+    };
+    assert_eq!(dump(&chain), dump(&nested));
+    let (chain, _) = else_ifs(64);
+    assert_eq!(
+        first_error_64(&format!("const X: T = {chain};")),
+        Some((Code::S001, 1, 14))
+    );
+    let max = DEFAULT_SYNTAX_DEPTH;
+    let (chain, nested) = else_ifs(4000);
+    assert_eq!(
+        items_dump(&format!("const X: T = {chain};")),
+        items_dump(&format!("const X: T = {nested};"))
+    );
+    let (chain, _) = else_ifs(max - 1);
+    assert_eq!(first_error(&format!("const X: T = {chain};")), None);
+    for n in [max, 4100] {
+        let (chain, _) = else_ifs(n);
+        assert_eq!(
+            first_error(&format!("const X: T = {chain};")),
+            Some((Code::S001, 1, 14))
+        );
+    }
 }
 
 proptest! {
