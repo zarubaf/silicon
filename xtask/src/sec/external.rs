@@ -51,37 +51,21 @@ pub(crate) fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-/// A digest field of a name of the Verilog of `silicon build`, such as the
-/// digest of a package in the name of each module of that package.
-static NAME_DIGEST: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\$0h[0-9a-f]+").unwrap_or_else(|e| unreachable!("{e}")));
-
-/// The SHA-256 of the Verilog `text` of the subject of a guard, with no
-/// digest field in a name. The digest of a package covers each file of the
-/// package, so a change of one member renames the modules of each other
-/// member, with no change of their logic.
-pub(crate) fn guard_digest(text: &str) -> String {
-    sha256(NAME_DIGEST.replace_all(text, "$$0h").as_bytes())
-}
-
-/// A package prefix of a module name: the version, then the digest field.
+/// The digest field of a package prefix of a module name, after its version
+/// field: `rocket$0_1_0r$0h<digest>$Alu` for the module `Alu` of the package
+/// `rocket` 0.1.0 (`Prefix::of` of `elab::names`). Only a package prefix has
+/// a version field, so a digest of arguments never matches.
 static PACKAGE_DIGEST: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\$[0-9]+_[0-9]+_[0-9]+r\$0h[0-9a-f]+\$").unwrap_or_else(|e| unreachable!("{e}"))
+    Regex::new(r"(\$[0-9]+_[0-9]+_[0-9]+r)\$0h[0-9a-f]+\$").unwrap_or_else(|e| unreachable!("{e}"))
 });
 
-/// Checks that each digest field of a name of the Verilog `text` is the
-/// digest of a package. [`guard_digest`] removes each field, so two modules
-/// whose names differ only in another digest field, such as a digest of
-/// arguments, would give one digest.
-pub(crate) fn package_digests_only(text: &str) -> Result<()> {
-    let all = NAME_DIGEST.find_iter(text).count();
-    let packages = PACKAGE_DIGEST.find_iter(text).count();
-    ensure!(
-        all == packages,
-        "the Verilog of the guard has {} digest fields in names that are no package digest, and the guard cannot remove them",
-        all - packages
-    );
-    Ok(())
+/// The SHA-256 of the Verilog `text` of the subject of a guard, with no
+/// digest of a package in a name. The digest of a package covers each file
+/// of the package, so a change of one member renames the modules of each
+/// other member, with no change of their logic. A digest of the arguments of
+/// a module stays, because it tells two instantiations apart.
+pub(crate) fn guard_digest(text: &str) -> String {
+    sha256(PACKAGE_DIGEST.replace_all(text, "${1}$$0h$$").as_bytes())
 }
 
 /// Reads the text `text` of a manifest.
@@ -311,6 +295,22 @@ mod tests {
         );
         let found = located("REF", Some(dir.path().into())).unwrap();
         assert_eq!(found.as_deref(), Some(dir.path()));
+    }
+
+    #[test]
+    fn the_guard_keeps_each_digest_of_arguments() {
+        let text = |package: &str, argument: &str| {
+            format!("module rocket$0_1_0r$0h{package}$Core$0h{argument}();\n")
+        };
+        let one = guard_digest(&text("335533642d9aeda6", "0123456789abcdef"));
+        assert_eq!(
+            one,
+            guard_digest(&text("fb4dd22446910042", "0123456789abcdef"))
+        );
+        assert_ne!(
+            one,
+            guard_digest(&text("335533642d9aeda6", "fedcba9876543210"))
+        );
     }
 
     #[test]
