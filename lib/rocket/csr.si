@@ -232,34 +232,6 @@ pub struct CustomCSRRequest {
     sdata: config::XWord,
 }
 
-// The fields of a trigger and of a PMP entry that are constants in this configuration, and that the
-// records `breakpoint::Breakpoint` and `pmp::PMP` do not hold: the rest of `BPControl`, the bundle
-// `TExtra`, and the field `res` of `PMPConfig` upstream. Question 1 of #955 decides whether these
-// ports stay.
-pub struct BPControlConstant {
-    ttype: UInt[4],
-    maskmax: UInt[6],
-    reserved: UInt[8],
-    chain: Bool,
-    zero: UInt[2],
-    m: Bool,
-    h: Bool,
-    s: Bool,
-    u: Bool,
-}
-
-pub struct TExtra {
-    mselect: Bool,
-    pad2: UInt[23],
-    pad1: UInt[1],
-    sselect: Bool,
-}
-
-pub struct BPConstant {
-    control: BPControlConstant,
-    textra: TExtra,
-}
-
 // The custom CSRs of the Rocket core: 0x7C1 (the chicken bits), `marchid`, `mvendorid`, and
 // `mimpid`.
 const CUSTOM_CSRS: Nat = 4;
@@ -809,12 +781,13 @@ fn pmp_entry(lock: PMPState, entry: PMPData) -> pmp::PMP {
 }
 
 // The control register `tdata1` of the one breakpoint as it reads: the fields of the registers,
-// and the constant fields of `c`.
-fn tdata1_read(c: BPControlConstant, bp: BPState, tmatch: UInt[2]) -> config::XWord {
+// and the constant fields of a trigger of this configuration. It is an address match with the
+// largest NAPOT range of the breakpoint unit, and it has the bit `m`, because the one privilege is
+// machine mode. Each other field reads 0.
+fn tdata1_read(bp: BPState, tmatch: UInt[2]) -> config::XWord {
     let bits = Tdata1Bits {
-        r: bp.r, w: bp.w, x: bp.x, u: c.u, s: c.s, h: c.h, m: c.m, tmatch, zero: c.zero,
-        chain: c.chain, action: bp.action, reserved: c.reserved, maskmax: c.maskmax,
-        dmode: bp.dmode, ttype: c.ttype,
+        r: bp.r, w: bp.w, x: bp.x, m: true, tmatch, action: bp.action,
+        maskmax: breakpoint::MASK_MAX, dmode: bp.dmode, ttype: MCONTROL, ..Tdata1Bits()
     };
     return reinterpret(config::XWord, bits);
 }
@@ -1005,24 +978,6 @@ fn csr_write(s: CSRs, base: CSRs, address: CSRAddress, addr: CSRNumber, wdata: c
     };
 }
 
-// The constant fields of the breakpoint: an address match with the largest NAPOT range of the
-// breakpoint unit, and the bit `m` (the one privilege is machine mode). The context fields have no
-// bits in this configuration.
-const BP_CONSTANT: BPConstant = BPConstant {
-    control: BPControlConstant {
-        ttype: MCONTROL,
-        maskmax: breakpoint::MASK_MAX,
-        reserved: 0,
-        chain: false,
-        zero: 0,
-        m: true,
-        h: false,
-        s: false,
-        u: false,
-    },
-    textra: TExtra { mselect: false, pad2: 0, pad1: 0, sselect: false },
-};
-
 // Whether the address `addr` names a CSR, as the decode of an instruction sees it: each number of
 // `CSRAddress`, the CSRs of the counters from 3 up, and the PMP CSRs of each entry.
 fn csr_exists(addr: CSRNumber) -> Bool {
@@ -1105,7 +1060,9 @@ fn decode_csr(inst: isa::InstructionWord, debug: Bool, v: Bool) -> CSRDecode {
 }
 
 // The CSR file of the Rocket core with the options at the top of this member. The ports are those
-// of the Chisel class `CSRFile` for the configuration of `config.si`, as records.
+// of the Chisel class `CSRFile` for the configuration of `config.si`, as records. `bp` and `pmp`
+// have only the fields that the checkers read: the other fields of `io.bp` and `io.pmp` upstream
+// are constants of the configuration, and `tdata1` and `pmpcfg` read them.
 //
 // The Chisel module has a second clock, `io_ungated_clock`, for `wfi` and `cycle`, so that these
 // registers run while the core clock is gated. A Silicon module with two domains cannot read a
@@ -1155,9 +1112,6 @@ pub module CSRFile() {
     output fiom: Bool;
     output bp: [breakpoint::Breakpoint; config::BREAKPOINTS];
     output pmp: [pmp::PMP; config::PMP_ENTRIES];
-    // The constant fields of `bp` and `pmp` upstream (see `BPConstant`).
-    output bp_constant: [BPConstant; config::BREAKPOINTS];
-    output pmp_cfg_res: [UInt[2]; config::PMP_ENTRIES];
     output trace: [TracedInstruction; config::RETIRE_WIDTH];
     // `io.customCSRs` upstream: its outputs, and its inputs in `custom_csrs_back`.
     output custom_csrs: [CustomCSR; CUSTOM_CSRS];
@@ -1271,7 +1225,7 @@ pub module CSRFile() {
     let pmpcfg_index = resize(PMPCfgIndex, rw.addr);
     let cycle = counter_value(state.reg_cycle);
     let instret = counter_value(state.reg_instret);
-    let tdata1 = tdata1_read(BP_CONSTANT.control, state.reg_bp[0], data.reg_bp[0].tmatch);
+    let tdata1 = tdata1_read(state.reg_bp[0], data.reg_bp[0].tmatch);
     let mut cfg_bytes = [PMPConfigBits; config::PMP_ENTRIES]();
     let mut entries = [pmp::PMP; config::PMP_ENTRIES]();
     comptime for i in 0..config::PMP_ENTRIES {
@@ -1413,8 +1367,6 @@ pub module CSRFile() {
     fiom := false;
     bp := [breakpoint_of(state.reg_bp[0], data.reg_bp[0])];
     pmp := entries;
-    bp_constant := [BP_CONSTANT];
-    pmp_cfg_res := [UInt[2]; config::PMP_ENTRIES]();
     let mut traces = [TracedInstruction; config::RETIRE_WIDTH]();
     comptime for i in 0..config::RETIRE_WIDTH {
         traces[i] = TracedInstruction {
