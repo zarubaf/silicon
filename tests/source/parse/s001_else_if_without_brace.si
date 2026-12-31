@@ -1,0 +1,11 @@
+// S001: a token after the last `else` of a chain that is not `{` and not `if` gets the text of the missing `{` or `if`.
+module M() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input c: Bool;
+    input d: Bool;
+    output y: UInt[8];
+    // expected-error S001 @+2
+    // expected-message: expected `{` or `if`
+    y := if (c) { a } else if (d) { b } else 0;
+}
