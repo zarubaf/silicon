@@ -203,8 +203,10 @@ pub module MulDiv(comptime MUL_UNROLL: Nat, comptime DIV_UNROLL: Nat) {
     let sign_b = op.signed_b && req.data.in2[W - 1];
     let first = if (op.multiply) {
         Phase::Multiply
+    } else if (sign_a || sign_b) {
+        Phase::NegateInputs
     } else {
-        if (sign_a || sign_b) { Phase::NegateInputs } else { Phase::Divide }
+        Phase::Divide
     };
     let started = Work[C] {
         req_tag: req.data.tag,
@@ -274,8 +276,7 @@ pub module MulDiv(comptime MUL_UNROLL: Nat, comptime DIV_UNROLL: Nat) {
     // of the cycle still lands in `work`, as in Chisel: the next request sets each field.
     let start = ready && req.valid;
     let stop = (resp_ready && done) || kill;
-    // TODO(#846): `else if`.
-    state := if (start) { first } else { if (stop) { Phase::Ready } else { worked.state } };
+    state := if (start) { first } else if (stop) { Phase::Ready } else { worked.state };
     work := if (start) { started } else { worked.work };
 
     req_ready := ready;

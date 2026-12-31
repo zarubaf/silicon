@@ -88,7 +88,7 @@ pub module RocketALU() domains() {
 
     // When the signs differ, the operand with the sign bit is the smaller one if signed, and the
     // larger one if unsigned.
-    let slt = if (in1[MSB] == in2[MSB]) { sum[MSB] } else { if (cmp_unsigned(func)) { in2[MSB] } else { in1[MSB] } };
+    let slt = if (in1[MSB] == in2[MSB]) { sum[MSB] } else if (cmp_unsigned(func)) { in2[MSB] } else { in1[MSB] };
     let cmp = cmp_inverted(func) != (if (cmp_eq(func)) { in1_xor_in2 == 0 } else { slt });
 
     let shamt = in2[b::index_width(config::XLEN) - 1:0];
