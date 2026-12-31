@@ -409,23 +409,19 @@ module Select() domains() {
 }
 ```
 
-An `else` arm is a block in braces. The language has no `else if`, so the next `if` goes into the braces. [`else_if.si`](../../tests/source/book/ch02/else_if.si) shows the error of the short form:
+An `else` arm is a block in braces, or the next `if`. [`else_if.si`](../../tests/source/book/ch02/else_if.si) writes the chain with `else if`:
 
-```si ch02/else_if.si
-// Chapter 2: the language has no `else if`. An `else` arm is a block.
-// TOP Select()
+```si ch02/else_if.si#else_if
 module Select() domains() {
     input a: UInt[8];
     input b: UInt[8];
     input mode: UInt[2];
     output y: UInt[8];
-    // expected-error S001 @+2
-    // expected-message: an `else` arm is a block, and the language has no `else if`; write `else { if (c) { a } else { b } }`
     y := if (mode == 0) { a } else if (mode == 1) { b } else { 0 };
 }
 ```
 
-`S001` is the code of a syntax error. The message gives the form to write: the next `if` goes into the braces of the `else` arm. A module body has no hardware `if` statement either. You cannot put a `:=` into an arm. Write one `:=` and select the value on its right side. The section on wires shows why.
+The chain is the same `if` as the `if` in the braces of the `else` arm. The first condition that is true selects its arm. The last `else` is necessary, because the multiplexer needs a value for each value of the conditions. A module body has no hardware `if` statement. You cannot put a `:=` into an arm. Write one `:=` and select the value on its right side. The section on wires shows why.
 
 The two arms have one type. [`if_arms.si`](../../tests/source/book/ch02/if_arms.si) mixes two widths:
 
@@ -714,7 +710,7 @@ Compare the module with its SystemVerilog form. Each width change is visible as 
 
 | Code | Rule | Example |
 | -- | -- | -- |
-| `S001` | The source follows the grammar | `else_if.si`, `width_minus.si` |
+| `S001` | The source follows the grammar | `width_minus.si` |
 | `S010` | Operands, conditions, and arms have the required types | `plus.si`, `condition.si`, `mixed_widths.si`, `concat_literal.si`, `if_arms.si` |
 | `S011` | A hardware `if` with literal arms gets its type from its use | `if_literals.si` |
 | `S012` | A value fits its type | `literal_fit.si`, `align.si` |
