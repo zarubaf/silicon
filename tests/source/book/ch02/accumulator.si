@@ -20,13 +20,9 @@ module Accumulator() {
     below := wide < -512;
 
     wire limited: SInt[10];
-    limited := if (above) { 511 } else {
-        if (below) { -512 } else { resize(SInt[10], wide) }
-    };
+    limited := if (above) { 511 } else if (below) { -512 } else { resize(SInt[10], wide) };
 
-    sum := if (clear) { 0 } else {
-        if (enable) { limited } else { sum }
-    };
+    sum := if (clear) { 0 } else if (enable) { limited } else { sum };
     total := sum;
     saturated := enable && (above || below);
 }
