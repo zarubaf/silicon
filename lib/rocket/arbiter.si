@@ -42,12 +42,11 @@ pub module HellaCacheArbiter(comptime N: Nat) {
         reg s2_id: UInt[ID_BITS] = _;
 
         let mut requests = [b::Valid[hellacache::HellaCacheReq]; N]();
-        let mut keep_clock_enabled = false;
+        let mut keep_clock_enabled = [Bool; N]();
         comptime for i in 0..N {
-            // TODO(#924): the requests are the field `req` of each requestor.
+            // TODO(#924): the requests and the flags are a field of each requestor.
             requests[i] = requestor[i].req;
-            // TODO(#923): the OR of the field of each requestor.
-            keep_clock_enabled = keep_clock_enabled || requestor[i].keep_clock_enabled;
+            keep_clock_enabled[i] = requestor[i].keep_clock_enabled;
         }
         let arbitration = util::priority_arbiter(requests, cache_back.req_ready);
         let winner = arbitration.out.data;
@@ -69,7 +68,7 @@ pub module HellaCacheArbiter(comptime N: Nat) {
             s1_kill: s1.s1_kill,
             s1_data: s1.s1_data,
             s2_kill: s2.s2_kill,
-            keep_clock_enabled,
+            keep_clock_enabled: b::any(keep_clock_enabled),
         };
         comptime for i in 0..N {
             requestor_back[i] := hellacache::FromHellaCache {

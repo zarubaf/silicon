@@ -275,24 +275,22 @@ fn operand(sources: [BypassSource; BYPASS_SOURCES], raddr: isa::RegisterIndex, r
 }
 
 // Whether a valid target is the register `rd`: `checkHazards` upstream with a compare.
-// TODO(#923): an OR of the flags.
 fn hits(targets: HazardTargets, rd: isa::RegisterIndex) -> Bool {
-    let mut hit = false;
+    let mut hit = [Bool; HAZARD_TARGETS]();
     comptime for i in 0..HAZARD_TARGETS {
-        hit = hit || (targets[i].valid && targets[i].data == rd);
+        hit[i] = targets[i].valid && targets[i].data == rd;
     }
-    return hit;
+    return b::any(hit);
 }
 
 // Whether a valid target is a register of `regs`, one bit for each register: `checkHazards`
 // upstream with a read of the scoreboard.
-// TODO(#923): an OR of the flags.
 fn any_in(targets: HazardTargets, regs: UInt[isa::REGISTERS]) -> Bool {
-    let mut hit = false;
+    let mut hit = [Bool; HAZARD_TARGETS]();
     comptime for i in 0..HAZARD_TARGETS {
-        hit = hit || (targets[i].valid && (regs >> targets[i].data)[0]);
+        hit[i] = targets[i].valid && (regs >> targets[i].data)[0];
     }
-    return hit;
+    return b::any(hit);
 }
 
 // An entry of a cause list: the cause of the exception `e`, with its flag.
