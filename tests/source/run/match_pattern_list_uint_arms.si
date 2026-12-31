@@ -1,0 +1,13 @@
+// The twin of `match_pattern_list_uint.si` with one arm for each pattern: the same vectors.
+// TOP M()
+module M() domains() {
+    input s: UInt[2];
+    input a: UInt[8];
+    input b: UInt[8];
+    output y: UInt[8];
+    y := match (s) { 0 => a, 1 => a, _ => b };
+}
+// STEP in=(a 5 b 9 s 0) out=(y 5)
+// STEP in=(a 5 b 9 s 1) out=(y 5)
+// STEP in=(a 5 b 9 s 2) out=(y 9)
+// STEP in=(a 5 b 9 s 3) out=(y 9)

@@ -1,0 +1,4 @@
+// S001: the checks of a list run at its `=>`, so a syntax error inside the list comes before the `_`.
+// expected-error S001 @+2
+// expected-message: expected a pattern: an integer, `true`, `false`, `E::V(..)`, or `_`; compare with a constant in an `if`
+const A: T = match (x) { _ | 1 + 2 => 1 };

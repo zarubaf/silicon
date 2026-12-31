@@ -1,0 +1,12 @@
+// S010: a variant of another enum in a list is `S010` at that pattern.
+// TOP M()
+enum P: UInt[2] { A = 0, B = 1 }
+enum Q: UInt[2] { A = 0, B = 1 }
+module M() {
+    input p: P;
+    input a: UInt[4];
+    output y: UInt[4];
+    // expected-error S010 @+2
+    // expected-message: a pattern of `P` is a variant of `P`, not `Q::B`; write a variant of `P`, or `_`
+    y := match (p) { P::A | Q::B => a, _ => 2 };
+}

@@ -1,0 +1,11 @@
+// S021: the lists leave the variant `Op::B` without an arm. The message names the smallest uncovered tag.
+// TOP M()
+enum Op: UInt[2] { A = 0, B = 1, C = 2, D(UInt[4]) = 3 }
+module M() {
+    input x: Op;
+    input a: UInt[4];
+    output y: UInt[4];
+    // expected-error S021 @+2
+    // expected-message: the `match` does not cover `Op::B` of `Op`; add an arm for it, or add `_ => ...` as the last arm
+    y := match (x) { Op::A | Op::C => a, Op::D(_) => 2 };
+}

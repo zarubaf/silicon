@@ -1,0 +1,18 @@
+// The twin of `match_pattern_list_sint.si` with one arm for each pattern: the same vectors.
+// TOP M()
+module M() domains() {
+    input x: SInt[3];
+    input a: UInt[4];
+    output y: UInt[4];
+    output z: Bool;
+    y := match (x) { -4 => a, -1 => a, 3 => a, 0 => 2, 1 => 2, _ => 15 };
+    z := match (x) { -4 => true, -3 => true, -2 => true, -1 => true, _ => false };
+}
+// STEP in=(a 6 x -4) out=(y 6 z true)
+// STEP in=(a 6 x -3) out=(y 15 z true)
+// STEP in=(a 6 x -2) out=(y 15 z true)
+// STEP in=(a 6 x -1) out=(y 6 z true)
+// STEP in=(a 6 x 0) out=(y 2 z false)
+// STEP in=(a 6 x 1) out=(y 2 z false)
+// STEP in=(a 6 x 2) out=(y 15 z false)
+// STEP in=(a 6 x 3) out=(y 6 z false)

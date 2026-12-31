@@ -1,0 +1,15 @@
+// The twin of `match_pattern_list_enum.si` with one arm for each pattern: the same vectors.
+// TOP M()
+enum P: UInt[2] { A = 0, B = 1, C(UInt[4]) = 2 }
+module M() domains() {
+    input p: P;
+    input a: UInt[4];
+    output y: UInt[4];
+    output z: UInt[4];
+    y := match (p) { P::A => 1, P::B => 1, P::C(_) => 2, _ => 3 };
+    z := match (p) { P::C(v) => v, P::B => a, P::A => a, _ => 0 };
+}
+// STEP in=(a 7 p.tag 0 p.payload 0) out=(y 1 z 7)
+// STEP in=(a 7 p.tag 1 p.payload 0) out=(y 1 z 7)
+// STEP in=(a 7 p.tag 2 p.payload 5) out=(y 2 z 5)
+// STEP in=(a 7 p.tag 3 p.payload 5) out=(y 3 z 0)

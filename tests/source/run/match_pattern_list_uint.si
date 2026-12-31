@@ -1,0 +1,14 @@
+// An arm with a list of patterns on a `UInt[2]` (ADR 0054). The vectors are those of the twin file
+// `match_pattern_list_uint_arms.si`, which writes one arm for each pattern.
+// TOP M()
+module M() domains() {
+    input s: UInt[2];
+    input a: UInt[8];
+    input b: UInt[8];
+    output y: UInt[8];
+    y := match (s) { 0 | 1 => a, _ => b };
+}
+// STEP in=(a 5 b 9 s 0) out=(y 5)
+// STEP in=(a 5 b 9 s 1) out=(y 5)
+// STEP in=(a 5 b 9 s 2) out=(y 9)
+// STEP in=(a 5 b 9 s 3) out=(y 9)
