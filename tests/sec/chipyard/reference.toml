@@ -1,6 +1,7 @@
 # The reference of the pairs of this directory: the `Rocket` of the Chipyard configuration
-# `TinyRocketConfig`, the join of the 11 files below in their order. The repository holds no text
-# of these files (#673), only their names and their SHA-256. `cargo xtask sec --external
+# `TinyRocketConfig` with its children, and the `PMPChecker_s2` and the `HellaCacheArbiter` of that
+# configuration, the join of the 13 files below in their order. The repository holds no text of
+# these files (#673), only their names and their SHA-256. `cargo xtask sec --external
 # tests/sec/chipyard` reads them from the directory that the variable `variable` names, and it
 # checks the SHA-256 of each file and of the join before a tool reads them.
 #
@@ -14,7 +15,7 @@
 #    `chipyard.harness.TestHarness.TinyRocketConfig/gen-collateral/` of the clone. Point the
 #    variable at it.
 variable = "SILICON_CHIPYARD_REFERENCE"
-joined = "1f89857124002366f780c074a752e333ea275852105daff29fa8799f919ecced"
+joined = "d0bc24152607630635781e77afb40aafa8263f51d058215dfafa6e5de89ba8c0"
 
 [source]
 repository = "https://github.com/ucb-bar/chipyard.git"
@@ -65,6 +66,14 @@ sha256 = "7e0f1636814d304aa4a59f49890063adac8ef14849f52341617af94e40ec8dc4"
 [[file]]
 name = "plusarg_reader.v"
 sha256 = "08de6a683d07eb22091e793d97fdcfa74b14ec35cac33ad0e2efce0a8e0337bc"
+
+[[file]]
+name = "PMPChecker_s2.sv"
+sha256 = "5213d464194fff6f101857453778fdc2b3b7c2f483e60e038d9b10670ed946ec"
+
+[[file]]
+name = "HellaCacheArbiter.sv"
+sha256 = "2dd53be5f4a115e4fbaaa768f8aa260441db2f807e9085718d1d3e6e0671eb1f"
 
 # The record of the last run with the reference, as `cargo xtask sec --external` prints it. The
 # normal run builds the subject of `pair` and compares its digest with `sha256`: a change of that

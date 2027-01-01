@@ -1,0 +1,204 @@
+# The `HellaCacheArbiter` of the Chipyard reference against the `HellaCacheArbiter(2)` of the
+# package. The `port` lines are those of the map of `arbiter_records` for the 67 ports of the
+# reference: the flat form there keeps the port names of the reference.
+port io_requestor_0_req_valid requestor$0e$req$valid
+port io_requestor_0_req_bits_addr requestor$0e$req$data$addr
+port io_requestor_0_req_bits_tag requestor$0e$req$data$tag
+port io_requestor_0_req_bits_cmd requestor$0e$req$data$cmd$tag
+port io_requestor_0_req_bits_size requestor$0e$req$data$size
+port io_requestor_0_req_bits_signed requestor$0e$req$data$signed
+port io_requestor_0_req_bits_dv requestor$0e$req$data$dv
+port io_requestor_0_s1_kill requestor$0e$s1_kill
+port io_requestor_0_s1_data_data requestor$0e$s1_data$data
+port io_requestor_0_req_ready requestor_back$0e$req_ready
+port io_requestor_0_s2_nack requestor_back$0e$s2_nack
+port io_requestor_0_resp_valid requestor_back$0e$resp$valid
+port io_requestor_0_resp_bits_tag requestor_back$0e$resp$data$tag
+port io_requestor_0_resp_bits_data requestor_back$0e$resp$data$data
+port io_requestor_0_resp_bits_replay requestor_back$0e$resp$data$replay
+port io_requestor_0_resp_bits_has_data requestor_back$0e$resp$data$has_data
+port io_requestor_0_resp_bits_data_word_bypass requestor_back$0e$resp$data$data_word_bypass
+port io_requestor_0_replay_next requestor_back$0e$replay_next
+port io_requestor_0_s2_xcpt_ma_ld requestor_back$0e$s2_xcpt$ma_ld
+port io_requestor_0_s2_xcpt_ma_st requestor_back$0e$s2_xcpt$ma_st
+port io_requestor_0_s2_xcpt_pf_ld requestor_back$0e$s2_xcpt$pf_ld
+port io_requestor_0_s2_xcpt_pf_st requestor_back$0e$s2_xcpt$pf_st
+port io_requestor_0_s2_xcpt_ae_ld requestor_back$0e$s2_xcpt$ae_ld
+port io_requestor_0_s2_xcpt_ae_st requestor_back$0e$s2_xcpt$ae_st
+port io_requestor_0_ordered requestor_back$0e$ordered
+port io_requestor_0_perf_grant requestor_back$0e$perf$grant
+port io_requestor_1_req_valid requestor$1e$req$valid
+port io_requestor_1_req_bits_addr requestor$1e$req$data$addr
+port io_requestor_1_req_bits_cmd requestor$1e$req$data$cmd$tag
+port io_requestor_1_req_bits_size requestor$1e$req$data$size
+port io_requestor_1_s1_kill requestor$1e$s1_kill
+port io_requestor_1_s1_data_data requestor$1e$s1_data$data
+port io_requestor_1_s1_data_mask requestor$1e$s1_data$mask
+port io_requestor_1_req_ready requestor_back$1e$req_ready
+port io_requestor_1_s2_nack requestor_back$1e$s2_nack
+port io_requestor_1_resp_valid requestor_back$1e$resp$valid
+port io_requestor_1_resp_bits_data_raw requestor_back$1e$resp$data$data_raw
+port io_mem_req_valid cache$req$valid
+port io_mem_req_bits_addr cache$req$data$addr
+port io_mem_req_bits_tag cache$req$data$tag
+port io_mem_req_bits_cmd cache$req$data$cmd$tag
+port io_mem_req_bits_size cache$req$data$size
+port io_mem_req_bits_signed cache$req$data$signed
+port io_mem_req_bits_dprv cache$req$data$dprv$tag
+port io_mem_req_bits_dv cache$req$data$dv
+port io_mem_req_bits_no_xcpt cache$req$data$no_xcpt
+port io_mem_s1_kill cache$s1_kill
+port io_mem_s1_data_data cache$s1_data$data
+port io_mem_s1_data_mask cache$s1_data$mask
+port io_mem_req_ready cache_back$req_ready
+port io_mem_s2_nack cache_back$s2_nack
+port io_mem_resp_valid cache_back$resp$valid
+port io_mem_resp_bits_tag cache_back$resp$data$tag
+port io_mem_resp_bits_data cache_back$resp$data$data
+port io_mem_resp_bits_replay cache_back$resp$data$replay
+port io_mem_resp_bits_has_data cache_back$resp$data$has_data
+port io_mem_resp_bits_data_word_bypass cache_back$resp$data$data_word_bypass
+port io_mem_resp_bits_data_raw cache_back$resp$data$data_raw
+port io_mem_replay_next cache_back$replay_next
+port io_mem_s2_xcpt_ma_ld cache_back$s2_xcpt$ma_ld
+port io_mem_s2_xcpt_ma_st cache_back$s2_xcpt$ma_st
+port io_mem_s2_xcpt_pf_ld cache_back$s2_xcpt$pf_ld
+port io_mem_s2_xcpt_pf_st cache_back$s2_xcpt$pf_st
+port io_mem_s2_xcpt_ae_ld cache_back$s2_xcpt$ae_ld
+port io_mem_s2_xcpt_ae_st cache_back$s2_xcpt$ae_st
+port io_mem_ordered cache_back$ordered
+port io_mem_perf_grant cache_back$perf$grant
+# The two registers have no reset on either side. They keep their names and their meaning.
+shared s1_id reg$$s1_id
+shared s2_id reg$$s2_id
+# The reference has no input for these fields of the requests, because its parent drives each
+# with a constant: the core is the requestor 0, and the scratchpad port is the requestor 1. Each
+# line gives the value of that parent, as the section `HellaCacheArbiter` of `lib/rocket/README.md`
+# lists it, so the claim holds only at these values. With any of them free, the pair fails.
+tie subject requestor$0e$req$data$dprv$tag 3
+tie subject requestor$0e$req$data$no_xcpt 0
+tie subject requestor$0e$s1_data$mask 0
+tie subject requestor$1e$req$data$tag 0
+tie subject requestor$1e$req$data$signed 0
+tie subject requestor$1e$req$data$dv 0
+tie subject requestor$1e$req$data$dprv$tag 0
+tie subject requestor$1e$req$data$no_xcpt 1
+# The reference has no input for these fields. Each line gives the input a free value in each cycle,
+# so the claim holds for each value of it. The module reads no reset, and the reference has no
+# reset input.
+free subject clock$0rst
+free subject cache_back$s2_nack_cause_raw
+free subject cache_back$s2_uncached
+free subject cache_back$s2_paddr
+free subject cache_back$resp$data$addr
+free subject cache_back$resp$data$cmd$tag
+free subject cache_back$resp$data$size
+free subject cache_back$resp$data$signed
+free subject cache_back$resp$data$dprv$tag
+free subject cache_back$resp$data$dv
+free subject cache_back$resp$data$mask
+free subject cache_back$resp$data$store_data
+free subject cache_back$s2_xcpt$gf_ld
+free subject cache_back$s2_xcpt$gf_st
+free subject cache_back$s2_gpa
+free subject cache_back$s2_gpa_is_pte
+free subject cache_back$store_pending
+free subject cache_back$perf$acquire
+free subject cache_back$perf$release
+free subject cache_back$perf$tlb_miss
+free subject cache_back$perf$blocked
+free subject cache_back$perf$can_accept_store_then_load
+free subject cache_back$perf$can_accept_store_then_rmw
+free subject cache_back$perf$can_accept_load_then_load
+free subject cache_back$perf$store_buffer_empty_after_load
+free subject cache_back$perf$store_buffer_empty_after_store
+free subject cache_back$clock_enabled
+free subject requestor$0e$req$data$phys
+free subject requestor$0e$req$data$no_resp
+free subject requestor$0e$req$data$no_alloc
+free subject requestor$0e$req$data$data
+free subject requestor$0e$req$data$mask
+free subject requestor$0e$s2_kill
+free subject requestor$0e$keep_clock_enabled
+free subject requestor$1e$req$data$phys
+free subject requestor$1e$req$data$no_resp
+free subject requestor$1e$req$data$no_alloc
+free subject requestor$1e$req$data$data
+free subject requestor$1e$req$data$mask
+free subject requestor$1e$s2_kill
+free subject requestor$1e$keep_clock_enabled
+# The reference has no output for these fields. No output of the reference is left out.
+drop subject cache$req$data$phys
+drop subject cache$req$data$no_resp
+drop subject cache$req$data$no_alloc
+drop subject cache$req$data$data
+drop subject cache$req$data$mask
+drop subject cache$s2_kill
+drop subject cache$keep_clock_enabled
+drop subject requestor_back$0e$s2_nack_cause_raw
+drop subject requestor_back$0e$s2_uncached
+drop subject requestor_back$0e$s2_paddr
+drop subject requestor_back$0e$resp$data$addr
+drop subject requestor_back$0e$resp$data$cmd$tag
+drop subject requestor_back$0e$resp$data$size
+drop subject requestor_back$0e$resp$data$signed
+drop subject requestor_back$0e$resp$data$dprv$tag
+drop subject requestor_back$0e$resp$data$dv
+drop subject requestor_back$0e$resp$data$mask
+drop subject requestor_back$0e$resp$data$data_raw
+drop subject requestor_back$0e$resp$data$store_data
+drop subject requestor_back$0e$s2_xcpt$gf_ld
+drop subject requestor_back$0e$s2_xcpt$gf_st
+drop subject requestor_back$0e$s2_gpa
+drop subject requestor_back$0e$s2_gpa_is_pte
+drop subject requestor_back$0e$store_pending
+drop subject requestor_back$0e$perf$acquire
+drop subject requestor_back$0e$perf$release
+drop subject requestor_back$0e$perf$tlb_miss
+drop subject requestor_back$0e$perf$blocked
+drop subject requestor_back$0e$perf$can_accept_store_then_load
+drop subject requestor_back$0e$perf$can_accept_store_then_rmw
+drop subject requestor_back$0e$perf$can_accept_load_then_load
+drop subject requestor_back$0e$perf$store_buffer_empty_after_load
+drop subject requestor_back$0e$perf$store_buffer_empty_after_store
+drop subject requestor_back$0e$clock_enabled
+drop subject requestor_back$1e$s2_nack_cause_raw
+drop subject requestor_back$1e$s2_uncached
+drop subject requestor_back$1e$s2_paddr
+drop subject requestor_back$1e$resp$data$addr
+drop subject requestor_back$1e$resp$data$tag
+drop subject requestor_back$1e$resp$data$cmd$tag
+drop subject requestor_back$1e$resp$data$size
+drop subject requestor_back$1e$resp$data$signed
+drop subject requestor_back$1e$resp$data$dprv$tag
+drop subject requestor_back$1e$resp$data$dv
+drop subject requestor_back$1e$resp$data$data
+drop subject requestor_back$1e$resp$data$mask
+drop subject requestor_back$1e$resp$data$replay
+drop subject requestor_back$1e$resp$data$has_data
+drop subject requestor_back$1e$resp$data$data_word_bypass
+drop subject requestor_back$1e$resp$data$store_data
+drop subject requestor_back$1e$replay_next
+drop subject requestor_back$1e$s2_xcpt$ma_ld
+drop subject requestor_back$1e$s2_xcpt$ma_st
+drop subject requestor_back$1e$s2_xcpt$pf_ld
+drop subject requestor_back$1e$s2_xcpt$pf_st
+drop subject requestor_back$1e$s2_xcpt$gf_ld
+drop subject requestor_back$1e$s2_xcpt$gf_st
+drop subject requestor_back$1e$s2_xcpt$ae_ld
+drop subject requestor_back$1e$s2_xcpt$ae_st
+drop subject requestor_back$1e$s2_gpa
+drop subject requestor_back$1e$s2_gpa_is_pte
+drop subject requestor_back$1e$ordered
+drop subject requestor_back$1e$store_pending
+drop subject requestor_back$1e$perf$acquire
+drop subject requestor_back$1e$perf$release
+drop subject requestor_back$1e$perf$grant
+drop subject requestor_back$1e$perf$tlb_miss
+drop subject requestor_back$1e$perf$blocked
+drop subject requestor_back$1e$perf$can_accept_store_then_load
+drop subject requestor_back$1e$perf$can_accept_store_then_rmw
+drop subject requestor_back$1e$perf$can_accept_load_then_load
+drop subject requestor_back$1e$perf$store_buffer_empty_after_load
+drop subject requestor_back$1e$perf$store_buffer_empty_after_store
+drop subject requestor_back$1e$clock_enabled

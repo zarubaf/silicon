@@ -1,0 +1,20 @@
+# A mutant of the `HellaCacheArbiter(2)` of the package, against the Chipyard reference. It must
+# fail. The nack of stage 2 goes to the requestor of stage 1.
+# A change of the text of `find` in `arbiter.si` breaks the edit, and the pair is then an error.
+map = "../arbiter/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "HellaCacheArbiter"
+clock = "clock"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "HellaCacheArbiter(2)"
+clock = "clock$0clk"
+
+[[subject.edit]]
+file = "arbiter.si"
+find = 's2_nack: cache_back.s2_nack && s2_id == i,'
+replace = 's2_nack: cache_back.s2_nack && s1_id == i,'

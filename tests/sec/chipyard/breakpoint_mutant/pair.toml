@@ -1,0 +1,18 @@
+# A mutant of the `BreakpointUnit(1)` of the package, against the Chipyard reference. It must fail.
+# A store matches when the control enables loads, not stores.
+# A change of the text of `find` in `breakpoint.si` breaks the edit, and the pair is then an error.
+map = "../breakpoint/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "BreakpointUnit"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "BreakpointUnit(1)"
+
+[[subject.edit]]
+file = "breakpoint.si"
+find = 'store: enabled && c.w && address_match(bp, ea),'
+replace = 'store: enabled && c.r && address_match(bp, ea),'

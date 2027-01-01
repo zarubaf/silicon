@@ -1,0 +1,18 @@
+# A mutant of the `PMPChecker(8)` of the package, against the Chipyard reference. It must fail.
+# Machine mode ignores the permissions of a locked entry too.
+# A change of the text of `find` in `pmp.si` breaks the edit, and the pair is then an error.
+map = "../pmp/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "PMPChecker_s2"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "PMPChecker(8)"
+
+[[subject.edit]]
+file = "pmp.si"
+find = 'let ignore = machine && !cfg.l;'
+replace = 'let ignore = machine;'

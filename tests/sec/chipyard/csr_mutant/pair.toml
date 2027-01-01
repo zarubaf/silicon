@@ -1,0 +1,22 @@
+# A mutant of the `CSRFile` of the package, against the Chipyard reference. It must fail. A write
+# of `mepc` keeps the low bits of the written value.
+# A change of the text of `find` in `csr.si` breaks the edit, and the pair is then an error.
+map = "../csr/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "CSRFile"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "CSRFile()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "csr.si"
+find = 'CSRAddress::Mepc => CSRs(st, CSRData { reg_mepc: form_epc(wdata), ..d }),'
+replace = 'CSRAddress::Mepc => CSRs(st, CSRData { reg_mepc: wdata, ..d }),'

@@ -1,0 +1,12 @@
+# The `RVCExpander` of the package against the `RVCExpander` of the Chipyard reference, for each
+# input word. The module has no register, so neither side has a clock.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "RVCExpander"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "RVCExpander()"
