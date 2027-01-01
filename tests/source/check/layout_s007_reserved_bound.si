@@ -1,9 +1,10 @@
 // S007: a bound of reserved bits is a static position, as a bound of a field, so the type name
-// `UInt` without its argument is `S007` at the name (ADR 0057).
+// `UInt` without its argument is `S007` at the name (ADR 0057). The pre-check walks each bound
+// before the evaluation, so this `S007` comes before the `S012` of the field `a`.
 // TOP M()
 // expected-error S007 @+2
 // expected-message: `UInt` takes 1 argument(s), but it has 0; write `UInt[W]`
-struct S: UInt[8] { a[7:4]: UInt[4], _[3:UInt] }
+struct S: UInt[8] { a[7:4]: UInt[3], _[3:UInt] }
 module M() domains() {
     input x: S;
     output y: UInt[1];
