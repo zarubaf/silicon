@@ -173,6 +173,16 @@ fn expr(e: &Expr, out: &mut String) {
                 expr(part, out);
             }
         }),
+        Expr::Compr {
+            var, lo, hi, body, ..
+        } => node("compr", out, |out| {
+            sp(out);
+            ident(var, out);
+            for part in [lo, hi, body] {
+                sp(out);
+                expr(part, out);
+            }
+        }),
         Expr::Unit { .. } => node("unit", out, |_| {}),
         Expr::Tuple { elems, .. } => node("tuple", out, |out| {
             sp(out);

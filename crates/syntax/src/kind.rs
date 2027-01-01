@@ -206,6 +206,9 @@ kinds! {
     RecordExpr,
     /// An entry of a record literal: the name of the field, then `:` and the value, if any.
     RecordEntry,
+    /// `[comptime for i in lo..hi { e }]`: the binder is a token, then the two bounds and the
+    /// body (ADR 0055, F90).
+    ComprExpr,
     LetStmt,
     AssignStmt,
     ConnectStmt,
