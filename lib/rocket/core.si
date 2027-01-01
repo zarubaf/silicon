@@ -149,10 +149,9 @@ struct Operand {
 
 // The tag of a request of the core to the data cache, `ex_dcache_tag` upstream: whether the load
 // writes a floating-point register, and the register that it writes.
-// TODO(#954): a field cannot state its bit position, so the fields go from the bit 0 up.
-struct CoreTag {
-    fp: Bool,
-    waddr: isa::RegisterIndex,
+struct CoreTag: UInt[config::CORE_TAG_BITS] {
+    waddr[5:1]: isa::RegisterIndex,
+    fp[0]: Bool,
 }
 
 // A late write of the register file: its data and its register.
@@ -380,8 +379,6 @@ pub module Rocket() {
     static_assert(config::DECODE_WIDTH == 1, "Rocket: one decode lane");
     static_assert(config::LG_PAUSE_CYCLES >= 1 && config::LG_PAUSE_CYCLES <= config::XLEN,
         "Rocket: the pause reads from 1 to XLEN bits of `time`");
-    static_assert(config::CORE_TAG_BITS == data_bits(CoreTag),
-        "Rocket: the tag of a cache request is one CoreTag");
     static_assert(config::PADDR_BITS == config::XLEN,
         "Rocket: no virtual memory, so the ALU sum is the physical address");
 
