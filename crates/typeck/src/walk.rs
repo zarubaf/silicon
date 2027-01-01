@@ -833,6 +833,13 @@ impl<'a> Walker<'a> {
                 }
                 None
             }
+            // The bounds are static, as the bounds of a `comptime for` are (F90).
+            Expr::Compr { lo, hi, body, .. } => {
+                self.expr(true, lo);
+                self.expr(true, hi);
+                self.expr(is_static, body);
+                None
+            }
             Expr::ArrayType { elem, len, .. } => {
                 self.type_expr(elem);
                 self.expr(true, len);
