@@ -270,19 +270,17 @@ fn solo_ports(
     Ok((solos, constants))
 }
 
-/// Builds the two sides of `pair` in `dir`. `Err` gives the reason why the
-/// pair does not run.
-fn build(pair: &sec::Pair, run: &Run, dir: &Path, home: &Path) -> Result<Sides, String> {
-    if pair.sides[0].reset.is_some() != pair.sides[1].reset.is_some() {
-        return Err("one side has a reset, and the other has none".to_owned());
-    }
-    if pair.sides[0].clocks.len() != pair.sides[1].clocks.len() {
-        return Err("the two sides have two numbers of clocks".to_owned());
-    }
-    let map = sec::register_map(pair, run.silicon, &dir.join("names"));
-    let map = map.map_err(|e| format!("the map: {e:#}"))?;
-    let mut pairs = map.pairs;
-    // The map of the proof of a child pairs the start state of the two children.
+/// The lines of the maps of the proofs that the `child` lines of `pairs`
+/// name, each with the paths of its instances before its registers. The map
+/// of the proof of a child pairs the start state of the two children. `home`
+/// is the directory of the pair of `pairs`, and the proofs are beside it.
+/// The maps with names build into `dir`.
+fn proof_lines(
+    pairs: &[map::Pair],
+    run: &Run,
+    dir: &Path,
+    home: &Path,
+) -> Result<Vec<map::Pair>, String> {
     let mut inner = Vec::new();
     for (line, name) in pairs.iter().filter_map(|p| Some((p, p.proof.as_ref()?))) {
         let proof = home.with_file_name(name);
@@ -304,6 +302,22 @@ fn build(pair: &sec::Pair, run: &Run, dir: &Path, home: &Path) -> Result<Sides, 
             inner.push(map::Pair { parts, ..proof });
         }
     }
+    Ok(inner)
+}
+
+/// Builds the two sides of `pair` in `dir`. `Err` gives the reason why the
+/// pair does not run.
+fn build(pair: &sec::Pair, run: &Run, dir: &Path, home: &Path) -> Result<Sides, String> {
+    if pair.sides[0].reset.is_some() != pair.sides[1].reset.is_some() {
+        return Err("one side has a reset, and the other has none".to_owned());
+    }
+    if pair.sides[0].clocks.len() != pair.sides[1].clocks.len() {
+        return Err("the two sides have two numbers of clocks".to_owned());
+    }
+    let map = sec::register_map(pair, run.silicon, &dir.join("names"));
+    let map = map.map_err(|e| format!("the map: {e:#}"))?;
+    let mut pairs = map.pairs;
+    let inner = proof_lines(&pairs, run, dir, home)?;
     pairs.extend(inner);
     let mut models = Vec::new();
     for (index, source) in pair.sides.iter().enumerate() {

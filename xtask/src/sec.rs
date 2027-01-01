@@ -983,7 +983,25 @@ struct Runs<'a> {
     reference: Option<(PathBuf, PathBuf)>,
 }
 
-impl Runs<'_> {
+impl<'a> Runs<'a> {
+    /// The runs of the pairs below `sec` with the tool `silicon` and the work
+    /// directory `work`, and with no result yet.
+    fn new(
+        silicon: &'a Path,
+        work: &'a Path,
+        sec: PathBuf,
+        reference: Option<(PathBuf, PathBuf)>,
+    ) -> Self {
+        Runs {
+            silicon,
+            work,
+            sec,
+            names: BTreeMap::new(),
+            done: BTreeMap::new(),
+            reference,
+        }
+    }
+
     /// The result line of the pair of the directory `dir`, and its proof or
     /// why it has none. Two pairs with one name make the inventory ambiguous,
     /// so each of them fails with no engine.
@@ -1149,14 +1167,7 @@ fn lines(
     dirs: &[PathBuf],
     reference: Option<(PathBuf, PathBuf)>,
 ) -> Vec<String> {
-    let mut runs = Runs {
-        silicon,
-        work,
-        sec: repo.root.join(paths::sec_dir()),
-        names: BTreeMap::new(),
-        done: BTreeMap::new(),
-        reference,
-    };
+    let mut runs = Runs::new(silicon, work, repo.root.join(paths::sec_dir()), reference);
     for dir in dirs {
         let name = dir
             .file_name()
@@ -1841,14 +1852,7 @@ mod tests {
             unpaired: [0, 0],
             solos: Default::default(),
         };
-        let mut runs = Runs {
-            silicon: Path::new("silicon"),
-            work: &work,
-            sec: sec.clone(),
-            names: BTreeMap::new(),
-            done: BTreeMap::new(),
-            reference: None,
-        };
+        let mut runs = Runs::new(Path::new("silicon"), &work, sec.clone(), None);
         let digest = proof.digest();
         runs.done
             .insert(sec.join("p"), ("PASS p: a proof".to_owned(), Ok(proof)));
@@ -2062,17 +2066,11 @@ mod tests {
     fn two_pairs_with_one_name_fail_and_are_no_proof() {
         let (root, sec) = tree(&["a/p", "b/p"]);
         let work = root.path().join("work");
-        let mut runs = Runs {
-            silicon: Path::new("silicon"),
-            work: &work,
-            sec: sec.clone(),
-            names: BTreeMap::from([(
-                "p".to_owned(),
-                vec![PathBuf::from("a/p"), PathBuf::from("b/p")],
-            )]),
-            done: BTreeMap::new(),
-            reference: None,
-        };
+        let mut runs = Runs::new(Path::new("silicon"), &work, sec.clone(), None);
+        runs.names = BTreeMap::from([(
+            "p".to_owned(),
+            vec![PathBuf::from("a/p"), PathBuf::from("b/p")],
+        )]);
         let line = "FAIL p: no engine: the pairs `a/p`, `b/p` have one name";
         assert_eq!(runs.result(&sec.join("b/p")).0, line);
         assert_eq!(
