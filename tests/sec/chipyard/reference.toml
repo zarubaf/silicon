@@ -94,15 +94,16 @@ proof = "tests/sec/rocket_records"
 # of that inventory.
 [run]
 date = "2027-01-01"
-commit = "39dd29cb9758a5a5218c65e88b45332e9ddfe188"
-result = "25 pairs: 10 PASS, 15 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
-files = "8e9a062e6473094d9996aac182a4b6ac69fd07f92e4301c2a1f9dc609e247193"
+commit = "40a1ddb587808df822f4de6c8cd44adcbe2cc4e9"
+result = "27 pairs: 11 PASS, 16 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
+files = "b0fa186b2ade67188754cc83629074fe998eb56d4c59fb65455a06e34c5f55f2"
 
 [run.subjects]
 alu = "eac63a8d34c340985b865c01ab0596f86dc02c207cb9d32787572b26bd113189"
 arbiter = "7065b9308e8572b249b1d24c34639317dba0f80599dc3033275ffd79c359441d"
 breakpoint = "97b1ca66325539f1070f57e92dbe3780e3b6124b8d51006fe42f51a829f6cd7c"
 csr = "6fab59675a553fbf232e784f76c615ef6a81f65f7ce7db9d7423858e0146d338"
+csr_core = "6fab59675a553fbf232e784f76c615ef6a81f65f7ce7db9d7423858e0146d338"
 frozen = "df879a06dab92fd922cec32096d709fde92699fd8bf2806f1a892bd42bc671d4"
 ibuf = "7972f57ab4830e29121e0facc6c55006f645aecb8026d830f4cd1bcd4581b611"
 muldiv = "012da95b89be784ef6231cdb4c17628d783dc1c9a70fcdd078b6113201077018"
