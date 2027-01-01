@@ -1,0 +1,19 @@
+# A mutant of the wrapper of the `IntXbar` of the package, against the Chipyard reference. It must
+# fail. The wrapper shows the two lines of the CLINT in the opposite order. An edit changes only a
+# file of the root directory of the subject, the wrapper, not the package (#678).
+# A change of the text of `find` in `interrupts.si` breaks the edit, and the pair is then an error.
+map = "../intxbar/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "IntXbar_i3_o1"
+
+[subject]
+file = "../../designs/tile_leaves/"
+deps = "../../../../lib/rocket.deps"
+top = "TileIntXbar"
+
+[[subject.edit]]
+file = "interrupts.si"
+find = 'out := xbar.out;'
+replace = 'out := [xbar.out[0], xbar.out[2], xbar.out[1], xbar.out[3]];'
