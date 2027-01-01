@@ -104,8 +104,7 @@ port io_bp_0_control_x bp$0e$control$x
 port io_bp_0_control_w bp$0e$control$w
 port io_bp_0_control_r bp$0e$control$r
 port io_bp_0_address bp$0e$address
-# A `shared` line pairs each of the 84 registers of the reference with its leaf, as the map of
-# `frozen` pairs them in `csr`.
+# A `shared` line pairs each of the 84 registers of the reference with its leaf.
 shared io_status_cease_r reg$$state$reg_cease
 shared reg_bp_0_address reg$$data$reg_bp$0e$address
 shared reg_bp_0_control_action reg$$state$reg_bp$0e$action

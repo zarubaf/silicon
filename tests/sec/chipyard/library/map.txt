@@ -1,8 +1,8 @@
 # The `Rocket` of the Chipyard reference of `reference.toml` against the `Rocket` of the package,
-# each child flat on both sides. The `port`, `tie`, `free`, and `drop` lines are those of the map
-# of `rocket_records`. The `shared` lines are those of `frozen/map.txt`, with the names of the
-# package for the registers of the core, as the map of `rocket_records` gives them. Thus the
-# reference has the same 158 bits with no line.
+# with the children `ibuf`, `csr`, `bpu`, `alu`, and `div` as stand-ins by their proofs. The `port`,
+# `tie`, `free`, and `drop` lines are those of the map of `rocket_records`. The `shared` and `child`
+# lines are those of `frozen/map.txt`, with the names of the package for the registers of the core,
+# as the map of `rocket_records` gives them. Thus the reference has the same 142 bits with no line.
 port io_hartid hartid
 port io_interrupts_debug interrupts$debug
 port io_interrupts_mtip interrupts$mtip
@@ -196,35 +196,8 @@ drop subject ptw$custom_csrs$3e$ren
 drop subject ptw$custom_csrs$3e$wen
 drop subject ptw$custom_csrs$3e$wdata
 drop subject ptw$custom_csrs$3e$value
-shared csr.io_status_cease_r csr.reg$$state$reg_cease
-shared csr.reg_bp_0_address csr.reg$$data$reg_bp$0e$address
-shared csr.reg_bp_0_control_action csr.reg$$state$reg_bp$0e$action
-shared csr.reg_bp_0_control_dmode csr.reg$$state$reg_bp$0e$dmode
-shared csr.reg_bp_0_control_r csr.reg$$state$reg_bp$0e$r
-shared csr.reg_bp_0_control_tmatch csr.reg$$data$reg_bp$0e$tmatch
-shared csr.reg_bp_0_control_w csr.reg$$state$reg_bp$0e$w
-shared csr.reg_bp_0_control_x csr.reg$$state$reg_bp$0e$x
-shared csr.reg_custom_0 csr.reg$$state$reg_custom
-shared csr.reg_debug csr.reg$$state$reg_debug
-shared csr.reg_dpc csr.reg$$data$reg_dpc
-shared csr.reg_dscratch0 csr.reg$$data$reg_dscratch0
-shared csr.reg_mcause csr.reg$$state$reg_mcause
-shared csr.reg_mcountinhibit csr.reg$$state$reg_mcountinhibit
-shared csr.reg_mepc csr.reg$$data$reg_mepc
-shared csr.reg_mie csr.reg$$data$reg_mie
-shared csr.reg_misa csr.reg$$state$reg_misa
-shared csr.reg_mscratch csr.reg$$data$reg_mscratch
-shared csr.reg_mtval csr.reg$$data$reg_mtval
-shared csr.reg_mtvec csr.reg$$state$reg_mtvec
-shared csr.reg_singleStepped csr.reg$$data$reg_single_stepped
-shared csr.reg_wfi csr.reg$$state$reg_wfi
 shared dcache_blocked_blocked reg$$dcache_blocked_reg
-shared div.count div.reg$$work$count
-shared div.divisor div.reg$$work$divisor
 shared div_io_kill_REG reg$$div_req_fired
-shared div.neg_out div.reg$$work$neg_out
-shared div.remainder div.reg$$work$remainder
-shared div.req_tag div.reg$$work$req_tag
 shared ex_ctrl_alu_fn reg$$ex_ctrl$alu_fn$tag
 shared ex_ctrl_branch reg$$ex_ctrl$branch
 shared ex_ctrl_csr reg$$ex_ctrl$csr$tag
@@ -253,13 +226,6 @@ shared ex_reg_rvc reg$$ex_reg$rvc
 shared ex_reg_valid reg$$ex_reg$valid
 shared ex_reg_xcpt reg$$ex_reg$xcpt
 shared ex_reg_xcpt_interrupt reg$$ex_reg$xcpt_interrupt
-shared ibuf.buf_data[15:0] ibuf.reg$$buf$data
-shared ibuf.buf_pc ibuf.reg$$buf$pc
-shared ibuf.buf_replay ibuf.reg$$buf$replay
-shared ibuf.buf_xcpt_ae_inst ibuf.reg$$buf$xcpt$ae
-shared ibuf.buf_xcpt_gf_inst ibuf.reg$$buf$xcpt$gf
-shared ibuf.buf_xcpt_pf_inst ibuf.reg$$buf$xcpt$pf
-shared ibuf.nBufValid ibuf.reg$$buf_valid
 shared id_reg_fence reg$$id_reg_fence
 shared id_reg_pause reg$$id_reg_pause
 shared imem_might_request_reg reg$$imem_might_request_reg
@@ -305,69 +271,6 @@ shared wb_reg_replay reg$$wb_reg$replay
 shared wb_reg_valid reg$$wb_reg$valid
 shared wb_reg_wdata reg$$wb_reg$wdata
 shared wb_reg_xcpt reg$$wb_reg$xcpt
-shared csr.large_0 csr.reg$$state$reg_instret$large
-shared csr.large_1 csr.reg$$state$reg_cycle$large
-shared csr.reg_dcsr_cause csr.reg$$state$reg_dcsr$cause
-shared csr.reg_dcsr_ebreakm csr.reg$$state$reg_dcsr$ebreakm
-shared csr.reg_dcsr_step csr.reg$$state$reg_dcsr$step
-shared csr.reg_dcsr_v csr.reg$$state$reg_dcsr$v
-shared csr.reg_mstatus_mie csr.reg$$state$reg_mstatus$mie
-shared csr.reg_mstatus_mpie csr.reg$$state$reg_mstatus$mpie
-shared csr.reg_mstatus_mpp csr.reg$$state$reg_mstatus$mpp
-shared csr.reg_mstatus_v csr.reg$$state$reg_mstatus$v
-shared csr.reg_pmp_0_addr csr.reg$$data$reg_pmp$0e$addr
-shared csr.reg_pmp_0_cfg_a csr.reg$$state$reg_pmp$0e$a
-shared csr.reg_pmp_0_cfg_l csr.reg$$state$reg_pmp$0e$l
-shared csr.reg_pmp_0_cfg_r csr.reg$$data$reg_pmp$0e$r
-shared csr.reg_pmp_0_cfg_w csr.reg$$data$reg_pmp$0e$w
-shared csr.reg_pmp_0_cfg_x csr.reg$$data$reg_pmp$0e$x
-shared csr.reg_pmp_1_addr csr.reg$$data$reg_pmp$1e$addr
-shared csr.reg_pmp_1_cfg_a csr.reg$$state$reg_pmp$1e$a
-shared csr.reg_pmp_1_cfg_l csr.reg$$state$reg_pmp$1e$l
-shared csr.reg_pmp_1_cfg_r csr.reg$$data$reg_pmp$1e$r
-shared csr.reg_pmp_1_cfg_w csr.reg$$data$reg_pmp$1e$w
-shared csr.reg_pmp_1_cfg_x csr.reg$$data$reg_pmp$1e$x
-shared csr.reg_pmp_2_addr csr.reg$$data$reg_pmp$2e$addr
-shared csr.reg_pmp_2_cfg_a csr.reg$$state$reg_pmp$2e$a
-shared csr.reg_pmp_2_cfg_l csr.reg$$state$reg_pmp$2e$l
-shared csr.reg_pmp_2_cfg_r csr.reg$$data$reg_pmp$2e$r
-shared csr.reg_pmp_2_cfg_w csr.reg$$data$reg_pmp$2e$w
-shared csr.reg_pmp_2_cfg_x csr.reg$$data$reg_pmp$2e$x
-shared csr.reg_pmp_3_addr csr.reg$$data$reg_pmp$3e$addr
-shared csr.reg_pmp_3_cfg_a csr.reg$$state$reg_pmp$3e$a
-shared csr.reg_pmp_3_cfg_l csr.reg$$state$reg_pmp$3e$l
-shared csr.reg_pmp_3_cfg_r csr.reg$$data$reg_pmp$3e$r
-shared csr.reg_pmp_3_cfg_w csr.reg$$data$reg_pmp$3e$w
-shared csr.reg_pmp_3_cfg_x csr.reg$$data$reg_pmp$3e$x
-shared csr.reg_pmp_4_addr csr.reg$$data$reg_pmp$4e$addr
-shared csr.reg_pmp_4_cfg_a csr.reg$$state$reg_pmp$4e$a
-shared csr.reg_pmp_4_cfg_l csr.reg$$state$reg_pmp$4e$l
-shared csr.reg_pmp_4_cfg_r csr.reg$$data$reg_pmp$4e$r
-shared csr.reg_pmp_4_cfg_w csr.reg$$data$reg_pmp$4e$w
-shared csr.reg_pmp_4_cfg_x csr.reg$$data$reg_pmp$4e$x
-shared csr.reg_pmp_5_addr csr.reg$$data$reg_pmp$5e$addr
-shared csr.reg_pmp_5_cfg_a csr.reg$$state$reg_pmp$5e$a
-shared csr.reg_pmp_5_cfg_l csr.reg$$state$reg_pmp$5e$l
-shared csr.reg_pmp_5_cfg_r csr.reg$$data$reg_pmp$5e$r
-shared csr.reg_pmp_5_cfg_w csr.reg$$data$reg_pmp$5e$w
-shared csr.reg_pmp_5_cfg_x csr.reg$$data$reg_pmp$5e$x
-shared csr.reg_pmp_6_addr csr.reg$$data$reg_pmp$6e$addr
-shared csr.reg_pmp_6_cfg_a csr.reg$$state$reg_pmp$6e$a
-shared csr.reg_pmp_6_cfg_l csr.reg$$state$reg_pmp$6e$l
-shared csr.reg_pmp_6_cfg_r csr.reg$$data$reg_pmp$6e$r
-shared csr.reg_pmp_6_cfg_w csr.reg$$data$reg_pmp$6e$w
-shared csr.reg_pmp_6_cfg_x csr.reg$$data$reg_pmp$6e$x
-shared csr.reg_pmp_7_addr csr.reg$$data$reg_pmp$7e$addr
-shared csr.reg_pmp_7_cfg_a csr.reg$$state$reg_pmp$7e$a
-shared csr.reg_pmp_7_cfg_l csr.reg$$state$reg_pmp$7e$l
-shared csr.reg_pmp_7_cfg_r csr.reg$$data$reg_pmp$7e$r
-shared csr.reg_pmp_7_cfg_w csr.reg$$data$reg_pmp$7e$w
-shared csr.reg_pmp_7_cfg_x csr.reg$$data$reg_pmp$7e$x
-shared csr.small_0 csr.reg$$state$reg_instret$small
-shared csr.small_1 csr.reg$$state$reg_cycle$small
-shared div.isHi div.reg$$work$is_hi
-shared div.resHi div.reg$$work$res_hi
-shared div.state div.reg$$state$tag
 shared ex_reg_rs_bypass_0 reg$$ex_reg$rs_bypass$0e
 shared ex_reg_rs_bypass_1 reg$$ex_reg$rs_bypass$1e
 shared ex_reg_rs_lsb_0 reg$$ex_reg$rs_lsb$0e
@@ -407,10 +310,19 @@ shared rf_ext.Memory[7] reg$$rf$7e
 shared rf_ext.Memory[8] reg$$rf$8e
 shared rf_ext.Memory[9] reg$$rf$9e
 shared rocc_blocked reg$$rocc_blocked
-shared csr.reg_mstatus_gva csr.reg$$state$reg_mstatus$gva
-shared csr.reg_mstatus_mpv csr.reg$$state$reg_mstatus$mpv
 shared ex_reg_raw_inst reg$$ex_reg$raw_inst
 shared mem_reg_hls_or_dv reg$$mem_reg$hls_or_dv
 shared mem_reg_raw_inst reg$$mem_reg$raw_inst
 shared wb_reg_hls_or_dv reg$$wb_reg$hls_or_dv
 shared wb_reg_raw_inst reg$$wb_reg$raw_inst
+# The five children are stand-ins by their own proofs in this set, so the miter holds the core
+# only (#978). The proof `csr_core` holds for the inputs that the core gives its `CSRFile`, and the
+# proof of each other child is the pair of its module. The miter compares each input pin of a child
+# on the two sides from cycle 0 on. Each output pin of a child reads one free value on both sides,
+# and a tied pin of a proof must hold its value. A child whose text is not the text of its proof
+# stops the pair. With each child flat, `abc pdr` took up to 302 s, at the engine limit of 300 s.
+child ibuf ibuf ibuf
+child csr csr csr_core
+child bpu bpu breakpoint
+child alu alu alu
+child div div muldiv
