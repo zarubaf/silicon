@@ -1,0 +1,18 @@
+# The `CSRFile` of the package against the `CSRFile` of the Chipyard reference, in each cycle from
+# the reset on, with the inputs of the custom CSRs that `Rocket` gives it. It is the proof of the
+# child `csr` of `frozen` and `library` (#978). The pair `csr` has the claim for each value of these
+# inputs, so it claims nothing of `rw_stall`, and the core reads that output.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "CSRFile"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "CSRFile()"
+clock = "clock$0clk"
+reset = "clock$0rst"

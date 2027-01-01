@@ -1,0 +1,22 @@
+# A mutant of the `CSRFile` of the package against the map of `csr_core`. It must fail: `rw_stall`
+# is also 1 in WFI and after CEASE, so it is not the constant 0 of its line.
+# A change of the text of `find` in `csr.si` breaks the edit, and the pair is then an error.
+map = "../csr_core/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "CSRFile"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "CSRFile()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "csr.si"
+find = 'rw_stall := read_stall;'
+replace = 'rw_stall := read_stall || stall;'
