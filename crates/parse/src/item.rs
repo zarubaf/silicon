@@ -6,6 +6,23 @@
 use crate::parser::{Parser, Res};
 use syntax::SyntaxKind::{self, *};
 
+/// The `S001` text "Range without a word type" of design section 6.2 (ADR 0057).
+fn range_field_text(f: &str, s: &str) -> String {
+    format!(
+        "the field `{f}` states its bits, but the struct `{s}` has no word type; write \
+         `struct {s}: UInt[W]`"
+    )
+}
+
+/// The `S001` text "Layout field without a range" of design section 6.2 (ADR 0057), with the
+/// text `t` of the word type.
+pub(crate) fn layout_field_text(s: &str, t: &str, f: &str) -> String {
+    format!(
+        "the struct `{s}` has the word type `{t}`, so each field states its bits: write \
+         `{f}[hi:lo]: T` or `_[hi:lo]`"
+    )
+}
+
 /// Whether a token starts an item of any slice.
 fn starts_item(kind: SyntaxKind) -> bool {
     matches!(
@@ -247,25 +264,78 @@ impl Parser<'_> {
     }
 
     /// `struct P(comptime n: Nat) { a: T, }`. Without parentheses and with `()`, a struct has
-    /// no parameters.
+    /// no parameters. A word type after `:` makes it a layout record (ADR 0057), as Lean
+    /// `structItem` reads it.
     fn struct_item(&mut self) -> Res {
         self.bump();
+        let name = self.cur_text();
         self.expect(Ident, "a name")?;
         if self.is(LParen) {
             self.param_list(true)?;
         }
+        let word = if self.eat(Colon) {
+            let start = self.offset();
+            self.type_expr()?;
+            Some(start)
+        } else {
+            None
+        };
         self.expect(LBrace, "`{`")?;
         while !self.is(RBrace) {
-            self.node(StructField, |p| {
-                p.expect(Ident, "a name")?;
-                p.expect(Colon, "`:`")?;
-                p.type_expr()
-            })?;
+            self.node(StructField, |p| p.member(name, word))?;
             if !self.eat(Comma) {
                 break;
             }
         }
         self.expect(RBrace, "`,` or `}`")
+    }
+
+    /// A member of the struct `s`, as Lean `member`. With the word type at `word`, each member
+    /// states its bits: a field `f[hi:lo]: T`, or reserved bits `_[hi:lo]`. Without it, no
+    /// member states bits. A member that breaks this rule is `S001` at its name.
+    fn member(&mut self, s: &str, word: Option<usize>) -> Res {
+        let at = self.offset();
+        let f = self.cur_text();
+        self.expect(Ident, "a name")?;
+        let ranged = self.is(LBracket);
+        match word {
+            None if ranged => {
+                self.syntax_error_at(at, &range_field_text(f, s));
+                None
+            }
+            None => {
+                self.expect(Colon, "`:`")?;
+                self.type_expr()
+            }
+            Some(w) if !ranged => {
+                self.layout_field(at, w, s, f);
+                None
+            }
+            Some(_) => {
+                self.node(BitRange, Self::bit_range)?;
+                if f == "_" {
+                    return Some(());
+                }
+                self.expect(Colon, "`:`")?;
+                self.type_expr()
+            }
+        }
+    }
+
+    /// The bit range `[hi:lo]` or `[i]` of a member of a layout record, as Lean `bitRange`.
+    /// Each bound is an outermost expression.
+    fn bit_range(&mut self) -> Res {
+        self.bump();
+        self.expr()?;
+        if self.eat(Colon) {
+            self.expr()?;
+            self.expect(RBracket, "`]`")
+        } else if self.eat(RBracket) {
+            Some(())
+        } else {
+            self.syntax_error("expected `:` or `]`");
+            None
+        }
     }
 
     /// `enum E: T { A = 0, B(P, Q) = 1, }`. A `(` after the name is an enum with parameters.

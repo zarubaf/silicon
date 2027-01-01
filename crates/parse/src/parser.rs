@@ -16,6 +16,10 @@ pub(crate) struct RawError {
     pub code: Code,
     pub offset: usize,
     pub message: String,
+    /// The `S001` "Layout field without a range" of ADR 0057 names the word type of its struct
+    /// as `Print` writes it. The parse fills the message in from the tree once it is done: the
+    /// offset of the word type, the name of the struct, and the name of the member.
+    pub word: Option<(usize, String, String)>,
 }
 
 /// The form of a type that a statement reads after the type.
@@ -384,7 +388,17 @@ impl<'a> Parser<'a> {
             code,
             offset,
             message,
+            word: None,
         });
+    }
+
+    /// `S001` "Layout field without a range" (ADR 0057) at the member `f` of the struct `s`,
+    /// whose word type starts at `word`. The text waits for the tree (`RawError::word`).
+    pub(crate) fn layout_field(&mut self, offset: usize, word: usize, s: &str, f: &str) {
+        self.report(Code::S001, offset, String::new());
+        if let Some(e) = self.errors.last_mut().filter(|e| e.offset == offset) {
+            e.word = Some((word, s.to_owned(), f.to_owned()));
+        }
     }
 
     /// A syntax error `S001` at the current token.

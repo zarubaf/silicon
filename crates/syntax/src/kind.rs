@@ -123,8 +123,11 @@ kinds! {
     ExternItem,
     /// `struct P(comptime n: Nat) { a: T, }`: the name, the `ParamList` if any, then the fields.
     StructItem,
-    /// `name: T` in a struct.
+    /// `name: T` in a struct. In a layout record: `name[hi:lo]: T`, or reserved bits `_[hi:lo]`
+    /// (ADR 0057).
     StructField,
+    /// `[hi:lo]` or `[i]` of a member of a layout record: the brackets, then one or two bounds.
+    BitRange,
     /// `type N = T;` at an item.
     AliasItem,
     /// `enum E: T { A(P) = 0 }`: the name, the tag type, then the `EnumVariant` children.
