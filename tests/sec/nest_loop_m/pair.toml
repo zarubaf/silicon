@@ -1,0 +1,14 @@
+# The second level with the first level `q` by its proof: no loop.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nlm"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nlm"
+clock = "clock"
+reset = "reset"

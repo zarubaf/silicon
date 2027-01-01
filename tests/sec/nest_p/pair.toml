@@ -1,0 +1,15 @@
+# A proof of depth 2: the second level with the first level `q` by its proof `nest_q`,
+# whose map names the proof of the leaf.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "np"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "np"
+clock = "clock"
+reset = "reset"

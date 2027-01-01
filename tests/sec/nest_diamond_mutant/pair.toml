@@ -1,0 +1,14 @@
+# The pair `nest_diamond` with the mutant leaf in the second instance only.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nd"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nd_mg"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,14 @@
+# A proof that names itself as the proof of its child.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "np"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "np"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,14 @@
+# The second level over `nest_tie_q_ok`: a proof of depth 2 with a tie below it.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nkp"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nkp_ok"
+clock = "clock"
+reset = "reset"

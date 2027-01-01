@@ -1,0 +1,15 @@
+# A loop through the parent that closes only through the leaf below the child `q`. The
+# proof of `q` has a stand-in of the leaf, so the path is only in the text of the instance.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nlp"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nlp"
+clock = "clock"
+reset = "reset"

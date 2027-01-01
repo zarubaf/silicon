@@ -1,0 +1,15 @@
+# The first level drives the tied input `k` of the leaf with an input bit: the proof of the
+# first level fails on the tie.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nkq"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nkq"
+clock = "clock"
+reset = "reset"

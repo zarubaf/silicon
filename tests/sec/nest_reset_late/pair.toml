@@ -1,0 +1,14 @@
+# The second level over `nest_reset_q`, which fails: the tool refuses the stand-in.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nrm"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nrm"
+clock = "clock"
+reset = "reset"

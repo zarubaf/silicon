@@ -1,0 +1,14 @@
+# The pair `nest_p_flat` with the mutant of the leaf.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "np"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "np_mg"
+clock = "clock"
+reset = "reset"

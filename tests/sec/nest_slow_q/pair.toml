@@ -1,0 +1,14 @@
+# The first level over the leaf of the proof `nest_slow_g`, which gives `UNKNOWN`.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nsq"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nsq"
+clock = "clock"
+reset = "reset"

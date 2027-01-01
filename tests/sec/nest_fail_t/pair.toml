@@ -1,0 +1,15 @@
+# A proof of depth 3 that fails at its lowest level: the tool refuses the stand-in at each
+# level above it.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nt"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nt_mg"
+clock = "clock"
+reset = "reset"

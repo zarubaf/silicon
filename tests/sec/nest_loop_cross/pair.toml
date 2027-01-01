@@ -1,0 +1,14 @@
+# A loop across two nested children, each with its path through its own leaf.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nlx"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nlx"
+clock = "clock"
+reset = "reset"

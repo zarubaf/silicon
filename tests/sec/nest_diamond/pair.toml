@@ -1,0 +1,15 @@
+# Two instances of the first level with one nested proof, which the pair `nest_p` also names:
+# the proof runs once.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nd"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nd"
+clock = "clock"
+reset = "reset"

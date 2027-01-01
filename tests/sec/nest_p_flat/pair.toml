@@ -1,0 +1,14 @@
+# The pair `nest_p` with each level flat: each register has its line.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "np"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "np"
+clock = "clock"
+reset = "reset"

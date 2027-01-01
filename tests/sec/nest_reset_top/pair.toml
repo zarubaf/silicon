@@ -1,0 +1,14 @@
+# The second level gives its nested child `q` the reset one cycle late.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nrp"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nrp"
+clock = "clock"
+reset = "reset"

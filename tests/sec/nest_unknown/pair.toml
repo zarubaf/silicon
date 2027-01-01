@@ -1,0 +1,14 @@
+# The second level over `nest_slow_q`: an `UNKNOWN` at the lowest level refuses each level.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nsp"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nsp"
+clock = "clock"
+reset = "reset"

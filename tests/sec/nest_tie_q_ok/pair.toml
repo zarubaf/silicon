@@ -1,0 +1,14 @@
+# The first level drives the tied input `k` of the leaf with its tie.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nkq"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nkq_ok"
+clock = "clock"
+reset = "reset"

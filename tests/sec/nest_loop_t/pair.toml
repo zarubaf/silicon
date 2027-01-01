@@ -1,0 +1,14 @@
+# A loop through the parent that closes only through the leaf two levels below the child `p`.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nlt"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nlt"
+clock = "clock"
+reset = "reset"
