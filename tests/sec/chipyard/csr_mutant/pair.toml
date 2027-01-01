@@ -18,5 +18,5 @@ reset = "clock$0rst"
 
 [[subject.edit]]
 file = "csr.si"
-find = 'CSRAddress::Mepc => CSRs(st, CSRData { reg_mepc: form_epc(wdata), ..d }),'
-replace = 'CSRAddress::Mepc => CSRs(st, CSRData { reg_mepc: wdata, ..d }),'
+find = 'CSRAddress::Mepc => CSRState { reg_mepc: form_epc(wdata), ..base },'
+replace = 'CSRAddress::Mepc => CSRState { reg_mepc: wdata, ..base },'
