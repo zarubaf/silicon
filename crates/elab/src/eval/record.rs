@@ -341,6 +341,20 @@ impl Evaluator<'_> {
             );
         };
         let types = copy_list(parts.types);
+        // At a hole position, an entry `f: _` without a field `f` is `S010` "No field" (F92).
+        if hole.is_some() {
+            for f in fields {
+                if matches!(&f.value, Expr::Name { name, .. } if name == "_")
+                    && self
+                        .tys
+                        .parts(ty)
+                        .and_then(|p| self.field_number(p.names, &f.name))
+                        .is_none()
+                {
+                    return no_field(f.name.pos, &self.tys.text(ty), &f.name.name);
+                }
+            }
+        }
         let mut holes = self.entry_parts(hole, ty, fields).into_iter();
         let start = self.holes.len();
         let mut split = start;
