@@ -8,6 +8,7 @@
 //! nothing before the charge. The size, the depth, and the number of hardware leaves of an
 //! element come from its stored numbers.
 
+use super::hole::HolePart;
 use super::{Evaluator, Out, Res, Store, at, fail, need, untyped};
 use crate::Code;
 use crate::agg::Agg;
@@ -444,11 +445,18 @@ impl Evaluator<'_> {
     }
 
     /// The elements of a container literal, each checked as it evaluates. The position is that
-    /// of the first `[]` among the elements that wait.
-    pub(super) fn elements(&mut self, xs: &[Expr]) -> Res<(Vec<Out>, Option<Pos>)> {
+    /// of the first `[]` among the elements that wait. At the part `hole` of a reset value, the
+    /// element `k` is at its part of an array, or of a tuple when `tuple` (F92).
+    pub(super) fn elements(
+        &mut self,
+        xs: &[Expr],
+        hole: Option<&HolePart>,
+        tuple: bool,
+    ) -> Res<(Vec<Out>, Option<Pos>)> {
         let base = self.store.parked_len();
         let mut waiting = None;
-        for x in xs {
+        for (k, x) in xs.iter().enumerate() {
+            self.hole = self.elem_part(hole, k, tuple);
             let o = self.eval(x)?;
             let o = need(x, o)?;
             let (o, pending) = self.element(x.pos(), o)?;
@@ -463,12 +471,12 @@ impl Evaluator<'_> {
     }
 
     /// A container expression: `()`, a tuple or an array literal, or a selector `.N`. A literal
-    /// with `[]` waits for the type of a typed use.
-    pub(super) fn container(&mut self, e: &Expr) -> Res<Option<Out>> {
+    /// with `[]` waits for the type of a typed use. `hole` is its part of a reset value (F92).
+    pub(super) fn container(&mut self, e: &Expr, hole: Option<&HolePart>) -> Res<Option<Out>> {
         match e {
             Expr::Unit { pos } => self.made(*pos, Value::Unit),
             Expr::Tuple { pos, elems } => {
-                let (outs, waiting) = self.elements(elems)?;
+                let (outs, waiting) = self.elements(elems, hole, true)?;
                 if let Some(q) = waiting {
                     let parts = outs.into_iter().map(|o| self.store.part(o)).collect();
                     let part = Box::new(Part::Tuple(*pos, parts));
@@ -481,7 +489,7 @@ impl Evaluator<'_> {
                 self.array_join(*pos, Vec::new(), None)
             }
             Expr::Array { pos, elems } => {
-                let (outs, waiting) = self.elements(elems)?;
+                let (outs, waiting) = self.elements(elems, hole, false)?;
                 self.array_join(*pos, outs, waiting)
             }
             _ => fail(Code::S010, e.pos(), "not a container expression".to_owned()),
