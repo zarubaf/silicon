@@ -226,6 +226,104 @@ free subject rocc_interrupt
 # Each line claims the value in each step.
 constant subject status$prv$tag 3
 constant subject status$dprv$tag 3
+# The outputs that the reference does not have and that hold one value in this configuration:
+# the modes, the FPU, the vector unit, and RoCC that it lacks, and three custom CSRs. Each line
+# claims the value in each step.
+constant subject custom_csrs$1e$value 1
+constant subject custom_csrs$2e$value 0
+constant subject custom_csrs$3e$value 0x20181004
+constant subject decode$0e$fp_illegal 1
+constant subject decode$0e$vector_illegal 1
+constant subject decode$0e$fp_csr 0
+constant subject decode$0e$vector_csr 0
+constant subject decode$0e$rocc_illegal 1
+constant subject fcsr_rm 0
+constant subject fiom 0
+constant subject gstatus$debug 0
+constant subject gstatus$cease 0
+constant subject gstatus$wfi 0
+constant subject gstatus$isa 0
+constant subject gstatus$dprv$tag 0
+constant subject gstatus$dv 0
+constant subject gstatus$prv$tag 0
+constant subject gstatus$v 0
+constant subject gstatus$sd 0
+constant subject gstatus$zero2 0
+constant subject gstatus$mpv 0
+constant subject gstatus$gva 0
+constant subject gstatus$mbe 0
+constant subject gstatus$sbe 0
+constant subject gstatus$sxl 0
+constant subject gstatus$uxl 0
+constant subject gstatus$sd_rv32 0
+constant subject gstatus$zero1 0
+constant subject gstatus$tsr 0
+constant subject gstatus$tw 0
+constant subject gstatus$tvm 0
+constant subject gstatus$mxr 0
+constant subject gstatus$sum 0
+constant subject gstatus$mprv 0
+constant subject gstatus$xs 0
+constant subject gstatus$fs 0
+constant subject gstatus$mpp$tag 0
+constant subject gstatus$vs 0
+constant subject gstatus$spp 0
+constant subject gstatus$mpie 0
+constant subject gstatus$ube 0
+constant subject gstatus$spie 0
+constant subject gstatus$upie 0
+constant subject gstatus$mie 0
+constant subject gstatus$hie 0
+constant subject gstatus$sie 0
+constant subject gstatus$uie 0
+constant subject hgatp$mode 0
+constant subject hgatp$asid 0
+constant subject hgatp$ppn 0
+constant subject hstatus$zero6 0
+constant subject hstatus$vsxl 0
+constant subject hstatus$zero5 0
+constant subject hstatus$vtsr 0
+constant subject hstatus$vtw 0
+constant subject hstatus$vtvm 0
+constant subject hstatus$zero3 0
+constant subject hstatus$vgein 0
+constant subject hstatus$zero2 0
+constant subject hstatus$hu 0
+constant subject hstatus$spvp 0
+constant subject hstatus$spv 0
+constant subject hstatus$gva 0
+constant subject hstatus$vsbe 0
+constant subject hstatus$zero1 0
+constant subject ptbr$mode 0
+constant subject ptbr$asid 0
+constant subject ptbr$ppn 0
+constant subject status$sd 0
+constant subject status$zero2 0
+constant subject status$mbe 0
+constant subject status$sbe 0
+constant subject status$sxl 0
+constant subject status$uxl 0
+constant subject status$sd_rv32 0
+constant subject status$zero1 0
+constant subject status$tsr 0
+constant subject status$tw 0
+constant subject status$tvm 0
+constant subject status$mxr 0
+constant subject status$sum 0
+constant subject status$mprv 0
+constant subject status$xs 0
+constant subject status$fs 0
+constant subject status$vs 0
+constant subject status$spp 0
+constant subject status$ube 0
+constant subject status$spie 0
+constant subject status$upie 0
+constant subject status$hie 0
+constant subject status$sie 0
+constant subject status$uie 0
+constant subject vsatp$mode 0
+constant subject vsatp$asid 0
+constant subject vsatp$ppn 0
 # The reference has no output for these fields. No output of the reference is left out.
 drop subject bp$0e$control$dmode
 drop subject csrw_counter
@@ -235,115 +333,20 @@ drop subject custom_csrs$0e$wdata
 drop subject custom_csrs$1e$ren
 drop subject custom_csrs$1e$wen
 drop subject custom_csrs$1e$wdata
-drop subject custom_csrs$1e$value
 drop subject custom_csrs$2e$ren
 drop subject custom_csrs$2e$wen
 drop subject custom_csrs$2e$wdata
-drop subject custom_csrs$2e$value
 drop subject custom_csrs$3e$ren
 drop subject custom_csrs$3e$wen
 drop subject custom_csrs$3e$wdata
-drop subject custom_csrs$3e$value
-drop subject decode$0e$fp_illegal
-drop subject decode$0e$vector_illegal
-drop subject decode$0e$fp_csr
-drop subject decode$0e$vector_csr
-drop subject decode$0e$rocc_illegal
-drop subject fcsr_rm
-drop subject fiom
-drop subject gstatus$debug
-drop subject gstatus$cease
-drop subject gstatus$wfi
-drop subject gstatus$isa
-drop subject gstatus$dprv$tag
-drop subject gstatus$dv
-drop subject gstatus$prv$tag
-drop subject gstatus$v
-drop subject gstatus$sd
-drop subject gstatus$zero2
-drop subject gstatus$mpv
-drop subject gstatus$gva
-drop subject gstatus$mbe
-drop subject gstatus$sbe
-drop subject gstatus$sxl
-drop subject gstatus$uxl
-drop subject gstatus$sd_rv32
-drop subject gstatus$zero1
-drop subject gstatus$tsr
-drop subject gstatus$tw
-drop subject gstatus$tvm
-drop subject gstatus$mxr
-drop subject gstatus$sum
-drop subject gstatus$mprv
-drop subject gstatus$xs
-drop subject gstatus$fs
-drop subject gstatus$mpp$tag
-drop subject gstatus$vs
-drop subject gstatus$spp
-drop subject gstatus$mpie
-drop subject gstatus$ube
-drop subject gstatus$spie
-drop subject gstatus$upie
-drop subject gstatus$mie
-drop subject gstatus$hie
-drop subject gstatus$sie
-drop subject gstatus$uie
-drop subject hgatp$mode
-drop subject hgatp$asid
-drop subject hgatp$ppn
-drop subject hstatus$zero6
-drop subject hstatus$vsxl
-drop subject hstatus$zero5
-drop subject hstatus$vtsr
-drop subject hstatus$vtw
-drop subject hstatus$vtvm
-drop subject hstatus$zero3
-drop subject hstatus$vgein
-drop subject hstatus$zero2
-drop subject hstatus$hu
-drop subject hstatus$spvp
-drop subject hstatus$spv
-drop subject hstatus$gva
-drop subject hstatus$vsbe
-drop subject hstatus$zero1
-drop subject ptbr$mode
-drop subject ptbr$asid
-drop subject ptbr$ppn
 drop subject status$cease
-drop subject status$sd
-drop subject status$zero2
 drop subject status$mpv
 drop subject status$gva
-drop subject status$mbe
-drop subject status$sbe
-drop subject status$sxl
-drop subject status$uxl
-drop subject status$sd_rv32
-drop subject status$zero1
-drop subject status$tsr
-drop subject status$tw
-drop subject status$tvm
-drop subject status$mxr
-drop subject status$sum
-drop subject status$mprv
-drop subject status$xs
-drop subject status$fs
 drop subject status$mpp$tag
-drop subject status$vs
-drop subject status$spp
 drop subject status$mpie
-drop subject status$ube
-drop subject status$spie
-drop subject status$upie
 drop subject status$mie
-drop subject status$hie
-drop subject status$sie
-drop subject status$uie
 drop subject trace$0e$priv
 drop subject trace$0e$interrupt
 drop subject trace$0e$cause
 drop subject trace$0e$tval
 drop subject trap_return
-drop subject vsatp$mode
-drop subject vsatp$asid
-drop subject vsatp$ppn

@@ -1,0 +1,27 @@
+# `rocket_records` against a mutant of the `Rocket` of the package. It must fail.
+# The mask of the store data is the low bits of the data.
+# A `constant` line of the map claims 0 for the output.
+map = "../rocket_records/map.txt"
+
+[reference]
+file = "../designs/rocket_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../../../lib/rocket/"
+deps = "../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "core.si"
+find = '''
+        s1_data: hellacache::HellaCacheWriteData { data: mem_reg.rs2, mask: 0 },
+'''
+replace = '''
+        s1_data: hellacache::HellaCacheWriteData { data: mem_reg.rs2, mask: mem_reg.rs2[3:0] },
+'''

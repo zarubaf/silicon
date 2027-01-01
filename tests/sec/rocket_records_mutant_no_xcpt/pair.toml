@@ -1,0 +1,27 @@
+# `rocket_records` against a mutant of the `Rocket` of the package. It must fail.
+# A request of the data cache from a valid execute stage asks for no exceptions.
+# A `constant` line of the map claims 0 for the output.
+map = "../rocket_records/map.txt"
+
+[reference]
+file = "../designs/rocket_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../../../lib/rocket/"
+deps = "../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "core.si"
+find = '''
+        no_xcpt: false,
+'''
+replace = '''
+        no_xcpt: ex_reg.valid,
+'''

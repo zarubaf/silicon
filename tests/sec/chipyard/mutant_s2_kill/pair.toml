@@ -1,0 +1,28 @@
+# A mutant of the `Rocket` of the package, against the Chipyard reference. It must fail.
+# The core kills each request of the data cache in its stage 2 while the memory stage is valid.
+# A `constant` line of the map claims 0 for the output.
+# A change of the text of `find` in `core.si` breaks the edit, and the pair is then an error.
+map = "../library/map.txt"
+engines = ["abc pdr"]
+
+[reference]
+file = "../reference.toml"
+top = "Rocket"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "Rocket()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "core.si"
+find = '''
+        s2_kill: false,
+'''
+replace = '''
+        s2_kill: mem_reg.valid,
+'''
