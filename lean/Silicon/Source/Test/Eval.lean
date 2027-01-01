@@ -5102,4 +5102,30 @@ def memMod : String := lay ++ "module M() {\n  input d: S;\n  input a: UInt[2];\
 #guard coreLines memMod "(write" ==
   ["(write m 0 a (concat d$a (concat (const 3 0) d$b)) (and we (xor clock$0rst (const 1 1))))"]
 
+/-!
+A nested layout packs inside the range of its field: the chain lists the inner parts in their
+declaration order too. A generic layout runs the start check at each specialization, also for its
+first member. A last range that ends at the bit 1 leaves the bit 0 with no field. The module
+`layMod` costs exactly 180 units: its reserved range is one `const` node of the pack, which charges
+1 (cost spec, **`reinterpret` of hardware data**), and one unit less is `S015`.
+-/
+def nestMod : String := nestL ++ "module M() {\n  input o: Out;\n  output w: UInt[8];\n" ++
+  "  w := reinterpret(UInt[8], o);\n}\n"
+#guard coreLines nestMod "(assign" ==
+  ["(assign w (concat o$hi$x (concat (const 1 0) (concat o$hi$y o$lo))))))"]
+def gen : String :=
+  "struct G(comptime N: Nat): UInt[8] { a[7:N]: UInt[8 - N], b[N:0]: UInt[N + 1] }\n"
+#guard out gen "data_bits(G[3])" == "S021 1:61"
+#guard msg gen "data_bits(G[3])" ==
+  "the range of `b` starts at the bit 3, not at the bit 2 below `a`; write the fields from the " ++
+    "high bit down"
+def gen1 : String := "struct G(comptime N: Nat): UInt[8] { a[N:0]: UInt[N + 1] }\n"
+#guard out gen1 "data_bits(G[6])" == "S021 1:40"
+#guard out gen1 "data_bits(G[7])" == "(int 8)"
+#guard lerr "UInt[8] { a[7:1]: UInt[7] }" == "S021 1:11"
+#guard lmsg "UInt[8] { a[7:1]: UInt[7] }" ==
+  "the bit 0 of `S` has no field; name it in a field, or write `_[0]` for a reserved bit"
+#guard (top layMod "M()" 180).startsWith "total 180"
+#guard (top layMod "M()" 179).startsWith "S015"
+
 end Silicon.Source.Test.Eval
