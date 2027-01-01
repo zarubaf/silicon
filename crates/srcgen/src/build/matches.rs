@@ -18,10 +18,10 @@ use num_bigint::BigInt;
 pub(super) const ARMS: u32 = 4;
 
 /// The odds that an arm joins the list of patterns of the arm before it.
-/// Each program with a list leaves the set of the keep-text test, whose floor
-/// is 103 of 256 programs. Of 256 tapes, 110 are in that set without lists,
-/// and `kept` is 93 at the odds 8, 96 at 16, and 105 at 32.
-const LIST_ODDS: u32 = 32;
+/// Each program with a list leaves the counted set of the keep-text tests
+/// (floor 40% of 256), so lists stay rare here; `typed_lists` tests them at
+/// high odds.
+const LIST_ODDS: u32 = 16;
 
 /// The list odds of `typed_lists`.
 const LISTED_ODDS: u32 = 2;
@@ -116,14 +116,18 @@ impl Builder {
     /// 0054). The joined arm keeps the value of its first arm, so each value
     /// still has one arm. A list holds no `_` and no binder.
     /// With many lists, a variant pattern whose binders its arm value `text`
-    /// does not read joins with `_` for each binder. In `typed`, this form
-    /// would lower `kept` of the keep-text test from 105 to 104.
+    /// does not read joins with `_` for each binder. Choice 0 of the draw, also
+    /// on an exhausted tape, is no join, so a program without a list keeps its
+    /// text.
     pub(super) fn join_lists<E>(
         &mut self,
         arms: Vec<(Pattern, E)>,
         text: impl Fn(&E) -> String,
     ) -> Vec<(Pattern, E)> {
         let many = self.many_lists;
+        if !self.lists_on() {
+            return arms;
+        }
         let odds = if many { LISTED_ODDS } else { LIST_ODDS };
         let free = |p: &Pattern, e: &E| match p {
             Pattern::Variant(x, v, bs)
@@ -139,7 +143,7 @@ impl Builder {
                 && out
                     .last()
                     .is_some_and(|(q, f)| free(q, f).listable() || matches!(q, Pattern::List(_)))
-                && self.isolated(Lane::List, |b| b.tape.below(odds) == 0);
+                && self.isolated(Lane::List, |b| b.tape.below(odds) == 1);
             match out.last_mut() {
                 Some((q, f)) if joins => {
                     let first = free(q, f);
@@ -149,6 +153,18 @@ impl Builder {
             }
         }
         out
+    }
+
+    /// Whether the builder draws lists; a test turns them off.
+    #[cfg(test)]
+    fn lists_on(&self) -> bool {
+        !self.lists_off
+    }
+
+    #[cfg(not(test))]
+    #[allow(clippy::unused_self)]
+    fn lists_on(&self) -> bool {
+        true
     }
 
     /// The odds of a match: a match inside an arm is three times as likely.
