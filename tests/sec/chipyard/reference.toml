@@ -80,8 +80,8 @@ sha256 = "2dd53be5f4a115e4fbaaa768f8aa260441db2f807e9085718d1d3e6e0671eb1f"
 # subject needs a new run and a new record. `result` must equal the summary of the inventory
 # `tests/inventory/sec-chipyard.txt`.
 [run]
-date = "2026-12-31"
-commit = "8b45e5f8a6223602f383c411c693afc5bb631a72"
+date = "2027-01-01"
+commit = "5ccaa448da5fa50b3481e7819af52be20f4baab4"
 pair = "frozen"
 sha256 = "df879a06dab92fd922cec32096d709fde92699fd8bf2806f1a892bd42bc671d4"
-result = "13 pairs: 4 PASS, 9 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
+result = "25 pairs: 10 PASS, 15 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
