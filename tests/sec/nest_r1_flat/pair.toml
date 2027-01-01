@@ -1,0 +1,14 @@
+# The pair `nest_r1_t` with each level flat: the outputs differ.
+map = "map.txt"
+after_reset = ["z"]
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zt_r"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zt_r"
+clock = "clock"
+reset = "reset"

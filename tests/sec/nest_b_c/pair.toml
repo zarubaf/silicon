@@ -1,0 +1,14 @@
+# The first level passes its own input `k` to the tied pin of the leaf, and its proof ties `k`.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zck"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zck"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,14 @@
+# The first level over `nest_d5_g`, with the two outputs of the subject leaf as its own.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zcdo"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zcdo"
+clock = "clock"
+reset = "reset"

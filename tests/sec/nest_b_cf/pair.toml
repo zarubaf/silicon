@@ -1,0 +1,14 @@
+# The first level leaves `k` free: it fails on the tie of the grandchild proof.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zck"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zck"
+clock = "clock"
+reset = "reset"

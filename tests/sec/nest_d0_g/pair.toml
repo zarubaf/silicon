@@ -1,0 +1,10 @@
+# An identity leaf with no clock.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zid"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zid"

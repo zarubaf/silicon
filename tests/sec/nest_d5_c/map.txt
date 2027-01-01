@@ -1,0 +1,3 @@
+child g g nest_d5_g
+drop subject cd
+constant subject ck 0

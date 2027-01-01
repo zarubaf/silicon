@@ -484,3 +484,54 @@ AGREE nest_tie_p_ok: sec PASS; simulation: no mismatch in 12000 cycles over 8 se
 FOUND nest_tie_q: sec FAIL by an engine; simulation: a mismatch in cycle 86 with the clock at 1 on the output `y`, seed 1: 'h1 against 'h0
 AGREE nest_tie_q_ok: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 INFO nest_unknown: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO nest_a1_c: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 1: 'hd against 'h2
+FOUND nest_a1_g: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'he
+INFO nest_a1_t: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `z`, seed 1: 'hb against 'h5
+AGREE nest_a2_c: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE nest_a2_flat: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE nest_a2_g: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE nest_a2_t: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO nest_a3: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE nest_b_c: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+FOUND nest_b_cf: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `y`, seed 1: 'he against 'hf
+AGREE nest_b_g: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+FOUND nest_b_t_bad: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `z`, seed 1: 'he against 'hf
+FOUND nest_b_t_bad_flat: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `z`, seed 1: 'he against 'hf
+INFO nest_b_t_f: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+FOUND nest_b_t_in: sec FAIL by an engine; simulation: a mismatch in cycle 86 with the clock at 1 on the output `z`, seed 1: 'h1 against 'h0
+AGREE nest_b_t_ok: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO nest_c1: sec FAIL with no engine; simulation: a mismatch in cycle 3 with the clock at 1 on the output `z`, seed 1: 'h0 against 'h1
+FOUND nest_c1_flat: sec FAIL by an engine; simulation: a mismatch in cycle 3 with the clock at 1 on the output `z`, seed 1: 'h0 against 'h1
+AGREE nest_c2_g: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE nest_c2_p: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE nest_c2_q: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO nest_c2_t1: sec FAIL with no engine; simulation: a mismatch in cycle 3 with the clock at 1 on the output `z`, seed 1: 'h0 against 'h1
+FOUND nest_c2_t1_flat: sec FAIL by an engine; simulation: a mismatch in cycle 3 with the clock at 1 on the output `z`, seed 1: 'h0 against 'h1
+AGREE nest_c2_t: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO nest_c3: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE nest_d0_c2: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds
+AGREE nest_d0_c: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds
+AGREE nest_d0_g: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds
+INFO nest_d0_t3: sec FAIL with no engine; simulation: no run: Verilator rejects the reference
+INFO nest_d0_t: sec FAIL with no engine; simulation: no run: Verilator rejects the reference
+AGREE nest_d4_c: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE nest_d4_g: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO nest_d4_t: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE nest_d5_c: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE nest_d5_g: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO nest_d5_t: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO nest_d6_t: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO nest_e_a0: sec FAIL with no engine; simulation: a mismatch in cycle 32 with the clock at 1 on the output `z`, seed 1: 'hb against 'h6
+INFO nest_e_a: sec FAIL with no engine; simulation: no run: the proof `nest_e_b` is in a cycle of the proofs
+INFO nest_e_b: sec FAIL with no engine; simulation: no run: the proof `nest_e_c` is in a cycle of the proofs
+INFO nest_e_c: sec FAIL with no engine; simulation: no run: the proof `nest_e_a` is in a cycle of the proofs
+INFO nest_e_m1: sec FAIL with no engine; simulation: a mismatch in cycle 32 with the clock at 1 on the output `z`, seed 1: 'hb against 'h6
+FOUND nest_e_m: sec FAIL by an engine; simulation: a mismatch in cycle 52 with the clock at 1 on the output `y`, seed 1: 'hc against 'h2
+FOUND nest_r1_c: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `y`, seed 1: 'h9 against 'hc
+FOUND nest_r1_flat: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `z`, seed 2: 'h5 against 'h7
+AGREE nest_r1_g: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO nest_r1_t: sec FAIL with no engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `z`, seed 2: 'h5 against 'h7
+FOUND nest_w_c0: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 1: 'he against 'h1
+AGREE nest_w_c: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+FOUND nest_w_t0: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `z`, seed 1: 'h9 against 'h7
+AGREE nest_w_t: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds

@@ -1,0 +1,14 @@
+# A parent that names the failed proof `nest_e_m`: refused.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "np"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "np_mq"
+clock = "clock"
+reset = "reset"

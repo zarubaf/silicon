@@ -1,0 +1,2 @@
+child c c nest_a2_c
+shared c.g.r c.g.s

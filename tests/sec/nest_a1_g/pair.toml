@@ -1,0 +1,14 @@
+# A leaf register with no reset and no line: the proof fails.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zg_nr"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zg_nr"
+clock = "clock"
+reset = "reset"

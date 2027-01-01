@@ -1,0 +1,2 @@
+child g g nest_b_g
+tie subject k 0

@@ -1,0 +1,14 @@
+# A latch through the identity leaf three levels below the top: refused by the check of a cycle.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zd0b"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zd0b"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,14 @@
+# The subject leaf has the name of the leaf of `nest_p` and the body of the mutant: refused by the text.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nt"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s2.sv"
+top = "nt"
+clock = "clock"
+reset = "reset"

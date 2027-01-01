@@ -1,0 +1,14 @@
+# The first level with the output of the leaf in its own key `after_reset`.
+map = "map.txt"
+after_reset = ["y"]
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zc_w"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zc_w"
+clock = "clock"
+reset = "reset"

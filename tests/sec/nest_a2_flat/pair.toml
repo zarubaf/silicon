@@ -1,0 +1,14 @@
+# The pair `nest_a2_t` with each level flat.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zt_nr"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zt_nr"
+clock = "clock"
+reset = "reset"

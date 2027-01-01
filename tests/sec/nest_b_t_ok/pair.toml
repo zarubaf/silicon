@@ -1,0 +1,14 @@
+# The top drives the tie `k` of the child with 0: a proof of depth 3 with a tie at each level.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "ztk"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "ztk"
+clock = "clock"
+reset = "reset"

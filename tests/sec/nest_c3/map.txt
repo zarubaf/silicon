@@ -1,0 +1,3 @@
+child p p nest_p
+child p.q.g p.q.g nest_g
+shared v v
