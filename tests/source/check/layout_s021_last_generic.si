@@ -1,0 +1,12 @@
+// S021 "Layout bit of no field" of a generic layout at its specialization: the word of `G[4]` has
+// 4 bits, and the last range ends at the bit 1.
+// TOP M()
+// expected-error S021 @+2
+// expected-message: the bit 0 of `G` has no field; name it in a field, or write `_[0]` for a reserved bit
+struct G(comptime N: Nat): UInt[N] { a[N - 1:1]: UInt[N - 1] }
+struct S { g: G[4] }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}

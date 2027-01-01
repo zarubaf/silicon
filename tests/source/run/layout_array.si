@@ -1,0 +1,23 @@
+// An array of layout records, and the static pack of a nested layout (ADR 0057): each element of
+// an array takes the `W` bits of its layout, the element 0 low, with its reserved bit at 0. The
+// static pack of the nested constant `C` puts `In` at the bits 7 to 4 and keeps the reserved bits
+// 5 and 3 at 0: `C` is `0xD5`. `CA` packs to `0x85`.
+// TOP M()
+struct In: UInt[4] { x[3:2]: UInt[2], _[1], y[0]: Bool }
+struct Out: UInt[8] { hi[7:4]: In, _[3], lo[2:0]: UInt[3] }
+const C: Out = Out { hi: In { x: 3, y: true }, lo: 5 };
+const CA: [In; 2] = [In { x: 1, y: true }, In { x: 2, y: false }];
+module M() domains() {
+    input a: [In; 2];
+    input o: Out;
+    output c: UInt[8];
+    output s: UInt[8];
+    output v: UInt[8];
+    output w: UInt[8];
+    c := reinterpret(UInt[8], C);
+    s := reinterpret(UInt[8], CA);
+    v := reinterpret(UInt[8], o);
+    w := reinterpret(UInt[8], a);
+}
+// STEP in=(a.0.x 3 a.0.y true a.1.x 2 a.1.y false o.hi.x 1 o.hi.y false o.lo 2) out=(c 213 s 133 v 66 w 141)
+// STEP in=(a.0.x 0 a.0.y false a.1.x 3 a.1.y true o.hi.x 3 o.hi.y true o.lo 7) out=(c 213 s 133 v 215 w 208)
