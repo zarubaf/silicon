@@ -4891,4 +4891,51 @@ def regLines (src : String) : List String :=
 #guard (regLines (comprMod ("  ys := [comptime for i in 0..3 { keep(xs[i].f) }];\n" ++
   keepRest))).length == 3
 
+/-!
+A hole of a reset value (ADR 0056, F92) gives each leaf of its part no reset. Each other leaf keeps
+the reset constant of its part. `= (_)`, and holes that cover each leaf, give the register of `= _`.
+`.._` stands for each field without an entry, and a base gives only the fields without an entry.
+A comprehension gives the core IR of the literal of the same values, and a hole over a part with no
+leaf has no effect.
+-/
+def holeReg (ty v : String) : String :=
+  "struct E { l: Bool, a: UInt[2] }\nstruct I { u: UInt[2], v: Bool }\n" ++
+    "struct O { i: I, w: UInt[3], j: I }\nstruct Q { a: UInt[4], b: UInt[4], c: UInt[4] }\n" ++
+    s!"module M() \{\n  input x: {ty};\n  reg r: {ty} = {v};\n  r := x;\n}\n"
+def resetLine (leaf : String) (w v : Nat) : String :=
+  s!"    (reg r{leaf} (bits {w}) clock$0clk (reset sync clock$0rst (const {w} {v})))"
+def freeLine (leaf : String) (w : Nat) : String := s!"    (reg r{leaf} (bits {w}) clock$0clk)"
+#guard regLines (holeReg "E" "E { l: false, a: _ }") == [freeLine "$a" 2, resetLine "$l" 1 0]
+#guard regLines (holeReg "E" "E { l: _, a: 1 }") == [resetLine "$a" 2 1, freeLine "$l" 1]
+#guard regLines (holeReg "O" "O { i: I { u: 1, v: _ }, w: _, j: I() }") ==
+  [resetLine "$i$u" 2 1, freeLine "$i$v" 1, resetLine "$j$u" 2 0, resetLine "$j$v" 1 0,
+    freeLine "$w" 3]
+#guard regLines (holeReg "[(Bool, UInt[2]); 2]" "[(_, 1), _]") ==
+  [freeLine "$0e$0e" 1, resetLine "$0e$1e" 2 1, freeLine "$1e$0e" 1, freeLine "$1e$1e" 2]
+#guard coreOf (holeReg "UInt[8]" "(_)") == coreOf (holeReg "UInt[8]" "_")
+#guard coreOf (holeReg "E" "E { l: _, a: _ }") == coreOf (holeReg "E" "_")
+#guard coreOf (holeReg "E" "E { l: false, .._ }") == coreOf (holeReg "E" "E { l: false, a: _ }")
+#guard coreOf (holeReg "Q" "Q { a: 7, ..Q { a: _, b: _, c: 2 } }") ==
+  coreOf (holeReg "Q" "Q { a: 7, b: _, c: 2 }")
+#guard coreOf (holeReg "Q" "Q { b: _, ..Q { a: 1, b: 2, c: _ } }") ==
+  coreOf (holeReg "Q" "Q { a: 1, b: _, c: _ }")
+#guard coreOf (holeReg "[E; 2]" "[comptime for i in 0..2 { E { l: false, .._ } }]") ==
+  coreOf (holeReg "[E; 2]" "[E { l: false, a: _ }, E { l: false, a: _ }]")
+#guard coreOf (holeReg "[E; 0]" "[comptime for i in 0..0 { E { l: false, .._ } }]") ==
+  coreOf (holeReg "[E; 0]" "[]")
+#guard coreOf (holeReg "(UInt[2], ())" "(1, _)") == coreOf (holeReg "(UInt[2], ())" "(1, ())")
+-- A part that the register type does not have is `S010` at the `_`.
+def holeErr (col : String) : String := s!"S010 7:{col} {Silicon.Source.Eval.holePartText}"
+#guard coreOf (holeReg "UInt[8]" "[_, 1]") == holeErr "21"
+#guard coreOf (holeReg "E" "E { l: false, b: _ }") == holeErr "31"
+#guard coreOf (holeReg "(Bool, UInt[2])" "(false, 1, _)") == holeErr "39"
+-- `let _ = e;` evaluates `e`, so the register of a helper exists, and it makes no core `let`.
+def discardMod (body : String) : String :=
+  "fn keep(v: UInt[8]) -> UInt[8] {\n  reg h: UInt[8] = 0;\n  h := v;\n  return h;\n}\n" ++
+    "module M() {\n  input d: UInt[8];\n  output q: UInt[8];\n" ++ body ++ "\n  q := d;\n}\n"
+#guard (regLines (discardMod "  let _ = keep(d);")).map (·.splitOn "c$h (bits 8)" |>.length) == [2]
+#guard ((coreOf (discardMod "  let _ = d;\n  let _: UInt[8] = d +% 1;")).splitOn "(let _").length
+  == 1
+#guard coreOf (discardMod "  let _: Bool = d;") == coreOf (discardMod "  let x: Bool = d;")
+
 end Silicon.Source.Test.Eval

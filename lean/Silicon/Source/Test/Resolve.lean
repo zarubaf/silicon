@@ -1524,4 +1524,43 @@ def bDir : Package.Workspace String :=
   | .ok _ => false
 #guard (evalW (ws "pub fn g() -> Bool { return true; }" []) "g()").toBool
 
+/-!
+`_` is never a name (ADR 0056, F91). A `let` with the binder `_` binds nothing, so a second one in
+a scope is no `S002`, and a read of `_` is `S003` "`_` as a value", also after `let _ = e;`.
+-/
+#guard ok (fnBody "let _ = p; let _ = p; let mut _ = p; return p;")
+#guard fails (fnBody "let _ = p;\nreturn _;") .S003 3 8
+#guard message (fnBody "let _ = p;\nreturn _;") == Silicon.Source.Resolve.wildText
+#guard fails (modBody "input x: UInt[W];\nreg _: UInt[W] = 0;\n_ := x;") .S003 4 1
+/-!
+A hole is the name `_` at a hole position of the reset value of a `reg` (F92). The value is a
+hole position. So are an entry value, a base, an element, and the body of a comprehension, when
+their form is at a hole position. Each other `_` is `S003`.
+-/
+def holeMod (v : String) : String :=
+  "struct E { l: Bool, a: UInt[2] }\nfn g(e: E) -> E { return e; }\nmodule M() {\n" ++
+    s!"reg r: E = {v};\n}"
+#guard ok (holeMod "E { l: false, a: _ }")
+#guard ok (holeMod "E { l: false, .._ }")
+#guard ok (holeMod "E { l: false, a: (_) }")
+#guard ok (holeMod "(_)")
+#guard ok (holeMod "E { ..E { l: _, a: 0 } }")
+#guard ok "module M() {\nreg r: [(Bool, UInt[2]); 2] = [(_, 1), _];\n}"
+#guard ok "module M() {\nreg r: [Bool; 2] = [comptime for i in 0..2 { _ }];\n}"
+#guard fails (holeMod "E(false, _)") .S003 4 21
+#guard fails (holeMod "g(E { l: false, a: _ })") .S003 4 31
+#guard fails (holeMod "if (true) { E { l: false, a: _ } } else { E() }") .S003 4 41
+#guard fails "module M() {\nreg r: UInt[8] = _ +% 1;\n}" .S003 2 18
+#guard fails "struct E { l: Bool, a: UInt[2] }\nconst C: E = E { l: false, a: _ };" .S003 2 31
+#guard fails "struct E { l: Bool }\nfn f() -> E { return E { l: _ }; }" .S003 2 29
+#guard fails "struct E { l: Bool }\nmodule M() {\nlet v = E { l: _ };\n}" .S003 3 16
+-- The resolved value holds the node `hole` at its hole position.
+def holeOf : Option (Array Resolve.Item) → Option Pos
+  | some #[_, _, .module _ _ _ _ [.reg _ _ _ _ (some v)] _ _] =>
+    match v with
+    | .record _ _ [_, .mk _ (.hole p)] none => some p
+    | _ => none
+  | _ => none
+#guard holeOf (users (holeMod "E { l: false, a: _ }")) == some (Pos.root 4 29)
+
 end Silicon.Source.Test.Resolve
