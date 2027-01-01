@@ -1,7 +1,7 @@
 // The package `soc`: `resolve` rejects a value with no fixed point. The flag of `n` reads `a` through `from`, but its value reads `site.n` directly, so each round adds 1. The flags are set after the rounds, and one more round changes the value.
 // TOP M()
 // DEPS ../../../../lib/soc.deps
-// expected-error S014 @soc/lib.si:572
+// expected-error S014 @soc/lib.si:557
 // expected-message: static assertion failed: key n has no fixed point
 import soc as soc;
 struct Keys {
