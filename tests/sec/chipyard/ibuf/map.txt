@@ -25,10 +25,10 @@ port io_inst_0_bits_inst_rd inst$data$inst$rd
 port io_inst_0_bits_inst_rs1 inst$data$inst$rs1
 port io_inst_0_bits_inst_rs2 inst$data$inst$rs2
 port io_inst_0_bits_raw inst$data$raw
-# A `shared` line pairs each of the 7 registers of the reference with its leaf, as the map of
-# `frozen` pairs them in `ibuf`. The count `nBufValid` is the flag `buf_valid`. The low half of
-# `buf_data` pairs with `buf.data`. The 16 bits of the high half have no line: they keep a free
-# power-on value, and the `PASS` shows that no output reads them.
+# A `shared` line pairs each of the 7 registers of the reference with its leaf. The count
+# `nBufValid` is the flag `buf_valid`. The low half of `buf_data` pairs with `buf.data`. The 16
+# bits of the high half have no line: they keep a free power-on value, and the `PASS` shows that no
+# output reads them.
 shared buf_data[15:0] reg$$buf$data
 shared buf_pc reg$$buf$pc
 shared buf_replay reg$$buf$replay

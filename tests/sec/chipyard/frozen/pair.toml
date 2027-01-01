@@ -1,7 +1,7 @@
 # The flat `Rocket` of `rocket_flat.si`, with the children of the package, against the `Rocket` of
 # the Chipyard reference. Only `cargo xtask sec --external tests/sec/chipyard` runs it. The normal
-# run builds its subject as the guard of the set (`reference.toml`). Each child is flat on both
-# sides. Only `abc pdr` proves the pair in the time limit (#978).
+# run builds its subject as the guard of the set (`reference.toml`). The five children are
+# stand-ins by their own proofs (`map.txt`). The pair uses `abc pdr` only (#978).
 map = "map.txt"
 engines = ["abc pdr"]
 

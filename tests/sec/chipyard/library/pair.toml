@@ -1,6 +1,6 @@
-# The `Rocket` of the package against the `Rocket` of the Chipyard reference, each child flat on
-# both sides. Only `cargo xtask sec --external tests/sec/chipyard` runs it. Only `abc pdr` proves
-# the pair in the time limit (#978).
+# The `Rocket` of the package against the `Rocket` of the Chipyard reference, with the five
+# children as stand-ins by their own proofs (`map.txt`). Only `cargo xtask sec --external
+# tests/sec/chipyard` runs it. The pair uses `abc pdr` only (#978).
 map = "map.txt"
 engines = ["abc pdr"]
 
