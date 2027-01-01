@@ -1,0 +1,37 @@
+// The package `rocket`: `PMAChecker(16, R)` with a map of three managers and an address of 16 bits, a parameter value that the reference does not have, so only these vectors test it. A memory at 0x0000 of 4 KiB, a device at 0x4000 of 256 bytes, and a ROM at 0x8000 of 32 KiB, which ends at the top of the address space. The expected values come from the table of the map, at the first and the last byte of each region, the byte before and after it, and in each gap.
+// TOP Pma16()
+// DEPS ../../../../lib/rocket.deps
+import tilelink as tl;
+import rocket as r;
+const MEMORY: r::PMAProperties = r::PMAProperties { cacheable: true, r: true, w: true, pp: true, al: true, aa: true, x: true, eff: false };
+const DEVICE: r::PMAProperties = r::PMAProperties { cacheable: false, r: true, w: true, pp: false, al: false, aa: false, x: false, eff: true };
+const ROM: r::PMAProperties = r::PMAProperties { cacheable: false, r: true, w: false, pp: false, al: false, aa: false, x: true, eff: false };
+comptime fn map() -> List[r::PMARegion] {
+    let mut m = list(r::PMARegion);
+    m.push(r::PMARegion(tl::Range(0x0000, 0x1000), MEMORY));
+    m.push(r::PMARegion(tl::Range(0x4000, 0x100), DEVICE));
+    m.push(r::PMARegion(tl::Range(0x8000, 0x8000), ROM));
+    return m;
+}
+module Pma16() domains() {
+    input paddr: UInt[16];
+    output resp: r::PMAProperties;
+    instance pma = r::PMAChecker(16, map());
+    pma.paddr := paddr;
+    resp := pma.resp;
+}
+// STEP in=(paddr 65535) out=(resp.cacheable false resp.r true resp.w false resp.pp false resp.al false resp.aa false resp.x true resp.eff false)
+// STEP in=(paddr 0) out=(resp.cacheable true resp.r true resp.w true resp.pp true resp.al true resp.aa true resp.x true resp.eff false)
+// STEP in=(paddr 1) out=(resp.cacheable true resp.r true resp.w true resp.pp true resp.al true resp.aa true resp.x true resp.eff false)
+// STEP in=(paddr 4095) out=(resp.cacheable true resp.r true resp.w true resp.pp true resp.al true resp.aa true resp.x true resp.eff false)
+// STEP in=(paddr 4096) out=(resp.cacheable false resp.r false resp.w false resp.pp false resp.al false resp.aa false resp.x false resp.eff false)
+// STEP in=(paddr 16383) out=(resp.cacheable false resp.r false resp.w false resp.pp false resp.al false resp.aa false resp.x false resp.eff false)
+// STEP in=(paddr 16384) out=(resp.cacheable false resp.r true resp.w true resp.pp false resp.al false resp.aa false resp.x false resp.eff true)
+// STEP in=(paddr 16385) out=(resp.cacheable false resp.r true resp.w true resp.pp false resp.al false resp.aa false resp.x false resp.eff true)
+// STEP in=(paddr 16639) out=(resp.cacheable false resp.r true resp.w true resp.pp false resp.al false resp.aa false resp.x false resp.eff true)
+// STEP in=(paddr 16640) out=(resp.cacheable false resp.r false resp.w false resp.pp false resp.al false resp.aa false resp.x false resp.eff false)
+// STEP in=(paddr 32767) out=(resp.cacheable false resp.r false resp.w false resp.pp false resp.al false resp.aa false resp.x false resp.eff false)
+// STEP in=(paddr 32768) out=(resp.cacheable false resp.r true resp.w false resp.pp false resp.al false resp.aa false resp.x true resp.eff false)
+// STEP in=(paddr 32769) out=(resp.cacheable false resp.r true resp.w false resp.pp false resp.al false resp.aa false resp.x true resp.eff false)
+// STEP in=(paddr 8192) out=(resp.cacheable false resp.r false resp.w false resp.pp false resp.al false resp.aa false resp.x false resp.eff false)
+// STEP in=(paddr 20480) out=(resp.cacheable false resp.r false resp.w false resp.pp false resp.al false resp.aa false resp.x false resp.eff false)

@@ -1,0 +1,32 @@
+// The package `rocket`: `IntXbar` joins the interrupt lines of the three sources of the tile into one vector: the debug interrupt at index 0, the software and the timer interrupt of the CLINT at 1 and 2, and the external interrupt of the PLIC at 3. The order follows the inputs, as the Chisel `IntXbar` concatenates them. The vectors cover each of the 16 values of the four lines, so each line reaches its index and no other.
+// TOP Interrupts()
+// DEPS ../../../../lib/rocket.deps
+import rocket as r;
+module Interrupts() domains() {
+    input debug: Bool;
+    input msip: Bool;
+    input mtip: Bool;
+    input meip: Bool;
+    output out: [Bool; 4];
+    instance xbar = r::IntXbar(r::TILE_INTERRUPTS);
+    xbar.sources[0] := [debug];
+    xbar.sources[1] := [msip, mtip];
+    xbar.sources[2] := [meip];
+    out := xbar.out;
+}
+// STEP in=(debug false meip false msip false mtip false) out=(out.0 false out.1 false out.2 false out.3 false)
+// STEP in=(debug true meip false msip false mtip false) out=(out.0 true out.1 false out.2 false out.3 false)
+// STEP in=(debug false meip false msip true mtip false) out=(out.0 false out.1 true out.2 false out.3 false)
+// STEP in=(debug true meip false msip true mtip false) out=(out.0 true out.1 true out.2 false out.3 false)
+// STEP in=(debug false meip false msip false mtip true) out=(out.0 false out.1 false out.2 true out.3 false)
+// STEP in=(debug true meip false msip false mtip true) out=(out.0 true out.1 false out.2 true out.3 false)
+// STEP in=(debug false meip false msip true mtip true) out=(out.0 false out.1 true out.2 true out.3 false)
+// STEP in=(debug true meip false msip true mtip true) out=(out.0 true out.1 true out.2 true out.3 false)
+// STEP in=(debug false meip true msip false mtip false) out=(out.0 false out.1 false out.2 false out.3 true)
+// STEP in=(debug true meip true msip false mtip false) out=(out.0 true out.1 false out.2 false out.3 true)
+// STEP in=(debug false meip true msip true mtip false) out=(out.0 false out.1 true out.2 false out.3 true)
+// STEP in=(debug true meip true msip true mtip false) out=(out.0 true out.1 true out.2 false out.3 true)
+// STEP in=(debug false meip true msip false mtip true) out=(out.0 false out.1 false out.2 true out.3 true)
+// STEP in=(debug true meip true msip false mtip true) out=(out.0 true out.1 false out.2 true out.3 true)
+// STEP in=(debug false meip true msip true mtip true) out=(out.0 false out.1 true out.2 true out.3 true)
+// STEP in=(debug true meip true msip true mtip true) out=(out.0 true out.1 true out.2 true out.3 true)
