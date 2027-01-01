@@ -75,6 +75,16 @@ sha256 = "5213d464194fff6f101857453778fdc2b3b7c2f483e60e038d9b10670ed946ec"
 name = "HellaCacheArbiter.sv"
 sha256 = "2dd53be5f4a115e4fbaaa768f8aa260441db2f807e9085718d1d3e6e0671eb1f"
 
+# The pair `library` has the `Rocket` of the package as its subject, and the guard does not build
+# it. The pair `proof` runs in each normal run of `cargo xtask sec`, and it proves that subject
+# equal to the subject of `frozen`, which the guard builds. The map of `library` has the `drop`,
+# `free`, and `tie` lines of the map of `proof`, and its `port` lines name the same ports of the
+# subject. Thus the chain compares each output that `library` compares, and a change of `core.si`
+# alone needs no new run. The record pins both maps.
+[chain]
+pair = "library"
+proof = "tests/sec/rocket_records"
+
 # The record of the last run with the reference, as `cargo xtask sec --external` prints it. The
 # normal run builds the subject of `pair` and compares its digest with `sha256`: a change of that
 # subject needs a new run and a new record. `result` must equal the summary of the inventory
