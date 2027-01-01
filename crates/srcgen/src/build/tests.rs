@@ -1683,7 +1683,7 @@ fn a_program_without_field_forms_keeps_its_text() {
     for (tape, pinned) in tapes(256).into_iter().zip(PINNED) {
         let text = build(tape).map_or_else(|e| e.to_string(), |p| p.text());
         let text = before_domains(&text);
-        if !text.contains("@field") && !has_query(text) {
+        if !text.contains("@field") && !has_query(text) && !has_pattern_list(text) {
             assert_eq!(fingerprint(text), pinned, "{text}");
             kept += 1;
         }
@@ -2035,6 +2035,35 @@ fn has_query(text: &str) -> bool {
         .any(|q| text.contains(q))
 }
 
+/// Whether the text holds an arm with a list of patterns (ADR 0054): a `|`
+/// that a pattern and then ` | ` or ` => ` follow. A bit OR of a value is
+/// in parentheses, and a pattern has a `,` only inside its parentheses.
+fn has_pattern_list(text: &str) -> bool {
+    text.match_indices(" | ").any(|(i, _)| {
+        let rest = &text[i + 3..];
+        let end = [rest.find(" | "), rest.find(" => ")]
+            .into_iter()
+            .flatten()
+            .min();
+        let Some(end) = end else {
+            return false;
+        };
+        let mut depth = 0i32;
+        rest[..end].chars().all(|c| match c {
+            '(' => {
+                depth += 1;
+                true
+            }
+            ')' => {
+                depth -= 1;
+                depth >= 0
+            }
+            ',' | ' ' => depth > 0,
+            c => c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-'),
+        }) && depth == 0
+    })
+}
+
 /// Whether the text declares a record of hardware data.
 fn has_record(text: &str) -> bool {
     text.contains("struct R")
@@ -2050,7 +2079,7 @@ fn a_program_without_queries_keeps_its_text() {
     for (tape, pinned) in tapes(256).into_iter().zip(PINNED_QUERY) {
         let text = build(tape).map_or_else(|e| e.to_string(), |p| p.text());
         let text = before_domains(&text);
-        if !has_query(text) && !has_record(text) {
+        if !has_query(text) && !has_record(text) && !has_pattern_list(text) {
             assert_eq!(fingerprint(text), pinned, "{text}");
             kept += 1;
         }
