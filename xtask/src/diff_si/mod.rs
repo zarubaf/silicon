@@ -40,11 +40,13 @@ pub enum Mode {
     Lift,
     /// Random typed source programs and their twins.
     Typed,
+    /// The typed mode with many lists of patterns in `match` arms (ADR 0054).
+    Lists,
     /// Random typed source programs with one mutation.
     Mutation,
     /// Random typed source programs with the fuel at the cost.
     Budget,
-    /// The lift, typed, mutation, and budget modes.
+    /// The lift, typed, lists, mutation, and budget modes.
     All,
 }
 
@@ -54,9 +56,16 @@ impl Mode {
         match self {
             Mode::Lift => &[Mode::Lift],
             Mode::Typed => &[Mode::Typed],
+            Mode::Lists => &[Mode::Lists],
             Mode::Mutation => &[Mode::Mutation],
             Mode::Budget => &[Mode::Budget],
-            Mode::All => &[Mode::Lift, Mode::Typed, Mode::Mutation, Mode::Budget],
+            Mode::All => &[
+                Mode::Lift,
+                Mode::Typed,
+                Mode::Lists,
+                Mode::Mutation,
+                Mode::Budget,
+            ],
         }
     }
 
@@ -65,6 +74,7 @@ impl Mode {
         match self {
             Mode::Lift => "lift",
             Mode::Typed => "typed",
+            Mode::Lists => "lists",
             Mode::Mutation => "mutation",
             Mode::Budget => "budget",
             Mode::All => "all",
@@ -113,19 +123,30 @@ pub fn run(repo: &Repo, mode: Mode, seed: u64, count: u64) -> Result<bool> {
     );
     for &mode in mode.modes() {
         let (agree, line) = match mode {
-            Mode::Typed => {
+            Mode::Typed | Mode::Lists => {
                 let mut counts = typed::Counts::default();
+                let cases = if mode == Mode::Typed {
+                    typed::cases().boxed()
+                } else {
+                    typed::list_cases().boxed()
+                };
                 let agree = search(
-                    typed::cases(),
+                    cases,
                     seed,
                     count,
                     |case| {
                         counts.add(case);
                         typed::verdict(&tools, dir.path(), case)
                     },
-                    |n, case, message| typed::report(&tools, dir.path(), n, case, message),
+                    |n, case, message| typed::report(&tools, dir.path(), n, case, message, mode),
                 )?;
-                (agree, counts.line(count, seed, last))
+                let line = counts.line(count, seed, last);
+                let line = if mode == Mode::Typed {
+                    line
+                } else {
+                    line.replacen("typed programs", "typed programs with many lists", 1)
+                };
+                (agree, line)
             }
             Mode::Lift => {
                 let mut tally = lift::Tally::default();

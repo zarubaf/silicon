@@ -22,7 +22,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use proptest::prelude::any;
 use proptest::strategy::{Just, Strategy};
-use srcgen::{BuildFault, LineError, Program, Twin, lines, twin, typed};
+use srcgen::{BuildFault, LineError, Program, Twin, lines, twin, typed, typed_lists};
 use testkit::source::{compare_observe, split_observed};
 
 use super::{
@@ -39,7 +39,18 @@ pub(super) type Case = (Result<Program, BuildFault>, Vec<String>, bool);
 /// builder fault gets no lines; its verdict is a tooling error. The draw of
 /// the workspace comes last, so the seed `n` keeps its program and lines.
 pub(super) fn cases() -> impl Strategy<Value = Case> {
-    typed().prop_flat_map(|program| {
+    with_lines(typed())
+}
+
+/// The cases of `cases` from programs with many lists of patterns (ADR 0054).
+pub(super) fn list_cases() -> impl Strategy<Value = Case> {
+    with_lines(typed_lists())
+}
+
+fn with_lines(
+    programs: impl Strategy<Value = Result<Program, BuildFault>>,
+) -> impl Strategy<Value = Case> {
+    programs.prop_flat_map(|program| {
         let lines = match &program {
             Ok(program) => lines(program.ports(), CYCLES).boxed(),
             Err(_) => Just(Vec::new()).boxed(),
@@ -488,8 +499,8 @@ fn command_output(binary: &Path, command: &str, file: &Path, top: &str) -> Resul
     )
 }
 
-/// Prints the failure of seed `seed`: the message, the reproducer of the
-/// program, the twin, the probe, and the repeat command. The `STEP`
+/// Prints the failure of seed `seed` in `mode`: the message, the reproducer
+/// of the program, the twin, the probe, and the repeat command. The `STEP`
 /// outputs come from `silicon-check run`, the reference elaborator. A
 /// spawn or run error of it is an `Err`.
 pub(super) fn report(
@@ -498,8 +509,9 @@ pub(super) fn report(
     seed: u64,
     case: &Case,
     message: &str,
+    mode: Mode,
 ) -> Result<()> {
-    println!("FAIL seed {seed} (typed): {message}");
+    println!("FAIL seed {seed} ({}): {message}", mode.name());
     // A failure has a program: a builder fault is an error, not a failure.
     let (Ok(program), input, _) = case else {
         return Ok(());
@@ -553,7 +565,7 @@ pub(super) fn report(
     print!("{section}");
     let (expr, value) = program.probe();
     println!("// probe: eval `{expr}` gives `{value}` in the generator");
-    println!("Run `{}` to repeat it.", repeat(Mode::Typed, seed));
+    println!("Run `{}` to repeat it.", repeat(mode, seed));
     failed.map_or(Ok(()), Err)
 }
 
@@ -645,7 +657,7 @@ mod tests {
             silicon: missing,
             texts: std::collections::BTreeSet::new(),
         };
-        let error = report(&tools, dir.path(), 7, &case(7), "x").unwrap_err();
+        let error = report(&tools, dir.path(), 7, &case(7), "x", Mode::Typed).unwrap_err();
         assert!(format!("{error:#}").contains("no-such-tool"), "{error:#}");
     }
 
