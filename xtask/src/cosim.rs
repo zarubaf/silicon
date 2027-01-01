@@ -272,17 +272,23 @@ fn solo_ports(
 
 /// The lines of the maps of the proofs that the `child` lines of `pairs`
 /// name, each with the paths of its instances before its registers. The map
-/// of the proof of a child pairs the start state of the two children. `home`
-/// is the directory of the pair of `pairs`, and the proofs are beside it.
-/// The maps with names build into `dir`.
+/// of the proof of a child pairs the start state of the two children, and
+/// the maps of the proofs below it pair the state below it. `home` is the
+/// directory of the pair of `pairs`, and the proofs are beside it. The maps
+/// with names build into `dir`. `chain` names the proofs above `pairs`, so a
+/// cycle of the proofs is an error and the reading ends.
 fn proof_lines(
     pairs: &[map::Pair],
     run: &Run,
     dir: &Path,
     home: &Path,
+    chain: &[&str],
 ) -> Result<Vec<map::Pair>, String> {
     let mut inner = Vec::new();
     for (line, name) in pairs.iter().filter_map(|p| Some((p, p.proof.as_ref()?))) {
+        if chain.contains(&name.as_str()) {
+            return Err(format!("the proof `{name}` is in a cycle of the proofs"));
+        }
         let proof = home.with_file_name(name);
         let text = std::fs::read_to_string(proof.join("pair.toml"));
         let found = text.map_err(anyhow::Error::from);
@@ -290,7 +296,10 @@ fn proof_lines(
         let found = found.and_then(|p| sec::register_map(&p, run.silicon, &dir.join(name)));
         let found = found.map_err(|e| format!("the proof `{name}`: {e:#}"))?;
         let paths = [&line.reference, &line.subject];
-        let lines = found.pairs.into_iter();
+        let mut below = chain.to_vec();
+        below.push(name);
+        let deeper = proof_lines(&found.pairs, run, dir, &proof, &below)?;
+        let lines = found.pairs.into_iter().chain(deeper);
         for proof in lines.filter(|p| p.kind != map::Kind::Child) {
             let parts = [0, 1].map(|i| {
                 let parts = proof.parts[i].iter().map(|part| map::Part {
@@ -317,7 +326,7 @@ fn build(pair: &sec::Pair, run: &Run, dir: &Path, home: &Path) -> Result<Sides, 
     let map = sec::register_map(pair, run.silicon, &dir.join("names"));
     let map = map.map_err(|e| format!("the map: {e:#}"))?;
     let mut pairs = map.pairs;
-    let inner = proof_lines(&pairs, run, dir, home)?;
+    let inner = proof_lines(&pairs, run, dir, home, &[])?;
     pairs.extend(inner);
     let mut models = Vec::new();
     for (index, source) in pair.sides.iter().enumerate() {
