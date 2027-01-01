@@ -1263,6 +1263,17 @@ impl Walker {
                     self.expr(value);
                 }
             }
+            // The bounds resolve outside the scope of the binder, as in a `comptime for` (F90).
+            Expr::Compr {
+                var, lo, hi, body, ..
+            } => {
+                self.expr(lo);
+                self.expr(hi);
+                self.scopes.open();
+                self.declare(var, Kind::Loop);
+                self.expr(body);
+                self.scopes.close();
+            }
             Expr::ArrayType { elem, len, .. } => {
                 self.ty(elem);
                 self.expr(len);
