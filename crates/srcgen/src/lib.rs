@@ -53,7 +53,9 @@
 //! is there exactly when the other arms cover fewer than `2^W` values. A top
 //! enum port has the vector entries `<port>.tag` and `<port>.payload`, listed
 //! by port name and then in packing order. The enum and match draws come from a
-//! side tape. A form that adds a statement leaves the main tape alone, and a
+//! side tape. An arm can join the list of patterns of the arm before it (ADR
+//! 0054) in one draw of its own tape, where choice 0 is no list; a list holds
+//! no `_` and no binder. `typed_lists` draws lists at high odds. A form that adds a statement leaves the main tape alone, and a
 //! form that replaces an expression shifts its later draws. The typed mode also
 //! makes helpers that take and declare resources, named `H<k>`. A helper takes
 //! `Reg`, `Wire`, `Input`, `Mem`, and list formals, and it binds them. It
@@ -248,6 +250,9 @@
 //!   program lexes with no error, and each form of slice 2 occurs in at least
 //!   10% of 256 programs.
 //! - Each form of enums and `match` occurs in at least 10% of 256 programs.
+//! - A list of patterns occurs in at least 96 of 256 programs of
+//!   `typed_lists`. A program whose text holds no list equals the program of
+//!   its tape with lists off.
 //!   The forms are the item and the static forms. They are the ports,
 //!   registers, and wires, and the static and hardware matches. They are
 //!   binders, nested matches, complete matches without `_`, a finite match,
