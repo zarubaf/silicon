@@ -740,8 +740,9 @@ pub(crate) fn register_map(pair: &Pair, silicon: &Path, dir: &Path) -> Result<ma
 /// The proof that the pair `pair` with the name `name` gives as a child, from
 /// its result line `line`, its two read sides `sides`, and its claim `claim`:
 /// the mode, the number of the lines that pair power-on values, and the bits
-/// with no line. `solos` holds the ports of one side of each side. The tops of the two sides are read from `dir` now, once, so
-/// no later pair can change them.
+/// with no line. `solos` holds the ports of one side of each side, and
+/// `proofs` the names of the proofs of its children. The tops of the two
+/// sides are read from `dir` now, once, so no later pair can change them.
 fn proof_of(
     name: &str,
     line: &str,
@@ -749,7 +750,7 @@ fn proof_of(
     sides: [&Read; 2],
     dir: &Path,
     (mode, count, unpaired): (String, usize, [usize; 2]),
-    solos: [Vec<pins::Lone>; 2],
+    (solos, proofs): ([Vec<pins::Lone>; 2], Vec<String>),
 ) -> Result<proof::Proof, String> {
     let read = [0, 1].map(|i| engine::top_kept(dir, i, &sides[i].top));
     let [Ok(top_r), Ok(top_s)] = read else {
@@ -789,6 +790,7 @@ fn proof_of(
         late: pair.after_reset.clone(),
         unpaired,
         solos,
+        proofs,
     })
 }
 
@@ -868,13 +870,13 @@ fn compare(
     );
     engine::build(dir, &miter)?;
     let unpaired = map::unpaired(&pairs, read);
-    let proofs: Vec<String> = lines
+    let (proofs, below): (Vec<String>, Vec<String>) = lines
         .iter()
         .filter_map(|line| match &line.kind {
-            Stand::Proof(proof) => Some(proof.shown(line.paths)),
+            Stand::Proof(proof) => Some((proof.shown(line.paths), proof.name.clone())),
             Stand::OneText | Stand::Refused => None,
         })
-        .collect();
+        .unzip();
     let first = clocks
         .each_ref()
         .map(|c| c.first().copied().unwrap_or_default());
@@ -894,7 +896,7 @@ fn compare(
             [reference, subject],
             dir,
             (mode, count, unpaired),
-            one_side.clone(),
+            (one_side.clone(), below),
         )
     } else {
         Err(String::new())
@@ -978,6 +980,9 @@ struct Runs<'a> {
     names: BTreeMap<String, Vec<PathBuf>>,
     /// The result line of each pair, and its proof or why it has none.
     done: BTreeMap<PathBuf, (String, Result<proof::Proof, String>)>,
+    /// The directories of the pairs that run now, the first one outermost:
+    /// each one waits for the proof of a child of its map.
+    active: Vec<PathBuf>,
     /// The manifest of the external set of the run and the file of its
     /// joined reference, with `--external` ([`external`]).
     reference: Option<(PathBuf, PathBuf)>,
@@ -998,6 +1003,7 @@ impl<'a> Runs<'a> {
             sec,
             names: BTreeMap::new(),
             done: BTreeMap::new(),
+            active: Vec::new(),
             reference,
         }
     }
@@ -1019,6 +1025,7 @@ impl<'a> Runs<'a> {
             );
             (line, Err(String::new()))
         } else {
+            self.active.push(dir.to_owned());
             let found = dir.strip_prefix(&self.sec).map_err(anyhow::Error::from);
             let found = found.and_then(|below| {
                 let pair = pair(dir, &std::fs::read_to_string(dir.join("pair.toml"))?)?;
@@ -1026,6 +1033,7 @@ impl<'a> Runs<'a> {
                 let pair = prepared(pair, self.reference.as_ref(), &work)?;
                 compare(&name, &pair, self, &work)
             });
+            self.active.pop();
             found.unwrap_or_else(|e| (format!("ERROR {name}: {e:#}"), Err(String::new())))
         };
         self.done.insert(dir.to_owned(), done.clone());
@@ -1033,28 +1041,28 @@ impl<'a> Runs<'a> {
     }
 
     /// The proof of the pair of the directory `dir`, or why it is no proof.
-    /// The tool refuses a proof whose map names a proof of a child. The check
-    /// comes before the run, so the run of a proof runs no other pair.
+    /// The map of a proof can name the proofs of its own children, and their
+    /// runs come first (the design, section 4.15). A proof of a pair that
+    /// runs now is a cycle of the proofs, and the tool refuses it before its
+    /// run, so each run ends.
     fn proof(&mut self, dir: &Path) -> Result<proof::Proof, String> {
         let name = dir.file_name().unwrap_or_default().to_string_lossy();
+        if let Some(at) = self.active.iter().position(|d| d == dir) {
+            let chain = self.active[at..].iter().chain([&self.active[at]]);
+            let shown: Vec<String> = chain
+                .map(|d| format!("`{}`", d.file_name().unwrap_or_default().to_string_lossy()))
+                .collect();
+            return Err(format!(
+                "the proofs {} are a cycle: no proof can rest on itself",
+                shown.join(", ")
+            ));
+        }
         let Ok(text) = std::fs::read_to_string(dir.join("pair.toml")) else {
             return Err(format!(
                 "`{name}` is no pair of the directory of the parent"
             ));
         };
-        let found = pair(dir, &text).map_err(|e| format!("the proof `{name}`: {e:#}"))?;
-        let map = found
-            .map
-            .as_ref()
-            .and_then(|f| std::fs::read_to_string(f).ok());
-        let map = map
-            .and_then(|text| map::parse(&text).ok())
-            .unwrap_or_default();
-        if map.pairs.iter().any(|p| p.proof.is_some()) {
-            return Err(format!(
-                "the proof `{name}` names a proof of a child: not in this version"
-            ));
-        }
+        pair(dir, &text).map_err(|e| format!("the proof `{name}`: {e:#}"))?;
         let (line, proof) = self.result(dir);
         proof.map_err(|why| {
             let class = line.split_whitespace().next().unwrap_or_default();
@@ -1851,6 +1859,7 @@ mod tests {
             late: Vec::new(),
             unpaired: [0, 0],
             solos: Default::default(),
+            proofs: Vec::new(),
         };
         let mut runs = Runs::new(Path::new("silicon"), &work, sec.clone(), None);
         let digest = proof.digest();
@@ -2060,6 +2069,25 @@ mod tests {
             chain_problems(&repo, &chain, (&key, Some(&map)), &BTreeMap::new()).unwrap()[1],
             "the reference of the proof tests/sec/r of the chain is no subject that the guard builds"
         );
+    }
+
+    #[test]
+    fn a_proof_of_a_pair_that_runs_now_is_a_cycle_and_no_proof() {
+        let (root, sec) = tree(&["a", "b"]);
+        let work = root.path().join("work");
+        let mut runs = Runs::new(Path::new("silicon"), &work, sec.clone(), None);
+        runs.active = vec![sec.join("a")];
+        assert_eq!(
+            runs.proof(&sec.join("a")).err().as_deref(),
+            Some("the proofs `a`, `a` are a cycle: no proof can rest on itself")
+        );
+        runs.active = vec![sec.join("x"), sec.join("a"), sec.join("b")];
+        assert_eq!(
+            runs.proof(&sec.join("a")).err().as_deref(),
+            Some("the proofs `a`, `b`, `a` are a cycle: no proof can rest on itself")
+        );
+        // The check comes before the run: no result of `a` exists.
+        assert!(runs.done.is_empty());
     }
 
     #[test]
