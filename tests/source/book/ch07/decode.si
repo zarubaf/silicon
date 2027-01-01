@@ -1,0 +1,31 @@
+// Chapter 7: an arm with a list of patterns.
+// TOP Decode()
+// BEGIN decode
+module Decode() domains() {
+    // 0 ADD, 1 SUB, 2 AND, 3 OR, 4 LOAD, 5 STORE, 6 BRANCH, 7 JUMP.
+    input op: UInt[3];
+    // 0 the ALU, 1 the memory, 2 the branch unit.
+    output unit: UInt[2];
+    // The instruction writes a register.
+    output writes: Bool;
+    unit := match (op) {
+        0 | 1 | 2 | 3 => 0,
+        4 | 5 => 1,
+        6 | 7 => 2,
+    };
+    writes := match (op) {
+        0 | 1 | 2 | 3 | 4 | 7 => true,
+        5 | 6 => false,
+    };
+}
+// END decode
+// BEGIN steps
+// STEP in=(op 0) out=(unit 0 writes true)
+// STEP in=(op 1) out=(unit 0 writes true)
+// STEP in=(op 2) out=(unit 0 writes true)
+// STEP in=(op 3) out=(unit 0 writes true)
+// STEP in=(op 4) out=(unit 1 writes true)
+// STEP in=(op 5) out=(unit 1 writes false)
+// STEP in=(op 6) out=(unit 2 writes false)
+// STEP in=(op 7) out=(unit 2 writes true)
+// END steps
