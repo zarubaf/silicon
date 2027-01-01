@@ -377,7 +377,7 @@ The check has these limits:
 
 `cargo xtask diff-si` has five modes. Use `--mode lift`, `--mode typed`, `--mode lists`, `--mode mutation`, `--mode budget`, or `--mode all`. The default is `all`, which runs the five modes in this order. The run stops at the first failure.
 
-The lists mode is the typed mode with the list odds of `typed_lists` of `srcgen` (ADR 0054). There an arm joins the list of the arm before it in one draw of 2, not of 32. The typed mode keeps its low odds, because each program with a list leaves the keep-text tests of `srcgen`. Its success line counts the `typed programs with many lists`.
+The lists mode is the typed mode with the list odds of `typed_lists` of `srcgen` (ADR 0054). There an arm joins the list of the arm before it in one draw of 2, not of 16. The typed mode keeps its low odds, because each program with a list leaves the keep-text tests of `srcgen`. Its success line counts the `typed programs with many lists`. The success line of both modes counts the programs with lists of patterns and the lists.
 
 The lift mode lifts random core designs to source programs. The generator of `core-ir` runs with the source configuration, which makes only designs that have a source form. `lift` of the crate `srcgen` writes each design as a source program. A shape tape groups adjacent ports into tuple, array, and record ports. A core memory with a registered read becomes a source memory. The success line counts the designs with a memory, an aggregate port, an aggregate register, an aggregate wire, and more clocks. The core interpreter runs the original design with random inputs. It is the oracle.
 
