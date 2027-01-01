@@ -354,7 +354,7 @@ The leaf of an enum value that holds the data of its variant. It packs the paylo
 
 ### pattern
 
-The part of a `match` arm before `=>`: a literal, a variant path with binders, or `_`. A pattern matches a set of values of the scrutinee type.
+A literal, a variant path with binders, or `_` before the `=>` of a `match` arm. An arm holds one pattern, or a list of patterns with a `|` between two patterns. A pattern matches a set of values of the scrutinee type.
 
 ### binder
 
