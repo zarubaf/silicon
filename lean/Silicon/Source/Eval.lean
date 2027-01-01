@@ -194,6 +194,9 @@ mutual
     | 0 => exhausted e.pos
     | n + 1 => do
       charge e.pos 1
+      -- The part of a hole position is for this node only (F92).
+      let hp := (← read).hole
+      withReader (fun c => { c with hole := none }) do
       argNode e.pos fun place => do
       match e with
         | .num p v => let x : Value := .int v; charge p x.size; return some ⟨.static x, false, none⟩
@@ -297,16 +300,17 @@ mutual
         | .field p b f => return some (← fieldPart p (← need b (← onPlace place (eval n b))) f)
         | .range p b h l =>
           return some (← rangeOf (eval n) (do need b (← onPlace place (eval n b))) p b h l)
-        | .record p h fs b => return some (← record n p h fs b)
-        | .compr p i lo hi b => return some ⟨← compr n p i lo hi b, false, none⟩
+        | .record p h fs b => return some (← record n p h fs b hp)
+        | .compr p i lo hi b => return some ⟨← compr n p i lo hi b hp, false, none⟩
+        | .hole p => return some (← hole p hp)
         | .unit p => do charge p Value.unit.size; return some ⟨.static .unit, false, none⟩
         | .tuple p xs => do
-          let es ← operands n xs fun x o => argElement x.pos o.value
+          let es ← operands n xs (tuplePart hp) fun x o => argElement x.pos o.value
           match waiting es with
           | some q => return some ⟨.pending q (.tuple p (es.map (·.1))), false, none⟩
           | none => return some ⟨(← tupleOf p (values es)).val, false, none⟩
         | .array p xs => do
-          let es ← operands n xs fun x o => argElement x.pos o.value
+          let es ← operands n xs (fun k => elemPart hp k) fun x o => argElement x.pos o.value
           return some ⟨← arrayJoin p es, false, none⟩
         | .select p b q i => do
           let o ← need b (← onPlace place (eval n b))
@@ -321,7 +325,7 @@ mutual
           return some ⟨.static (.type (← fnTy p qs (← typeExpr n r))), false, none⟩
         | .variant p _ _ i j xs _ => do
           let t ← enumUse n p i
-          let vs ← operands n xs fun _ o => pure o.value
+          let vs ← operands n xs noPart fun _ o => pure o.value
           return some ⟨← variantOf p t j vs, false, none⟩
         | .builtin (.typeOf p x) =>
           return some ⟨.static (.type (← queryTy p (← queryPart n .typeOf x))), false, none⟩
@@ -460,9 +464,9 @@ mutual
     | .instance, _ =>
       fail .S007 p (familyArity "Instance" "Instance[M, args]" 1 xs.length)
     | .reg, _ | .wire, _ | .input, _ | .mem, _ =>
-      handleTy p k (← operands n xs fun _ o => pure o.value)
+      handleTy p k (← operands n xs noPart fun _ o => pure o.value)
     | _, _ =>
-      let args ← operands n xs fun _ o => static p o.value
+      let args ← operands n xs noPart fun _ o => static p o.value
       let t ← lift p (family k args)
       if let .list e := t then
         notInside p t [e]
@@ -484,7 +488,7 @@ mutual
       M (Ty × Array (String × Ty)) := structural do
     let some (.struct _ x ps fs pre) := (← read).items[i]?
       | fail .S007 p "a complete type takes no index"
-    let args ← operands n xs fun _ o => do
+    let args ← operands n xs noPart fun _ o => do
       match o.value with
       | v@(.pending ..) => pure v
       | v => do
@@ -651,17 +655,18 @@ mutual
 
   /-- The values of the arguments `xs` in the order of the parameters, by `bound b`. -/
   def args (n b : Nat) (xs : List Resolve.Expr) : M (List Val) := do
-    return bound b (← operands n xs fun _ o => pure o.value)
+    return bound b (← operands n xs noPart fun _ o => pure o.value)
   termination_by (n + 1, 0)
 
   /--
   The results of `xs` in their order, each after the check `f`. Each result waits while the
-  later ones evaluate (`hold`).
+  later ones evaluate (`hold`). The operand `k` evaluates at the part `part k` of a reset value
+  (F92), which is `none` outside a hole position.
   -/
-  def operands (n : Nat) (xs : List Resolve.Expr) (f : Resolve.Expr → Out → M α) :
-      M (List α) := do
-    let os ← xs.mapM fun x => do
-      let o ← need x (← eval n x)
+  def operands (n : Nat) (xs : List Resolve.Expr) (part : Nat → Option HolePart)
+      (f : Resolve.Expr → Out → M α) : M (List α) := do
+    let os ← xs.zipIdx.mapM fun (x, k) => do
+      let o ← need x (← atHole (part k) (eval n x))
       let a ← f x o
       hold o
       return (a, o)
@@ -711,23 +716,31 @@ mutual
   (F85, section 5.6). The head evaluates as the callee of a constructor and needs a struct type,
   else `S010` "Record literal of no struct". It waits while the entry values and then the base
   evaluate, and each value waits while the later ones evaluate (`operands`). Then their copies
-  charge, and `recordLit` runs the checks and the construction.
+  charge, and `recordLit` runs the checks and the construction. At the part `hp` of a reset
+  value, each entry value and the base evaluate at their parts (`entryParts`, F92). The base then
+  keeps only its holes of the fields without an entry (`baseHoles`).
   -/
   def record (n : Nat) (p : Pos) (h : Resolve.Expr) (fs : List Resolve.RecordEntry)
-      (b : Option Resolve.Expr) : M Out := do
+      (b : Option Resolve.Expr) (hp : Option HolePart) : M Out := do
     let o ← need h (← eval n h)
     let .static (.type t@(.struct ..)) := o.value
       | fail .S010 h.pos (noStructText (strText (h.source.print Print.postfixLevel)))
     let some ts := (← get).specs.parts t | fail .S010 p s!"{t.text} has no specialization"
+    let parts ← entryParts hp t fs
+    let start := (← get).holes.size
     hold o
-    let vs ← operands n (fs.map (·.value) ++ b.toList) fun _ o => pure o.value
+    let vs ← operands n (fs.map (·.value) ++ b.toList) (fun k => parts[k]?.join) fun _ o =>
+      return (o.value, (← get).holes.size)
     release o
-    charge p (vs.map Val.size).sum
-    let es := (fs.zip vs).map fun (f, v) => (f.name, f.value.pos, v)
+    charge p (vs.map (·.1.size)).sum
+    let es := (fs.zip vs).map fun (f, (v, _)) => (f.name, f.value.pos, v)
     let base := match b, vs.drop fs.length with
-      | some x, [v] => some (x.pos, v)
+      | some x, [(v, _)] => some (x.pos, v)
       | _, _ => none
-    return ⟨(← recordLit p t ts es base).val, false, none⟩
+    let r ← recordLit p t ts es base
+    if let (some hq, some _) := (hp, b) then
+      baseHoles hq.path ts fs (((vs.take fs.length).getLast?.map (·.2)).getD start)
+    return ⟨r.val, false, none⟩
   termination_by (n + 1, 1)
 
   /--
@@ -736,9 +749,11 @@ mutual
   and the range charges the sum of their sizes. Each pass then charges the size of its loop value
   and binds it (`iteration`), charges 1 for its element, and evaluates the body. The value of a
   pass waits while the later passes evaluate, as an element of a literal does. Then the values
-  join as the elements of an array literal (`arrayJoin`). No pass gives `[]`.
+  join as the elements of an array literal (`arrayJoin`). No pass gives `[]`. At the part `hp` of
+  a reset value, the body of the pass `k` is at the part of the element `k` (F92).
   -/
-  def compr (n : Nat) (p : Pos) (i : Binder) (lo hi b : Resolve.Expr) : M Val := do
+  def compr (n : Nat) (p : Pos) (i : Binder) (lo hi b : Resolve.Expr) (hp : Option HolePart) :
+      M Val := do
     let o ← need lo (← eval n lo)
     let a ← int p o.value
     hold o
@@ -747,10 +762,10 @@ mutual
     let count ← range p a z
     let mut v := a
     let mut es : Array ((Part × Option Pos) × Out) := #[]
-    for _ in [0:count] do
+    for k in [0:count] do
       let e ← iteration p i v do
         charge p 1
-        let o ← need b (← eval n b)
+        let o ← need b (← atHole (elemPart hp k) (eval n b))
         let e ← argElement b.pos o.value
         hold o
         return (e, o)
@@ -880,6 +895,8 @@ mutual
             copy p o
             known o.value
             pure o.value
+        -- A `let` with the binder `_` discards its value: no name and no binding (F91).
+        if b.name.name == "_" then return none
         let x ← named p b.id b.name.name x
         bindLocal b.id ⟨t <|> x.ty?, m, x, t.isSome⟩
         return none
@@ -973,15 +990,21 @@ mutual
           "module, or move the register to a clocked module")
       let t ← Elab.dataType p (← typeExpr n ty)
       let j := (← declDomain n p true "register" x.name.name dm).getD 0
-      -- A register without a reset value skips the steps of the value (section 5.6).
-      let v ← match init with
-        | none => pure none
+      -- A register without a reset value skips the steps of the value (section 5.6). The value
+      -- is at the part of the whole register, and it gives the paths of its holes (F92).
+      let (v, free) ← match init with
+        | none => pure (none, #[])
         | some e => do
-          let o ← need e (← eval n e)
+          let outer := (← get).holes
+          modify fun s => { s with holes := #[] }
+          let o ← need e (← atHole (some ⟨some t, []⟩) (eval n e))
+          let free := (← get).holes
+          modify fun s => { s with holes := outer }
           copy p o
-          pure (some (← staticAt p t o.value))
+          pure (some (← staticAt p t o.value), free)
       let path ← fresh x.id x.name.name
-      Elab.modifyBody fun b => { b with regs := b.regs.push ⟨path, t, v, p, j⟩ }
+      let free := free.toList.map fun q => { path with inner := q ++ path.inner }
+      Elab.modifyBody fun b => { b with regs := b.regs.push ⟨path, t, v, free, p, j⟩ }
       bindLocal x.id ⟨some (.reg t), false, ← Elab.resource .reg path t p x.name.name, true⟩
     | .wire p x ty dm => do
       let t ← Elab.dataType p (← typeExpr n ty)
@@ -1217,8 +1240,8 @@ of its top expression. The digest function is `Names.sha16`, and the context has
 def start (budget : Budget) (items : Array Resolve.Item) (top : Scan) : Ctx × St :=
   let syms := symbols items ((items.map scanItem).push top) (items.map scanRest)
   (⟨items, budget.depth, 0, none, 0, syms, ⟨none, 0⟩, [], none, none, none, none, "-", [], 0,
-    Names.sha16, #[], #[], #[], none, Resolve.forms items⟩,
-   ⟨budget.fuel, Array.replicate items.size .notStarted, {}, {}, {}, {}, {}, {}, {}, #[], {}⟩)
+    Names.sha16, #[], #[], #[], none, Resolve.forms items, none⟩,
+   ⟨budget.fuel, Array.replicate items.size .notStarted, {}, {}, {}, {}, {}, {}, {}, #[], {}, #[]⟩)
 
 /-!
 Runs `act` with the budget. The result has the used fuel. The records come with both outcomes:
