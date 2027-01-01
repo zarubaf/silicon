@@ -1925,27 +1925,29 @@ mod tests {
         };
         let proof = |top: &str| {
             let text = format!(
-                "[reference]\nfile = \"../../../lib/\"\ntop = \"M()\"\n\
+                "map = \"map.txt\"\n[reference]\nfile = \"../../../lib/\"\ntop = \"M()\"\n\
                  [subject]\nfile = \"../../../lib/\"\ntop = \"{top}\"\n"
             );
             std::fs::create_dir_all(root.path().join("tests/sec/r")).unwrap();
             std::fs::write(root.path().join("tests/sec/r/pair.toml"), text).unwrap();
+            std::fs::write(root.path().join("tests/sec/r/map.txt"), "").unwrap();
         };
+        let map = root.path().join("tests/sec/x/base/map.txt");
         let built = BTreeMap::from([(key.clone(), String::new())]);
         proof("M()");
         assert_eq!(
-            chain_problems(&repo, &chain, (&key, None), &built).unwrap(),
+            chain_problems(&repo, &chain, (&key, Some(&map)), &built).unwrap(),
             [""; 0]
         );
         proof("N()");
         assert_eq!(
-            chain_problems(&repo, &chain, (&key, None), &built).unwrap(),
+            chain_problems(&repo, &chain, (&key, Some(&map)), &built).unwrap(),
             [
                 "the subject of the proof tests/sec/r of the chain is not the subject of the pair `mutant`"
             ]
         );
         assert_eq!(
-            chain_problems(&repo, &chain, (&key, None), &BTreeMap::new()).unwrap()[1],
+            chain_problems(&repo, &chain, (&key, Some(&map)), &BTreeMap::new()).unwrap()[1],
             "the reference of the proof tests/sec/r of the chain is no subject that the guard builds"
         );
     }
