@@ -51,11 +51,12 @@ unlisted | S001 expected an expression | 354
 unlisted | S001 expected an item | 354
 unlisted | S001 expected the end of the expression | 354
 unlisted | S001 expected a builtin name | 354
+unlisted | S001 expected `:` or `]` | 354
 unlisted | S001 invalid escape | 354
 unlisted | S001 number literal is not below 2^65536 | 354
 unlisted | S001 parser fuel exhausted | 354
 unlisted | S001 the expression does not lower | 354
-unlisted | S001 unscannable crates/parse/src/parser.rs | 354 | 3
+unlisted | S001 unscannable crates/parse/src/parser.rs | 354 | 4
 unlisted | S001 unterminated comment | 354
 unlisted | S001 unterminated string | 354
 unlisted | S002 `{}` is already declared in this scope | 354
@@ -338,19 +339,3 @@ fix | S010 Bit range of a type | 835
 # ADR 0057 gives the two texts of a layout record below no fix clause after `; ` (#1035).
 fix | S001 Layout field without a range | 1035
 fix | S013 Layout range outside a word | 1035
-rust | S001 Layout field without a range | 954
-pin | S001 Layout field without a range | 954
-rust | S001 Range without a word type | 954
-pin | S001 Range without a word type | 954
-rust | S010 Layout word type | 954
-pin | S010 Layout word type | 954
-rust | S010 Layout field type | 954
-pin | S010 Layout field type | 954
-rust | S012 Layout field width | 954
-pin | S012 Layout field width | 954
-rust | S013 Layout range outside a word | 954
-pin | S013 Layout range outside a word | 954
-rust | S021 Layout range out of order | 954
-pin | S021 Layout range out of order | 954
-rust | S021 Layout bit of no field | 954
-pin | S021 Layout bit of no field | 954
