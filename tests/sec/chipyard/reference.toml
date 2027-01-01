@@ -86,12 +86,24 @@ pair = "library"
 proof = "tests/sec/rocket_records"
 
 # The record of the last run with the reference, as `cargo xtask sec --external` prints it. The
-# normal run builds the subject of `pair` and compares its digest with `sha256`: a change of that
-# subject needs a new run and a new record. `result` must equal the summary of the inventory
-# `tests/inventory/sec-chipyard.txt`.
+# normal run builds the subject of each pair with no edit, once for each distinct subject, and it
+# compares the digest of its Verilog with `run.subjects`. It also compares `files`, the digest of
+# the pair files and the maps of this set and of the proof of the chain. A change of a subject, a
+# map, or a pair file needs a new run and a new record. `result` must equal the summary of the
+# inventory `tests/inventory/sec-chipyard.txt`.
 [run]
 date = "2027-01-01"
-commit = "398ca160b736807749a2b4b0c2988ca38921ca52"
-pair = "frozen"
-sha256 = "df879a06dab92fd922cec32096d709fde92699fd8bf2806f1a892bd42bc671d4"
+commit = "ef66c2fcc5d5d49457fb8bdfd80fce1b3dbc92e7"
 result = "25 pairs: 10 PASS, 15 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
+files = "500afaf7e126bb3aee5e57270ac8c619f93c9d60c870acf8c2bd563141642e4e"
+
+[run.subjects]
+alu = "eac63a8d34c340985b865c01ab0596f86dc02c207cb9d32787572b26bd113189"
+arbiter = "7065b9308e8572b249b1d24c34639317dba0f80599dc3033275ffd79c359441d"
+breakpoint = "97b1ca66325539f1070f57e92dbe3780e3b6124b8d51006fe42f51a829f6cd7c"
+csr = "6fab59675a553fbf232e784f76c615ef6a81f65f7ce7db9d7423858e0146d338"
+frozen = "df879a06dab92fd922cec32096d709fde92699fd8bf2806f1a892bd42bc671d4"
+ibuf = "7972f57ab4830e29121e0facc6c55006f645aecb8026d830f4cd1bcd4581b611"
+muldiv = "012da95b89be784ef6231cdb4c17628d783dc1c9a70fcdd078b6113201077018"
+pmp = "70b75231f0e6ebfe39a90a1610a173e6ecb524ce6b6c459a54e9a0472110f4da"
+rvc = "db299f3e3a77bd9ba0c45ff83a02ff84804416b5d0cd146932b95fa51876c90e"
