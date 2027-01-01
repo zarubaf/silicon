@@ -1,0 +1,16 @@
+# Two registers, one with a reset and one with no reset value, against one record register with a
+# hole in its reset value (ADR 0056). The leaf under the hole keeps its value through a reset, as
+# the register with no reset value does.
+map = "map.txt"
+
+[reference]
+file = "../designs/partial_reset_two.si"
+top = "Count()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/partial_reset_one.si"
+top = "Count()"
+clock = "clock$0clk"
+reset = "clock$0rst"

@@ -1,4 +1,4 @@
-// S003: a field value `_` of a struct constructor is a name (ADR 0047). The source has no partial reset value.
+// S003: a field value `_` of a positional constructor is no hole position (ADR 0056), so it is `_` as a value.
 // TOP M()
 struct S {
     a: UInt[4],

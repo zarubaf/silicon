@@ -1,8 +1,8 @@
 // Registers without a reset value (ADR 0047, front-end spec, sections 5.6 and 7.5): no leaf has a `reset` form, so
 // each `reg` line ends after its clock. The forms are a scalar, a struct, an array, an enum, a `Bool`, and an empty
 // type, a register with `in d`, a register in a helper and in a `comptime` loop, and a register of a generic
-// module. After `let _ = 0;`, `= _` still declares a register without a reset value, and `= (_)` reads the
-// binding, so the register `m` resets to 0. The empty type lowers to no core node.
+// module. `let _ = 0;` binds no name (ADR 0056), and `= _` still declares a register without a reset value. `= (_)`
+// is a hole at the whole value, so the register `m` has no reset either. The empty type lowers to no core node.
 // TOP Top()
 // CHECK-DAG: (reg g (bits 8) clock$0clk)
 // CHECK-DAG: (reg q (bits 1) d$0clk)
@@ -13,7 +13,7 @@
 // CHECK-DAG: (reg op$payload (bits 8) clock$0clk)
 // CHECK-DAG: (reg b (bits 1) clock$0clk)
 // CHECK-DAG: (reg n (bits 8) clock$0clk)
-// CHECK-DAG: (reg m (bits 8) clock$0clk (reset sync clock$0rst (const 8 0)))
+// CHECK-DAG: (reg m (bits 8) clock$0clk){{$}}
 // CHECK-DAG: (reg cell$5c$h (bits 8) clock$0clk)
 // CHECK-DAG: (reg arr$0e (bits 4) clock$0clk)
 // CHECK-DAG: (reg arr$1e (bits 4) clock$0clk)

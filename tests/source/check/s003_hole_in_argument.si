@@ -1,0 +1,15 @@
+// S003: an argument of a call in a reset value is no hole position (ADR 0056), so its `_` is `_` as a value.
+// TOP M()
+struct E {
+    l: Bool,
+    a: UInt[2],
+}
+fn g(e: E) -> E {
+    return e;
+}
+module M() {
+    input x: E;
+    // expected-error S003 @+1
+    reg r: E = g(E { l: false, a: _ });
+    r := x;
+}

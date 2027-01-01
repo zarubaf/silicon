@@ -1,0 +1,10 @@
+// S003: `let _ = d;` binds no name (ADR 0056), so a later read of `_` is `_` as a value.
+// TOP M()
+module M() {
+    input d: UInt[8];
+    output q: UInt[8];
+    let _ = d;
+    // expected-error S003 @+2
+    // expected-message: `_` is no name: `let _ = e;` discards `e`, and in a reset value `_` means no reset for a part; name a value
+    q := _;
+}

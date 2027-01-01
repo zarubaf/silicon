@@ -1,0 +1,14 @@
+// `partial_reset_one.si` with a reset of the free leaf `c`: the reset value has no hole.
+struct C {
+    k: UInt[4],
+    c: UInt[4],
+}
+module Count() {
+    input en: Bool;
+    output m: UInt[4];
+    output n: UInt[4];
+    reg r: C = C { k: 0, c: 0 };
+    r := if (en) { C { k: r.k +% 1, c: r.c +% 1 } } else { r };
+    m := r.k;
+    n := r.c;
+}

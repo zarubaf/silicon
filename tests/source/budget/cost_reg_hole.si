@@ -1,0 +1,17 @@
+// The charges of holes (ADR 0056): each hole charges 1 for its node, then the zero size of the type of its part, as
+// `T()` does. The lowering charges 1 for each pair of a leaf and a path of a hole of a register with a reset value.
+// The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 730
+// TOP M()
+struct E {
+    l: Bool,
+    a: UInt[2],
+    addr: UInt[4],
+}
+module M() {
+    input x: [E; 3];
+    output y: [E; 3];
+    reg r: [E; 3] = [comptime for i in 0..3 { E { l: false, a: _, .._ } }];
+    r := x;
+    y := r;
+}
