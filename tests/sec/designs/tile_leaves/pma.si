@@ -1,0 +1,10 @@
+// The `PMAChecker` of the package `rocket` with the address map of `TinyRocketConfig`, for the
+// pair `pma` of `tests/sec/chipyard/`. A top selection takes no list, so this module names the map.
+import rocket as r;
+module TilePMAChecker() domains() {
+    input paddr: UInt[32];
+    output resp: r::PMAProperties;
+    instance pma = r::PMAChecker(32, r::ADDRESS_MAP);
+    pma.paddr := paddr;
+    resp := pma.resp;
+}

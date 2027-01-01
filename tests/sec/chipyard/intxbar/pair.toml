@@ -1,0 +1,14 @@
+# The `IntXbar` of the package with the interrupt sources of the tile of `TinyRocketConfig` against
+# the `IntXbar_i3_o1` of the Chipyard reference, for each input. A top selection takes no list, so
+# the subject is the wrapper `TileIntXbar`, which names the sources. The module has no register,
+# so neither side has a clock.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "IntXbar_i3_o1"
+
+[subject]
+file = "../../designs/tile_leaves/"
+deps = "../../../../lib/rocket.deps"
+top = "TileIntXbar"

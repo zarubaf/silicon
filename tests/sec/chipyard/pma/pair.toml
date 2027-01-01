@@ -1,0 +1,14 @@
+# The `PMAChecker` of the package with the address map of `TinyRocketConfig` against the
+# `PMAChecker` of the Chipyard reference, for each address. A top selection takes no list, so the
+# subject is the wrapper `TilePMAChecker`, which names the map. The module has no register, so
+# neither side has a clock.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "PMAChecker"
+
+[subject]
+file = "../../designs/tile_leaves/"
+deps = "../../../../lib/rocket.deps"
+top = "TilePMAChecker"

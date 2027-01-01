@@ -1,0 +1,12 @@
+# The `AMOALU(32)` of the package against the `AMOALU` of the Chipyard reference, for each input.
+# The module has no register, so neither side has a clock.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "AMOALU"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "AMOALU(32)"

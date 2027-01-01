@@ -1,0 +1,6 @@
+# The `AMOALU` of the Chipyard reference against the `AMOALU(32)` of the package. A code pairs with
+# the tag of its enum. Each port pairs with a port: no line leaves a port out.
+port io_cmd cmd$tag
+port io_lhs lhs
+port io_rhs rhs
+port io_out_unmasked out_unmasked

@@ -1,0 +1,13 @@
+// The `IntXbar` of the package `rocket` with the interrupt sources of the tile of
+// `TinyRocketConfig`, for the pair `intxbar` of `tests/sec/chipyard/`. A top selection takes no
+// list, so this module names the sources.
+import rocket as r;
+module TileIntXbar() domains() {
+    output out: [Bool; 4];
+    instance xbar = r::IntXbar(r::TILE_INTERRUPTS);
+    comptime for i in 0..r::TILE_INTERRUPTS.len() {
+        input sources[i]: [Bool; r::TILE_INTERRUPTS[i]];
+        xbar.sources[i] := sources[i];
+    }
+    out := xbar.out;
+}
