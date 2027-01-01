@@ -1339,27 +1339,37 @@ def Bits.put (b : Bits) (w x : Nat) : Bits := Id.run do
 def Bits.toNat (b : Bits) : Nat := b.words.foldr (fun w acc => (acc <<< 64) ||| w.toNat) 0
 
 /-!
-The static pack of a value into the buffer `b` (section 5.1, ADR 0025). Its leaves go in packing
-order, the first leaf in the low bits. A `Bool` has 1 bit, and a finite value its width. An enum
+The static pack of a value into the buffer `b` (section 5.1, ADR 0025). Its parts go in packing
+order, the first part in the low bits. A `Bool` has 1 bit, and a finite value its width. An enum
 packs its tag, then its payload. `()` adds no bit. The payload values of a variant are hardware
-data after their typed uses, so no other value occurs.
+data after their typed uses, so no other value occurs. A value of a layout record (ADR 0057)
+packs each field at its low bit `lo` above the start of the value (`packAt`). Its reserved bits
+stay 0, and the value takes the `W` bits of its word.
 -/
 mutual
   def Value.pack (b : Bits) : Value → Bits
     | .bool x => b.put 1 (if x then 1 else 0)
     | .uint w x | .sint w x => b.put w x.toNat
     | .enum _ w x p y => (b.put w x.toNat).put p y.toNat
+    | .record (.struct _ _ _ m (.layout ss)) ⟨xs⟩ =>
+      { Value.packAt b.next b (ss.filter (!·.reserved)) xs with next := b.next + m.width }
     | .array _ ⟨xs⟩ | .tuple ⟨xs⟩ | .record _ ⟨xs⟩ => Value.packAll b xs
     | _ => b
 
   def Value.packAll (b : Bits) : List Value → Bits
     | [] => b
     | x :: xs => Value.packAll (Value.pack b x) xs
+
+  /-- The fields `xs` of a layout value that starts at the bit `o`, with their spans `ss`. -/
+  def Value.packAt (o : Nat) (b : Bits) : List Span → List Value → Bits
+    | s :: ss, x :: xs => Value.packAt o (Value.pack { b with next := o + s.lo } x) ss xs
+    | _, _ => b
 end
 
 /-!
 The static unpack of the bits `y` from the bit `off` into a value of the type `t` (section 7.4).
-It reads the leaves at the offsets of the pack (`Value.pack`), the first leaf in the low bits.
+It reads the leaves at the offsets of the pack (`Value.pack`), the first part in the low bits. A
+field of a layout record reads at its low bit `lo` above `off` (ADR 0057).
 The depth `d` of `t` bounds the walk. A Lean leaf shifts the whole payload. A front end reads
 each leaf in `w / 64 + 1` word steps, in the charge of the zero size (section 5.4).
 -/
@@ -1379,6 +1389,11 @@ def Value.unpack (specs : Specs) (y : Nat) : Nat → Ty → Nat → Option Value
       let xs ← (List.range k).mapM fun i => Value.unpack specs y d e (off + i * e.info.width)
       return .array e xs.toArray
     | .tuple ⟨ts⟩ => do return .tuple (← seq ts)
+    | .struct _ _ _ _ (.layout ss) => do
+      let fs ← specs.parts t
+      let xs ← (fs.toList.zip (ss.filter (!·.reserved))).mapM fun ((_, u), s) =>
+        Value.unpack specs y d u (off + s.lo)
+      return .record t xs.toArray
     | .struct .. => do return .record t (← seq ((← specs.parts t).toList.map (·.2)))
     | .enum .. => do
       let (w, p) ← specs.widths t
