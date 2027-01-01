@@ -158,7 +158,7 @@ Do not write an `else` arm that holds only an `if`. Write `else if`. The `else` 
 
 ## One arm for the values with one result
 
-Write the arms of a `match` that have the same value as one arm with a list of patterns (ADR 0054). The list shows that the values share one result, and the circuit has one select for the arm. [`decode.si`](../../tests/source/book/ch07/decode.si) of chapter 7 of the book gives the form:
+Write the arms of a `match` that have the same expression as one arm with a list of patterns (ADR 0054). The list shows that the values share one result, and the circuit has one select for the arm. [`decode.si`](../../tests/source/book/ch07/decode.si) of chapter 7 of the book gives the form:
 
 ```text
 unit := match (op) {
@@ -170,7 +170,7 @@ unit := match (op) {
 
 Write a long list on several lines, with each `|` at the start of a line. A list holds no binder, so a variant with a binder keeps its own arm.
 
-A `_` arm can hide cases that have no relation. When the variants fill the tag type, write a list of these variants, not `_`. The `match` then stays exhaustive, and a new variant gives the error `S021`. With `_`, the new variant gets the value of `_` with no error. When the tag type has a value with no variant, the `match` needs `_` for it, as the section on constants and enums tells.
+A `_` arm can hide cases that have no relation. When the variants fill the tag type, write a list of these variants, not `_`. A new variant then needs a wider tag type, because a `match` with no `_` needs variants that fill the tag type. The `match` then gives the error `S021`, because it does not cover the new variant. With `_`, the new variant gets the value of `_` with no error. When the tag type has a value with no variant, the `match` needs `_` for it, as the coverage rule of [chapter 7 of the book](../book/07-enums.md#the-coverage-rule) tells.
 
 ## A base for each class of the rows of a table
 
@@ -324,5 +324,5 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 - A library module that a proof forced into a shape. Put the translation into the pair.
 - A chain of `else if` whose conditions compare one value with constants. Write a `match`.
 - An `else` arm that holds only an `if`. Write `else if`.
-- Two or more arms of a `match` with the same value. Write one arm with a list of patterns.
+- Two or more arms of a `match` with the same expression. Write one arm with a list of patterns.
 - A comment that repeats the code.
