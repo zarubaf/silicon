@@ -8,9 +8,8 @@
 import base as b;
 import util as util;
 
-// `Rocket`: a port of src/main/scala/rocket/RocketCore.scala (Apache-2.0 AND BSD-3-Clause), with
-// `StoreGen` of src/main/scala/rocket/AMOALU.scala (Apache-2.0 AND BSD-3-Clause). Its decode is
-// in the member `decode`.
+// `Rocket`: a port of src/main/scala/rocket/RocketCore.scala (Apache-2.0 AND BSD-3-Clause). Its
+// decode is in the member `decode`, and its store data comes from `StoreGen` in the member `amoalu`.
 
 // The options of this port: RV32 with the extensions of `config.si`, machine mode and debug mode,
 // the breakpoints and the PMP entries of `config.si`, one decode lane and one retire lane, and a
@@ -210,17 +209,6 @@ fn imm_gen(sel: decode::ImmSel, inst: isa::InstructionWord) -> config::XWord {
         _ => false,
     };
     return sign ## b30_20 ## b19_12 ## b11 ## b10_5 ## b4_1 ## b0;
-}
-
-// The data of a store in each byte lane: the Chisel `StoreGen(size, 0, data, 4).data`.
-fn store_data(size: hellacache::Size, x: hellacache::Data) -> hellacache::Data {
-    let byte = x[7:0];
-    let half = x[15:0];
-    return match (size) {
-        0 => byte ## byte ## byte ## byte,
-        1 => half ## half,
-        _ => x,
-    };
 }
 
 // A read of the register file `rf` at `addr`, with the write of this cycle bypassed. The word of
@@ -766,7 +754,7 @@ pub module Rocket() {
     let store_size = if (ex_ctrl.rocc) { rocc_size } else { ex_reg.mem_size };
     // Only an instruction that stores `rs2` or sends it to RoCC takes its data.
     let ex_stores_rs2 = ex_ctrl.rxs2 && (ex_ctrl.mem_val || ex_ctrl.rocc);
-    let mem_rs2 = if (ex_stores_rs2) { store_data(store_size, ex_rs[1]) } else { mem_reg.rs2 };
+    let mem_rs2 = if (ex_stores_rs2) { amoalu::store_data(store_size, ex_rs[1]) } else { mem_reg.rs2 };
     let mem_flags = MemReg {
         valid: !ctrl_killx,
         replay: !take_pc && replay_ex,
