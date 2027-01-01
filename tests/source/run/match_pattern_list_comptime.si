@@ -1,16 +1,27 @@
-// A list on a static scrutinee in a `comptime fn` (ADR 0054). The map selects the arm of the list,
-// and only that arm evaluates.
+// A list on a static `Int` scrutinee in a `comptime fn` (ADR 0054). The map selects the arm of the list,
+// and only that arm evaluates. The twin `match_pattern_list_comptime_arms.si` has the same vectors, and
+// the calls hit each pattern of each list and the arm `_`.
 // TOP M()
-comptime fn width(k: UInt[3]) -> UInt[8] {
+comptime fn width(k: Int) -> UInt[8] {
     return match (k) { 0 | 1 | 2 => 8, 3 | 5 => 16, _ => 32 };
 }
 module M() domains() {
     input a: UInt[8];
-    output y: UInt[8];
-    output z: UInt[8];
-    output w: UInt[8];
-    y := a +% width(1);
-    z := a +% width(5);
-    w := a +% width(7);
+    output y0: UInt[8];
+    output y1: UInt[8];
+    output y2: UInt[8];
+    output y3: UInt[8];
+    output y4: UInt[8];
+    output y5: UInt[8];
+    output y6: UInt[8];
+    output y7: UInt[8];
+    y0 := a +% width(0);
+    y1 := a +% width(1);
+    y2 := a +% width(2);
+    y3 := a +% width(3);
+    y4 := a +% width(4);
+    y5 := a +% width(5);
+    y6 := a +% width(6);
+    y7 := a +% width(7);
 }
-// STEP in=(a 1) out=(w 33 y 9 z 17)
+// STEP in=(a 1) out=(y0 9 y1 9 y2 9 y3 17 y4 33 y5 17 y6 33 y7 33)

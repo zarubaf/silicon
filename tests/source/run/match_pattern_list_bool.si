@@ -1,0 +1,14 @@
+// A list on a hardware `Bool` (ADR 0054): `true | false` covers the `Bool` with no `_`, and a list of
+// one pattern sits next to `_`. The twin `match_pattern_list_bool_arms.si` has the same vectors.
+// TOP M()
+module M() domains() {
+    input a: UInt[4];
+    input b: UInt[4];
+    input c: Bool;
+    output y: UInt[4];
+    output z: UInt[4];
+    y := match (c) { true | false => a +% b };
+    z := match (c) { false => a, _ => b };
+}
+// STEP in=(a 3 b 4 c false) out=(y 7 z 3)
+// STEP in=(a 3 b 4 c true) out=(y 7 z 4)
