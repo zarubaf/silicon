@@ -1627,17 +1627,10 @@ impl Evaluator<'_> {
         }
     }
 
-    /// A `comptime for`. It charges the sizes of both bounds for the range, then each loop
-    /// value before it binds it in the loop frame `<var>$<value>`. The charge of the loop
-    /// value `v` also pays the work of the next value `v + 1`.
-    fn ct_for(
-        &mut self,
-        pos: Pos,
-        var: &Ident,
-        lo: &Expr,
-        hi: &Expr,
-        body: &[Stmt],
-    ) -> Res<Option<Val>> {
+    /// The bounds of a loop header at `pos`: `lo` evaluates, then gets its check, and waits while
+    /// `hi` evaluates and gets its check. Then the range charges the sizes of both bounds. The
+    /// `comptime for` runs these steps (Lean `int` and `range`).
+    fn loop_range(&mut self, pos: Pos, lo: &Expr, hi: &Expr) -> Res<(Val, Val)> {
         let first = self.eval(lo)?;
         let first = need(lo, first)?;
         self.bound(pos, &first)?;
@@ -1648,28 +1641,54 @@ impl Evaluator<'_> {
         self.bound(pos, &end)?;
         let sizes = self.size(&first) + self.size(&end);
         self.charge(pos, sizes)?;
-        let (first, end) = (self.store.take(first), self.store.take(end));
+        Ok((self.store.take(first), self.store.take(end)))
+    }
+
+    /// One pass of a loop at `pos` with the loop value `value` (Lean `iteration`). It charges the
+    /// size of the value, then runs `act` with the binder `id` bound to it in the loop frame
+    /// `<var>$<value>`. `sym` is the symbol of the binder, and `int` the type `Int`. The charge of
+    /// the loop value `v` also pays the work of the next value `v + 1`.
+    fn iteration<T>(
+        &mut self,
+        pos: Pos,
+        (id, sym, int): (DeclId, Sym, TyId),
+        value: &Int,
+        act: impl FnOnce(&mut Self) -> Res<T>,
+    ) -> Res<T> {
+        self.charge(pos, u128::from(int_size(value)))?;
+        let (_, frame) = self.frame_of(sym, Step::Int(value.clone()));
+        let item = self.item;
+        let slot = Slot {
+            ty: Some(int),
+            mutable: false,
+            value: Val::Static(Value::Int(value.clone())),
+        };
+        self.in_item(item, frame, |ev| {
+            ev.bind(id, slot);
+            act(ev)
+        })
+    }
+
+    /// A `comptime for`. It charges the sizes of both bounds for the range, then each loop
+    /// value before it binds it in the loop frame `<var>$<value>`.
+    fn ct_for(
+        &mut self,
+        pos: Pos,
+        var: &Ident,
+        lo: &Expr,
+        hi: &Expr,
+        body: &[Stmt],
+    ) -> Res<Option<Val>> {
+        let (first, end) = self.loop_range(pos, lo, hi)?;
         let (Val::Static(Value::Int(from)), Val::Static(Value::Int(end))) = (&first, &end) else {
             return Ok(None);
         };
         let mut value = from.clone();
         let id = self.decl(var)?;
-        let sym = self.sym(id);
+        let binder = (id, self.sym(id), self.tys.mk(Ty::Int));
         let one = Int::from_u64(1);
-        let int = self.tys.mk(Ty::Int);
         while value < *end {
-            self.charge(pos, u128::from(int_size(&value)))?;
-            let (_, frame) = self.frame_of(sym, Step::Int(value.clone()));
-            let item = self.item;
-            let slot = Slot {
-                ty: Some(int),
-                mutable: false,
-                value: Val::Static(Value::Int(value.clone())),
-            };
-            let r = self.in_item(item, frame, |ev| {
-                ev.bind(id, slot);
-                ev.block(pos, body)
-            })?;
+            let r = self.iteration(pos, binder, &value, |ev| ev.block(pos, body))?;
             if let Some(r) = r {
                 return Ok(Some(r));
             }
