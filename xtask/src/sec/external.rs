@@ -427,7 +427,7 @@ mod tests {
     #[test]
     fn a_manifest_can_name_a_chain() {
         let chain = "[chain]\npair = \"library\"\nproof = \"tests/sec/records\"\n";
-        let found = manifest(&format!("{chain}{}", text(AB))).unwrap().chain;
+        let found = manifest(&format!("{}{chain}", text(AB))).unwrap().chain;
         let chain = Chain {
             pair: "library".to_owned(),
             proof: PathBuf::from("tests/sec/records"),
