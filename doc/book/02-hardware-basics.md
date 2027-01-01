@@ -413,7 +413,7 @@ module Select() domains() {
 }
 ```
 
-The chain is the same `if` as an `if` in the braces of the `else` arm. The last `else` is necessary, because the multiplexer needs a value for each value of the conditions. Each condition of this chain compares `mode` with a constant. [Chapter 7](07-enums.md#a-match-on-a-number) writes such a select as a `match`, which shows that the cases are disjoint and complete.
+The chain is the same `if` as an `if` in the braces of the `else` arm. The last `else` is necessary, because the multiplexer needs a value for each value of the conditions. Each condition of this chain compares `mode` with a constant. [Chapter 7](07-enums.md#a-match-on-a-number) writes such a select as a `match`, which shows that the cases are disjoint and complete. [The hardware style guide](../guide/hardware-style.md#a-chain-of-conditions-and-a-match) asks for the `match` for a select of one value.
 
 The first condition that is true selects its arm, so the order of the conditions is their priority. [`else_if.si`](../../tests/source/book/ch02/else_if.si) selects by two independent flags:
 
