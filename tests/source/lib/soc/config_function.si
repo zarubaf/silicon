@@ -1,7 +1,7 @@
 // The package `soc`: `resolve` rejects a key that holds a function, because `==` cannot compare two rounds of it. Keep the builders outside the configuration, as `top.si` does.
 // TOP M()
 // DEPS ../../../../lib/soc.deps
-// expected-error S014 @soc/lib.si:549
+// expected-error S014 @soc/lib.si:534
 // expected-message: static assertion failed: key op holds a function or an enum
 import soc as soc;
 fn twice(x: UInt[8]) -> UInt[8] {
