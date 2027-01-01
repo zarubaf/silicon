@@ -1,0 +1,12 @@
+# The `PMPChecker(8)` of the package against the `PMPChecker_s2` of the Chipyard reference, for
+# each input. The module has no register, so neither side has a clock.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "PMPChecker_s2"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "PMPChecker(8)"

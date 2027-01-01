@@ -1,0 +1,21 @@
+# The `BreakpointUnit` of the Chipyard reference against the `BreakpointUnit(1)` of the package.
+# The `port` lines are those of the map of `breakpoint_records`: the flat form there keeps the
+# port names of the reference. A code pairs with the tag of its enum.
+port io_status_debug status_debug
+port io_bp_0_control_action bp$0e$control$action$tag
+port io_bp_0_control_tmatch bp$0e$control$tmatch$tag
+port io_bp_0_control_x bp$0e$control$x
+port io_bp_0_control_w bp$0e$control$w
+port io_bp_0_control_r bp$0e$control$r
+port io_bp_0_address bp$0e$address
+port io_pc pc
+port io_ea ea
+port io_xcpt_if xcpt$fetch
+port io_xcpt_ld xcpt$load
+port io_xcpt_st xcpt$store
+port io_debug_if debug$fetch
+port io_debug_ld debug$load
+port io_debug_st debug$store
+# The reference has no input `dmode`, because the unit does not read it. The line gives the input
+# of the package a free value in each cycle, so the claim holds for each value of it.
+free subject bp$0e$control$dmode

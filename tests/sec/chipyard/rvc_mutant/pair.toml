@@ -1,0 +1,18 @@
+# A mutant of the `RVCExpander` of the package, against the Chipyard reference. It must fail.
+# C.SRAI expands with the shift amount of C.SRLI, so it shifts in zeros.
+# A change of the text of `find` in `rvc.si` breaks the edit, and the pair is then an error.
+map = "../rvc/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "RVCExpander"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "RVCExpander()"
+
+[[subject.edit]]
+file = "rvc.si"
+find = 'isa::i_type(isa::OP_IMM, rs1_p, isa::F3_SR, rs1_p, shift_arith), // C.SRAI'
+replace = 'isa::i_type(isa::OP_IMM, rs1_p, isa::F3_SR, rs1_p, shift), // C.SRAI'

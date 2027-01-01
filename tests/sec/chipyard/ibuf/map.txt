@@ -1,0 +1,38 @@
+# The `IBuf` of the Chipyard reference against the `IBuf` of the package. The `port` lines are
+# those of the map of `ibuf_records`: the flat form there keeps the port names of the reference.
+port io_imem_valid imem$valid
+port io_imem_bits_pc imem$data$pc
+port io_imem_bits_data imem$data$data
+port io_imem_bits_xcpt_pf_inst imem$data$xcpt$pf
+port io_imem_bits_xcpt_gf_inst imem$data$xcpt$gf
+port io_imem_bits_xcpt_ae_inst imem$data$xcpt$ae
+port io_imem_bits_replay imem$data$replay
+port io_imem_ready imem_ready
+port io_kill kill
+port io_pc pc
+port io_inst_0_ready inst_ready
+port io_inst_0_valid inst$valid
+port io_inst_0_bits_xcpt0_pf_inst inst$data$xcpt0$pf
+port io_inst_0_bits_xcpt0_gf_inst inst$data$xcpt0$gf
+port io_inst_0_bits_xcpt0_ae_inst inst$data$xcpt0$ae
+port io_inst_0_bits_xcpt1_pf_inst inst$data$xcpt1$pf
+port io_inst_0_bits_xcpt1_gf_inst inst$data$xcpt1$gf
+port io_inst_0_bits_xcpt1_ae_inst inst$data$xcpt1$ae
+port io_inst_0_bits_replay inst$data$replay
+port io_inst_0_bits_rvc inst$data$rvc
+port io_inst_0_bits_inst_bits inst$data$inst$bits
+port io_inst_0_bits_inst_rd inst$data$inst$rd
+port io_inst_0_bits_inst_rs1 inst$data$inst$rs1
+port io_inst_0_bits_inst_rs2 inst$data$inst$rs2
+port io_inst_0_bits_raw inst$data$raw
+# A `shared` line pairs each of the 7 registers of the reference with its leaf, as the map of
+# `frozen` pairs them in `ibuf`. The count `nBufValid` is the flag `buf_valid`. The low half of
+# `buf_data` pairs with `buf.data`. The 16 bits of the high half have no line: they keep a free
+# power-on value, and the `PASS` shows that no output reads them.
+shared buf_data[15:0] reg$$buf$data
+shared buf_pc reg$$buf$pc
+shared buf_replay reg$$buf$replay
+shared buf_xcpt_ae_inst reg$$buf$xcpt$ae
+shared buf_xcpt_gf_inst reg$$buf$xcpt$gf
+shared buf_xcpt_pf_inst reg$$buf$xcpt$pf
+shared nBufValid reg$$buf_valid

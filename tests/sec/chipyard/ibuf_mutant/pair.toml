@@ -1,0 +1,22 @@
+# A mutant of the `IBuf` of the package, against the Chipyard reference. It must fail.
+# A kill does not empty the buffer.
+# A change of the text of `find` in `ibuf.si` breaks the edit, and the pair is then an error.
+map = "../ibuf/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "IBuf"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "IBuf()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "ibuf.si"
+find = 'buf_valid := !kill && (load || (buf_valid && !(inst_ready && buf_drained)));'
+replace = 'buf_valid := load || (buf_valid && !(inst_ready && buf_drained));'

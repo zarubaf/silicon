@@ -1,0 +1,16 @@
+# The `CSRFile` of the package against the `CSRFile` of the Chipyard reference, in each cycle from
+# the reset on, with the two clocks of the reference tied.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "CSRFile"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "CSRFile()"
+clock = "clock$0clk"
+reset = "clock$0rst"

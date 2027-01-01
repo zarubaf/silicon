@@ -1,0 +1,16 @@
+# The `IBuf` of the package against the `IBuf` of the Chipyard reference, in each cycle from the
+# reset on.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "IBuf"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "IBuf()"
+clock = "clock$0clk"
+reset = "clock$0rst"

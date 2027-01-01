@@ -1,0 +1,15 @@
+# The `HellaCacheArbiter(2)` of the package against the `HellaCacheArbiter` of the Chipyard
+# reference, in each cycle. The reference has no reset input, and the module reads no reset, so
+# neither side names a reset.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "HellaCacheArbiter"
+clock = "clock"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "HellaCacheArbiter(2)"
+clock = "clock$0clk"
