@@ -250,14 +250,14 @@
 //!   program lexes with no error, and each form of slice 2 occurs in at least
 //!   10% of 256 programs.
 //! - Each form of enums and `match` occurs in at least 10% of 256 programs.
-//! - A list of patterns occurs in at least 96 of 256 programs of
-//!   `typed_lists`. A program whose text holds no list equals the program of
-//!   its tape with lists off.
 //!   The forms are the item and the static forms. They are the ports,
 //!   registers, and wires, and the static and hardware matches. They are
 //!   binders, nested matches, complete matches without `_`, a finite match,
 //!   and a hardware match over a constructor. The text of a program, the arms
 //!   of a match, and the tags of an enum stay within fixed caps.
+//! - A list of patterns occurs in at least 96 of 256 programs of
+//!   `typed_lists`. A program whose text holds no list equals the program of
+//!   its tape with lists off.
 //! - The builder calls no function that runs a `diagnostic` in a width, a
 //!   `const`, a struct argument, a parameter type, or a hardware arm.
 //! - A type expression that reads a mutable root is not reused after a write
