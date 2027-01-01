@@ -4816,6 +4816,8 @@ statement. A fault of the join or of the typed use has the text of an array lite
 #guard out "" "[comptime for i in 0..2 { if (i == 0) { 1.u(4) } else { 2 } }]" ==
   out "" "[1.u(4), 2]"
 #guard out "" "[comptime for i in 0..2 { i }][1]" == "(int 1)"
+#guard out "" "[comptime for i in 0..2 { if (i == 0) { 2 } else { 1.u(4) } }]" ==
+  out "" "[2, 1.u(4)]"
 #guard out "" "[comptime for i in 0..0 { i }]" == "S010 1:1"
 #guard msg "" "[comptime for i in 0..0 { i }]" == msg "" "[]"
 #guard msg "" "[comptime for i in 3..1 { i }]" == msg "" "[]"
@@ -4845,6 +4847,12 @@ literal of the same values.
 #guard exact "" "[comptime for i in 0..3 { 7 }]" 23
 #guard cost "" "[comptime for i in 0..3 { 7 }]" == cost "" "[7, 7, 7]" + 6 + 3 * 2
 #guard cost (comprFn 0 "[comptime for i in 0..0 { i }]") "f()" == cost (comprFn 0 "[]") "f()" + 6
+-- The value of `lo` waits while `hi` evaluates, so the write-back of `inc` charges the held local.
+def heldSrc : String :=
+  "fn inc(mut n: Int) -> Int { n = n + 1; return n; }\nfn first() -> Int { let mut n = 2; " ++
+    "let a = [comptime for i in n..inc(n) { i }]; return a[0] + n; }"
+#guard out heldSrc "first()" == "(int 5)"
+#guard exact heldSrc "first()" 45
 -- The core IR is the core IR of the literal of the same values.
 def comprMod (body : String) : String :=
   "struct R { f: UInt[4], g: Bool }\nfn keep(x: UInt[4]) -> UInt[4] {\n  reg r: UInt[4] = 0;\n" ++
