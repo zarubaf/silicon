@@ -323,7 +323,8 @@ theorem hwStmt_f (he : ∀ e, Follows m (eval k e) (eval m e))
   follows [he, ht, instantiate_f he hb, arguments_f he ht, need_f, copy_f, conform_f, static_f,
     lit_f, fresh_f, bindLocal_f, dataType_f, memWord_f, memDepth_f, port_f, resource_f,
     modifyBody_f, target_f he, bindTarget_f, sinkValue_f, typedUse_f, staticAt_f, structural_f,
-    entryDecl_f he ht, guardedBy_f, keyed_f, externPort_f, declDomain_f he, domainMap_f he]
+    entryDecl_f he ht, guardedBy_f, keyed_f, externPort_f, declDomain_f he, domainMap_f he,
+    atHole_f]
 
 end walk
 
@@ -364,7 +365,7 @@ theorem follows_all : ∀ n,
           argNode_f, onPlace_f, operand_f, argElement_f, guardedBy_f, typeInfoArg_f, typeInfo_f,
           structArg_f, generated_f, atUse_f, conformVal_f, portsArg_f, portsOf_f, binOperand_f,
           selectPair_f, armData_f, arrayParts_f, record_f (he k), arrayJoin_f,
-          compr_f (he k)]
+          compr_f (he k), hole_f]
       · rw [eval.eq_def (k + 1), eval.eq_def (m + 1)]
         apply Follows.charge_one
         intro _
@@ -381,7 +382,7 @@ theorem follows_all : ∀ n,
           argNode_f, onPlace_f, operand_f, argElement_f, guardedBy_f, typeInfoArg_f, typeInfo_f,
           structArg_f, generated_f, atUse_f, conformVal_f, portsArg_f, portsOf_f, binOperand_f,
           selectPair_f, armData_f, arrayParts_f, record_f (he m), arrayJoin_f,
-          compr_f (he m)]
+          compr_f (he m), hole_f]
     · rcases n' with _ | m
       · rw [typeExpr.eq_def (k + 1), typeExpr.eq_def 0]
         apply Follows.exhaust (cap := k)

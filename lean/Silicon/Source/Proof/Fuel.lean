@@ -920,6 +920,22 @@ theorem recordLit_f (p : Pos) (t : Ty) (fs : Array (String × Ty))
     Follows cap (recordLit p t fs es b) (recordLit p t fs es b) := by
   unfold recordLit; follows [fieldBy_f, typedUse_f, basePart_f, made_f, Follows.forInArray]
 
+theorem atHole_f (h : Option HolePart) {x y : M α} (hx : Follows cap x y) :
+    Follows cap (atHole h x) (atHole h y) := by
+  unfold atHole; follows [hx]
+
+theorem entryParts_f (hp : Option HolePart) (t : Ty) (fs : List Resolve.RecordEntry) :
+    Follows cap (entryParts hp t fs) (entryParts hp t fs) := by
+  unfold entryParts; follows
+
+theorem hole_f (p : Pos) (hp : Option HolePart) : Follows cap (hole p hp) (hole p hp) := by
+  unfold hole; follows [zero_f]
+
+theorem baseHoles_f (path : List Names.Field) (ts : Array (String × Ty))
+    (fs : List Resolve.RecordEntry) (start : Nat) :
+    Follows cap (baseHoles path ts fs start) (baseHoles path ts fs start) := by
+  unfold baseHoles; follows [Follows.forInArray]
+
 theorem heldUse_f (p : Pos) (h : Val) (o : Out) :
     Follows cap (heldUse p h o) (heldUse p h o) := by
   unfold heldUse; follows [typedUse_f, copy_f]
@@ -1359,10 +1375,11 @@ section evaluator
 variable {k m : Nat}
 
 theorem operands_f (he : ∀ e, Follows m (eval k e) (eval m e)) (xs : List Resolve.Expr)
-    {f : Resolve.Expr → Out → M α} (hf : ∀ x o, Follows m (f x o) (f x o)) :
-    Follows m (operands k xs f) (operands m xs f) := by
+    (part : Nat → Option HolePart) {f : Resolve.Expr → Out → M α}
+    (hf : ∀ x o, Follows m (f x o) (f x o)) :
+    Follows m (operands k xs part f) (operands m xs part f) := by
   rw [operands.eq_def k, operands.eq_def m]
-  follows [he, hf, need_f, hold_f, release_f]
+  follows [he, hf, atHole_f, need_f, hold_f, release_f]
 
 theorem index_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (ht : ∀ t, Follows m (typeExpr k t) (typeExpr m t)) (p : Pos) (kd : PrimType)
@@ -1420,16 +1437,17 @@ theorem ctor_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (o : Out)
     notHandle_f, selectUse_f]
 
 theorem record_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (h : Resolve.Expr)
-    (fs : List Resolve.RecordEntry) (b : Option Resolve.Expr) :
-    Follows m (record k p h fs b) (record m p h fs b) := by
+    (fs : List Resolve.RecordEntry) (b : Option Resolve.Expr) (hp : Option HolePart) :
+    Follows m (record k p h fs b hp) (record m p h fs b hp) := by
   rw [record.eq_def k, record.eq_def m]
-  follows [he, operands_f he, need_f, hold_f, release_f, recordLit_f]
+  follows [he, operands_f he, need_f, hold_f, release_f, recordLit_f, entryParts_f, baseHoles_f]
 
 theorem compr_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (i : Binder)
-    (lo hi b : Resolve.Expr) : Follows m (compr k p i lo hi b) (compr m p i lo hi b) := by
+    (lo hi b : Resolve.Expr) (hp : Option HolePart) :
+    Follows m (compr k p i lo hi b hp) (compr m p i lo hi b hp) := by
   rw [compr.eq_def k, compr.eq_def m]
-  follows [he, need_f, int_f, hold_f, release_f, range_f, iteration_f, argElement_f, arrayJoin_f,
-    Follows.forInArray]
+  follows [he, atHole_f, need_f, int_f, hold_f, release_f, range_f, iteration_f, argElement_f,
+    arrayJoin_f, Follows.forInArray]
 
 theorem actuals_f (he : ∀ e, Follows m (eval k e) (eval m e)) (xs : List Resolve.Expr)
     (muts : List Bool) : Follows m (actuals k xs muts) (actuals m xs muts) := by

@@ -888,6 +888,17 @@ def expectedText (note : Option Note) (e t : String) : String :=
       s!"give a value of {e}, or give each static argument, as in `{nt.decl}`"
 
 /-!
+A part of the reset value of a `reg` at a hole position (ADR 0056, F92). `ty` is the type of the
+part in the type of the register. It is `none` when that type has no such part. `path` holds the
+fields from the register to the part, the last field first, as in the inner fields of a `Path`.
+A hole there records it. The base of a record literal is at the part of the literal. The literal
+keeps only the holes of the base in its fields without an entry (`baseHoles`).
+-/
+structure HolePart where
+  ty : Option Ty
+  path : List Names.Field
+
+/-!
 The items, the depth limit, the current depth, and the return type of the current call. The item
 whose body runs, its symbols, and the current frame name the hardware. `binding` holds the
 struct items whose parameter types evaluate now. `guard` is the innermost guard (section 9.4).
@@ -905,7 +916,10 @@ the current call, and a module body has 0. It tells two calls of one function ap
 table of the workspace (section 9.7). The package of a file gives the mark of its items. The path
 of a file gives the file field of a record (section 8.2).
 `note` is the note of the typed use of a parameter of a short call (section 6.2), else `none`.
-`forms` holds the short form of each item (`Resolve.forms`), made once for the run.
+`forms` holds the short form of each item (`Resolve.forms`), made once for the run. `hole` is the
+part of a reset value at the hole position of the node that evaluates, else `none` (F92). Each
+node clears it for the nodes inside it. A form of a hole position sets it again for each of its
+parts at a hole position.
 -/
 structure Ctx where
   items : Array Resolve.Item
@@ -929,6 +943,7 @@ structure Ctx where
   files : Array Package.FileInfo
   note : Option Note
   forms : Array (Option Resolve.Form)
+  hole : Option HolePart
 
 /-! The package number of the file `file`, for the mark and the token of its items. -/
 def Ctx.package (c : Ctx) (file : Nat) : Nat := Package.packageOf c.files file
@@ -1142,12 +1157,14 @@ def layoutOrder (ps : Array α) (decl : α → PortDecl) : List α × List α :=
 
 /-!
 A register. Its declared domain is an index of the domain table (section 5.6). A register without
-a reset value has no `init`.
+a reset value has no `init`. `free` holds the path of each hole of its reset value (F92): a leaf
+below one of them has no reset.
 -/
 structure RegDecl where
   path : Path
   ty : Ty
   init : Option Value
+  free : List Path
   pos : Pos
   domain : Nat
 
@@ -1336,7 +1353,8 @@ instantiation. `holds` counts the waiting results that hold each local of the fr
 changed its root (section 5.4). `pending` counts the open windows of each root of the frame
 (section 9.1). `inst` holds the tables of the instantiations. `records` holds the observation
 records of the elaboration in their order (section 8.2). `names` extends the text table of the
-symbols (`Syms.table`) by the names that the run computes (`symbolOf`).
+symbols (`Syms.table`) by the names that the run computes (`symbolOf`). `holes` holds the paths of
+the holes of the reset value that evaluates, in the form of `HolePart.path` (F92).
 -/
 structure St where
   fuel : Nat
@@ -1350,6 +1368,7 @@ structure St where
   inst : Elab.Insts
   records : Array Record
   names : Std.HashMap String Nat
+  holes : Array (List Names.Field)
 
 /-!
 The stop of a run: its first error and the records before it. An error keeps the records before

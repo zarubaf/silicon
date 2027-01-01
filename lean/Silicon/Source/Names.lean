@@ -185,6 +185,9 @@ def Path.child : Option Path → String → Path
   | none, u => ⟨u, []⟩
   | some p, u => p.push (.user u)
 
+/-! True when `p` is the path `q` or the path of a part inside `q`. -/
+def Path.within (p q : Path) : Bool := p.outer == q.outer && q.inner.isSuffixOf p.inner
+
 /-! The name of a path. It reverses the inner fields, so the lowering charges its fields. -/
 def Path.name (p : Path) : Name := ⟨p.outer, p.inner.reverse⟩
 

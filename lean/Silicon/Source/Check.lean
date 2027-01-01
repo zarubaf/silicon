@@ -604,6 +604,8 @@ expression is the type head of a type in an expression: a type name, an index of
 mutual
   def visit (static base : Bool) : Resolve.Expr → M (Option Head)
     | .num .. | .bool .. | .str .. => return none
+    -- A hole reads no value, so rule 5 of `S005` skips it (F92).
+    | .hole _ => return none
     | .name p n r => do
       match ← head n r with
       | some h =>
