@@ -830,6 +830,10 @@ theorem arrayOf_f (p : Pos) (xs : List Agg) :
     Follows cap (arrayOf p xs) (arrayOf p xs) := by
   unfold arrayOf; follows [arrayParts_f]
 
+theorem arrayJoin_f (p : Pos) (es : List (Part × Option Pos)) :
+    Follows cap (arrayJoin p es) (arrayJoin p es) := by
+  unfold arrayJoin; follows [arrayParts_f, arrayOf_f]
+
 mutual
   theorem build_f (p : Pos) : ∀ (t : Ty) (x : Part), Follows cap (build p t x) (build p t x)
     | t, .value v => by rw [build.eq_def]; dsimp only; follows

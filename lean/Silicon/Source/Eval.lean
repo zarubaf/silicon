@@ -301,14 +301,9 @@ mutual
           match waiting es with
           | some q => return some ⟨.pending q (.tuple p (es.map (·.1))), false, none⟩
           | none => return some ⟨(← tupleOf p (values es)).val, false, none⟩
-        | .array p [] => do charge p 1; return some ⟨.pending p (.empty p), false, none⟩
         | .array p xs => do
           let es ← operands n xs fun x o => argElement x.pos o.value
-          match waiting es with
-          | some q =>
-            if joinsNow es then return some ⟨(← arrayParts p (es.map (·.1))).val, false, none⟩
-            return some ⟨.pending q (.array p (es.map (·.1))), false, none⟩
-          | none => return some ⟨(← arrayOf p (values es)).val, false, none⟩
+          return some ⟨← arrayJoin p es, false, none⟩
         | .select p b q i => do
           let o ← need b (← onPlace place (eval n b))
           let v ← baseData p o.value
