@@ -5,6 +5,7 @@
 //! its place. The tool copies the directory into the work directory of the
 //! pair and builds the side from the copy.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
@@ -61,6 +62,21 @@ pub(crate) fn apply(root: &Path, edits: &[Edit], copy: &Path) -> Result<PathBuf>
         std::fs::write(&path, edited(&read(copy, edit)?, edit)?)?;
     }
     Ok(PathBuf::from(format!("{}/", copy.display())))
+}
+
+/// Checks that `edits` apply to the root directory `root` in their order,
+/// with no copy and no write: the check of a mutant that the run does not
+/// build, such as a pair of an external set in a run with no reference.
+pub(crate) fn check(root: &Path, edits: &[Edit]) -> Result<()> {
+    let mut texts: BTreeMap<&Path, String> = BTreeMap::new();
+    for edit in edits {
+        let text = match texts.remove(edit.file.as_path()) {
+            Some(text) => text,
+            None => read(root, edit)?,
+        };
+        texts.insert(edit.file.as_path(), edited(&text, edit)?);
+    }
+    Ok(())
 }
 
 /// The text of the file of `edit` in the root directory `root`.
@@ -169,5 +185,36 @@ mod tests {
         assert!(
             error(&[edit("d.si", "x")], "absent").starts_with("the edit of `d.si`: no such file")
         );
+    }
+
+    #[test]
+    fn a_check_applies_the_edits_in_their_order_and_writes_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("a.si"), "let a = 1;\n").unwrap();
+        let edit = |file: &str, find: &str, replace: &str| Edit {
+            file: PathBuf::from(file),
+            find: find.to_owned(),
+            replace: replace.to_owned(),
+        };
+        let first = edit("a.si", "a = 1", "a = 2");
+        check(
+            root.path(),
+            &[first.clone(), edit("a.si", "a = 2", "a = 3")],
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(root.path().join("a.si")).unwrap();
+        assert_eq!(text, "let a = 1;\n");
+        let error = |edits: &[Edit]| format!("{:#}", check(root.path(), edits).unwrap_err());
+        // A stale `find` occurs 0 times.
+        assert_eq!(
+            error(&[edit("a.si", "a = 9", "a = 3")]),
+            "the edit of `a.si`: its `find` occurs 0 times, not once"
+        );
+        // The second edit reads the text of the first.
+        assert_eq!(
+            error(&[first.clone(), edit("a.si", "a = 1", "a = 3")]),
+            "the edit of `a.si`: its `find` occurs 0 times, not once"
+        );
+        assert!(error(&[edit("b.si", "x", "y")]).starts_with("the edit of `b.si`: no such file"));
     }
 }

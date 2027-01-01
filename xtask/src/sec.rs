@@ -1207,6 +1207,8 @@ pub fn run(repo: &Repo, external: Option<PathBuf>) -> Result<Vec<String>> {
         &paths::sec_dir(),
     );
     for set in &sets {
+        let (_, found) = set_pairs(repo, set);
+        problems.extend(found);
         let manifest = read_manifest(repo, set)?;
         let digest = guard(repo, &silicon, work.path(), set, &manifest.record)?;
         println!(
@@ -1224,6 +1226,32 @@ pub fn run(repo: &Repo, external: Option<PathBuf>) -> Result<Vec<String>> {
         ));
     }
     Ok(problems)
+}
+
+/// The pairs of the external set `set` of `repo`, each with its name, and
+/// the problems of the others: a pair file that the tool cannot read, or an
+/// edit that does not apply. A run with no reference builds no mutant of the
+/// set, so this check is the only sign of a stale `find` in that run.
+fn set_pairs(repo: &Repo, set: &Path) -> (Vec<(String, Pair)>, Vec<String>) {
+    let mut pairs = Vec::new();
+    let mut problems = Vec::new();
+    for dir in set_dirs(repo, set) {
+        let name = dir.file_name().unwrap_or_default().to_string_lossy();
+        let name = name.into_owned();
+        let text = repo.read(&dir.join("pair.toml"));
+        let found = text.and_then(|text| pair(&repo.root.join(&dir), &text));
+        let found = found.and_then(|pair| {
+            for side in &pair.sides {
+                edit::check(&side.file, &side.edits)?;
+            }
+            Ok(pair)
+        });
+        match found {
+            Ok(pair) => pairs.push((name, pair)),
+            Err(e) => problems.push(format!("the pair `{name}` of {}: {e:#}", set.display())),
+        }
+    }
+    (pairs, problems)
 }
 
 /// The manifest of the external set `set` of `repo`.
@@ -1658,6 +1686,60 @@ mod tests {
         let found = runs.proof(&sec.join("p")).unwrap();
         assert_eq!(found.tops[0].text(), top.text());
         assert_eq!(found.digest(), digest);
+    }
+
+    /// A repository with the external set `tests/sec/x` and the root
+    /// directory `lib/`: the file `lib/a.si`, the pair `base`, and the
+    /// mutant `mutant` whose edit finds `find` in `a.si`.
+    fn set_tree(find: &str) -> (tempfile::TempDir, Repo) {
+        let root = tempfile::tempdir().unwrap();
+        let write = |path: &str, text: &str| {
+            let path = root.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("lib/a.si", "let a = 1;\n");
+        write("tests/sec/x/reference.toml", "");
+        let side = "[reference]\nfile = \"../reference.toml\"\ntop = \"m\"\n\
+                    [subject]\nfile = \"../../../../lib/\"\ntop = \"M()\"\n";
+        write("tests/sec/x/base/map.txt", "");
+        write("tests/sec/x/base/pair.toml", side);
+        let edit =
+            format!("[[subject.edit]]\nfile = \"a.si\"\nfind = \"{find}\"\nreplace = \"b\"\n");
+        write("tests/sec/x/mutant/pair.toml", &format!("{side}{edit}"));
+        let files = [
+            "lib/a.si",
+            "tests/sec/x/base/map.txt",
+            "tests/sec/x/base/pair.toml",
+            "tests/sec/x/mutant/pair.toml",
+            "tests/sec/x/reference.toml",
+        ];
+        let files = files.map(|path| crate::repo::TrackedFile {
+            path: PathBuf::from(path),
+            is_symlink: false,
+            is_executable: false,
+        });
+        let repo = Repo::from_parts(root.path().to_owned(), files.to_vec());
+        (root, repo)
+    }
+
+    #[test]
+    fn each_edit_of_a_set_applies_with_no_reference() {
+        let set = Path::new("tests/sec/x");
+        let (_root, repo) = set_tree("a = 1");
+        let (pairs, problems) = set_pairs(&repo, set);
+        assert_eq!(problems, [""; 0]);
+        let names: Vec<&str> = pairs.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["base", "mutant"]);
+        let (_root, repo) = set_tree("a = 2");
+        let (pairs, problems) = set_pairs(&repo, set);
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(
+            problems,
+            [
+                "the pair `mutant` of tests/sec/x: the edit of `a.si`: its `find` occurs 0 times, not once"
+            ]
+        );
     }
 
     #[test]
