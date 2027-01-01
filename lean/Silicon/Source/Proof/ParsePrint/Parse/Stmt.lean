@@ -186,12 +186,6 @@ theorem After.semi {c : Nat} : After c (.symbol ";") :=
 theorem After.eq {c : Nat} : After c (.symbol "=") :=
   After.sym (fun op => by cases op <;> decide) (by decide)
 
-theorem Win.head' {inp : Input} {i : Nat} {a R : List Kind} {k : Kind} (h : Win inp i (a ++ R))
-    (ha : a.head? = some k) : (tokenAt inp i).kind = k := by
-  cases a with
-  | nil => simp at ha
-  | cons x xs => simp only [List.head?_cons, Option.some.injEq] at ha; subst ha; exact h.head
-
 /-! `domain` reads the annotation `in d`, or nothing before a kind out of `domainStart`. -/
 theorem Runs.domain (dm : Option Ident) {ctx : Ctx} {i : Nat} {u : Kind} {R : List Kind}
     (hw : Win ctx.input i (Print.domainToks dm ++ u :: R)) (hu : domainStart u = false) :
@@ -365,58 +359,6 @@ theorem noReset_false {inp : Input} {j : Nat} {v : Expr} {R : List Kind}
     simpa using hk_
 
 /-!
-`operand` reads an expression in parentheses in the context 1. No suffix and no infix operator
-follow the `)`.
--/
-theorem Runs.operand_paren (x : Expr) (hp : x.printable = true) (ctx : Ctx) (i f : Nat) (t : Kind)
-    (R : List Kind) (hw : Win ctx.input i (.symbol "(" :: (x.toks 0 ++ .symbol ")" :: t :: R)))
-    (ht : AfterR ctx.records 1 t) (hf : 4 * (x.toks 0).length + 7 ≤ f) :
-    Runs (Parse.operand f 1) ctx i (i + ((x.toks 0).length + 2))
-      (Res x ((x.toks 0).length + 2)) := by
-  have h0 := hw.head
-  have hps : PStart (tokenAt ctx.input i).kind := by rw [h0]; rfl
-  have hw3 := hw.tail.drop.tail
-  have ht3 : (tokenAt ctx.input (i + 1 + (x.toks 0).length + 1)).kind = t := hw3.head
-  obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
-  rw [Parse.operand]
-  refine Runs.peek_bind ?_
-  refine Runs.bind (Q := Res x ((x.toks 0).length + 2)) (j := i + ((x.toks 0).length + 2)) ?_
-    fun n hn => ?_
-  · obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
-    rw [Parse.unary]
-    refine Runs.peek_bind ?_
-    simp only [unOp_pstart hps, isKw_pstart hps, Bool.false_eq_true, ite_false]
-    refine Runs.bind (Q := fun r => Res x ((x.toks 0).length + 2) r.1)
-      (j := i + ((x.toks 0).length + 2)) ?_ ?_
-    · obtain ⟨f, rfl⟩ : ∃ g, f = g + 2 := ⟨f - 2, by omega⟩
-      refine Runs.postfix_base (T := (x.toks 0).length + 2) (pl := false)
-        (Runs.idx (by omega) (Runs.primary_paren (Runs.expr_print x) hp ctx i f _ hw
-          (by omega))) ?_
-      intro n f' hn hf'
-      subst hf'
-      refine Runs.mono (Runs.suffixes_stop ?_) fun r hr => by subst hr; exact hn
-      have : i + ((x.toks 0).length + 2) = i + 1 + (x.toks 0).length + 1 := by omega
-      rw [this, ht3]
-      exact ht.1
-    · rintro ⟨n, pl⟩ hn
-      exact Runs.pure hn
-  · obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
-    rw [climb_eq]
-    have hw4 : Win ctx.input (i + ((x.toks 0).length + 2)) (pairToks [] ++ t :: R) := by
-      have : i + ((x.toks 0).length + 2) = i + 1 + (x.toks 0).length + 1 := by omega
-      rw [this]
-      simpa [pairToks] using hw3
-    have hp0 : (pairToks []).length = 0 := by
-      simp only [pairToks, List.flatMap_nil, List.length_nil]
-    refine Runs.idx (by omega) (Runs.mono (Runs.levels 1 (Nat.le_refl _) 11 (by decide)
-      (Nat.le_refl _) [] n x ctx _ f _ t R (by simp) List.Pairwise.nil (by simp) hn.1 hw4
-      (fun _ _ h => by simp at h) ht (by omega)) ?_)
-    intro m hm
-    have h1 := hn.2
-    have h2 := hm.2
-    exact ⟨hm.1, by omega⟩
-
-/-!
 `value` reads an expression in parentheses: the text of `Print` for a reset value that is the
 name `_` (section 11.1).
 -/
@@ -438,7 +380,8 @@ theorem Runs.value_paren (x : Expr) (hp : x.printable = true) (ctx : Ctx) (i f :
   refine Runs.peek_bind ?_
   try dsimp only
   simp only [hm, hi, Bool.false_eq_true, ite_false]
-  exact Runs.operand_paren x hp _ i f t R hw (AfterR.of_true (ht.mono (by decide))) (by omega)
+  exact Runs.operand_paren x (Runs.expr_print x) hp _ i f t R hw
+    (AfterR.of_true (ht.mono (by decide))) (by omega)
 
 theorem Runs.stmt_reg (p : Pos) (n : Ident) (ty : TypeExpr) (dm : Option Ident)
     (v : Option Expr) : SGoal (.reg p n ty dm v) := by
@@ -1017,78 +960,17 @@ theorem Runs.stmt_ctIf_some (p : Pos) (c : Expr) (y n : List Stmt) (hBy : BGoal 
   refine Runs.idx (by omega) (Runs.pure ?_)
   simp [Stmt.erase, hc', hy', hn']
 
-/-!
-`bound` reads a bound of a `comptime for` (F85) in its print context `e.boundLevel`, then `..` or
-the `{` of the body. A conditional reads as an expression, which ends at its `}`. A bound with a
-record literal on its spine prints in parentheses. Each other bound reads with no record literal.
--/
+/-! `bound` reads a bound of a `comptime for` (`boundNode`), then checks its height. -/
 theorem Runs.bound (e : Expr) (hp : e.printable = true) (ctx : Ctx) (i f : Nat) (t : Kind)
     (R : List Kind) (hw : Win ctx.input i (e.toks e.boundLevel ++ t :: R))
     (ht : t = .symbol ".." ∨ t = .symbol "{") (hf : 4 * (e.toks e.boundLevel).length + 8 ≤ f)
     (hd : (e.toks e.boundLevel).length ≤ ctx.depth) :
     Runs (Parse.bound f) ctx i (i + (e.toks e.boundLevel).length) (fun v => v.erase = e.erase) := by
-  have hat : AfterR false 1 t := by
-    rcases ht with rfl | rfl <;>
-      exact ⟨by simp [suffixStart], by decide, fun op _ => by cases op <;> decide⟩
   unfold Parse.bound
   refine Runs.peek_bind ?_
-  refine Runs.peek_bind ?_
-  refine Runs.bind (Q := Res e (e.toks e.boundLevel).length) ?_ fun n hn =>
+  exact Runs.bind (Runs.boundNode_print e hp ctx i t R f hw ht hf) fun n hn =>
     Runs.bind (Runs.checkHeight (Nat.le_trans hn.2 hd)) fun _ _ =>
       Runs.pure (Q := fun v : Expr => v.erase = e.erase) hn.1
-  by_cases hl0 : e.level = 0
-  · have hb : e.bare = false := by
-      cases e with
-      | binary _ op => simp [Expr.level] at hl0; have := BinOp.level_pos op; omega
-      | _ => simp_all [Expr.level, Expr.bare, unaryLevel, postfixLevel]
-    have hbl : e.boundLevel = 0 := by simp [Expr.boundLevel, hb]
-    rw [hbl] at hw hf ⊢
-    have hkw : (isKw "if" (tokenAt ctx.input i) || isKw "match" (tokenAt ctx.input i)) = true := by
-      cases e with
-      | cond =>
-        have h0 : (tokenAt ctx.input i).kind = .keyword "if" := hw.head' (by simp [Expr.toks])
-        simp [isKw, h0]
-      | «match» =>
-        have h0 : (tokenAt ctx.input i).kind = .keyword "match" := hw.head' (by simp [Expr.toks])
-        simp [isKw, h0]
-      | binary _ op => simp [Expr.level] at hl0; have := BinOp.level_pos op; omega
-      | _ => simp [Expr.level, unaryLevel, postfixLevel] at hl0
-    simp only [hkw, ite_true]
-    exact Runs.expr_cond e (fun x _ => Runs.expr_print x) hl0 hp ctx i t R f hw (by omega)
-  · have hl : 1 ≤ e.level := by omega
-    by_cases hb : e.bare = true
-    · have hbl : e.boundLevel = 13 := by simp [Expr.boundLevel, hb, postfixLevel]
-      have hpar : e.toks 13 = .symbol "(" :: (e.toks 0 ++ [.symbol ")"]) := by
-        rw [Expr.toks_paren]; have := Expr.level_le e; simp [(by omega : e.level < 13)]
-      rw [hbl, hpar] at hw hf ⊢
-      simp only [List.length_cons, List.length_append, List.length_nil] at hf ⊢
-      have hw' : Win ctx.input i (.symbol "(" :: (e.toks 0 ++ .symbol ")" :: t :: R)) := by
-        simpa using hw
-      have hkw : (isKw "if" (tokenAt ctx.input i) || isKw "match" (tokenAt ctx.input i)) =
-          false := by simp [isKw, hw'.head]
-      simp only [hkw, Bool.false_eq_true, ite_false]
-      refine Runs.withReader ?_
-      exact Runs.idx (by omega) (Runs.mono (Runs.operand_paren e hp _ i f t R hw' hat (by omega))
-        fun n hn => ⟨hn.1, by have := hn.2; omega⟩)
-    · have hbl : e.boundLevel = 0 := by simp [Expr.boundLevel, hb]
-      rw [hbl] at hw hf ⊢
-      have h1 := Expr.toks_one e hl
-      obtain ⟨k, hk, -⟩ := Expr.toks_head e 0
-      have hk0 := hw.head' hk
-      have hne : ∀ w ∈ ["if", "match"], k ≠ .keyword w := by
-        intro w hw
-        have := Expr.toks_head_ne_kw e (w := w) (by simp at hw; rcases hw with rfl | rfl <;> decide)
-          1 (Nat.le_refl _)
-        rw [h1, hk] at this; simpa using this
-      have hkw : (isKw "if" (tokenAt ctx.input i) || isKw "match" (tokenAt ctx.input i)) =
-          false := by
-        simp [isKw, hk0, hne "if" (by simp), hne "match" (by simp)]
-      simp only [hkw, Bool.false_eq_true, ite_false]
-      refine Runs.withReader ?_
-      have := Runs.operand_print e 1 (Nat.le_refl _) (by decide) hp { ctx with records := false }
-        i t R f (by rw [h1]; exact hw) (fun _ => by simpa using hb) hat (by rw [h1]; omega)
-      rw [h1] at this
-      exact this
 
 theorem Runs.stmt_ctFor (p : Pos) (x : Ident) (lo hi : Expr) (b : List Stmt) (hB : BGoal b) :
     SGoal (.ctFor p x lo hi b) := by
@@ -1286,6 +1168,7 @@ theorem Runs.stmt_place {ctx : Ctx} {i f : Nat} {t : Kind} {R : List Kind} (p : 
   have hsy' : (tokenAt ctx.input (i + (tg.toks 0).length)).kind = .symbol sy := hw.drop.head
   have h11 := Expr.toks_place hpl 12 (Nat.le_refl _)
   have hpost := Runs.postfix_end tg hpt (fun x _ => Runs.expr_print x)
+    (fun x _ => Runs.boundNode_print x)
     { ctx with records := true } i f (.symbol sy) _
     (by rw [h11]; exact hw) (fun _ => Expr.bare_of_place hpl)
     (by rcases hsy with rfl | rfl <;> simp [suffixStart])

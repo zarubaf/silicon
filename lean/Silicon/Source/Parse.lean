@@ -926,6 +926,17 @@ mutual
       | _ => unexpected t "an expression"
 
   /--
+  A bound of a `comptime for` header: an expression that reads no record literal outside brackets
+  (F85). An `if` or a `match` ends at its `}`, and it reads each of its parts in brackets.
+  -/
+  def boundNode : Nat → P Node
+    | 0 => exhausted
+    | f + 1 => do
+      let t ← peek
+      if isKw "if" t || isKw "match" t then expr f
+      else withReader (fun c => { c with records := false }) (operand f 1)
+
+  /--
   The inside of the `[` of a postfix form, up to its `]` (F82). It is the bounds `hi:lo` of a bit
   range, or the arguments of an index. The token after the first expression decides: only `:`
   starts a range. A range has exactly two bounds, so a `,` after `lo` is `S001` with the text of
@@ -1108,14 +1119,11 @@ def value (f : Nat) : P Expr := do
 
 /-!
 A bound of a `comptime for` header: an outermost expression that reads no record literal outside
-brackets (F85). Thus the `{` after the second bound opens the body. An `if` or a `match` ends at
-its `}`, and it reads each of its parts in brackets.
+brackets (`boundNode`, F85). Thus the `{` after the second bound opens the body.
 -/
 def bound (f : Nat) : P Expr := do
   let start := (← peek).pos
-  let t ← peek
-  let e ← (if isKw "if" t || isKw "match" t then expr f
-    else withReader (fun c => { c with records := false }) (operand f 1))
+  let e ← boundNode f
   checkHeight start e.height
   return e.expr
 

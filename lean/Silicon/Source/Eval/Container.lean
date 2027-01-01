@@ -1247,6 +1247,21 @@ def joinsNow (es : List (Part × Option Pos)) : Bool :=
     es.any fun | (.value a, _) => a.ty?.any (!· matches .int | .nat) | _ => false
 
 /-!
+The join of an array literal at `pos` with the elements `es`, after they evaluate (section 5.1).
+`[]` charges 1 and waits for a type. A literal with an element that waits joins at once only when
+`joinsNow` holds, else it waits. Each other literal joins at once (`arrayOf`).
+-/
+def arrayJoin (pos : Pos) (es : List (Part × Option Pos)) : M Val := do
+  if es.isEmpty then
+    charge pos 1
+    return .pending pos (.empty pos)
+  match waiting es with
+  | some q =>
+    if joinsNow es then return (← arrayParts pos (es.map (·.1))).val
+    return .pending q (.array pos (es.map (·.1)))
+  | none => return (← arrayOf pos (values es)).val
+
+/-!
 A literal that waits, at a typed use of the type `t` at `pos`. The type flows into each
 element: `[]` takes the type `[T; 0]`, and a literal of the shape of `t` makes its elements at
 the element types of `t`. An empty array of a type with the handle flag is a node (section 5.1).
