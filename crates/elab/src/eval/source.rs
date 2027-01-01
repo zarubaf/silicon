@@ -68,6 +68,29 @@ fn num_lead(e: &Expr) -> bool {
     }
 }
 
+/// Whether a record literal is on the spine of `e` (Lean `Expr.bare`): `e`, and the operand of a
+/// unary or a binary operator and the base of a postfix form on the spine.
+fn bare(e: &Expr) -> bool {
+    match e {
+        Expr::Record { .. } => true,
+        Expr::Unary { arg, .. } => bare(arg),
+        Expr::Binary { lhs, rhs, .. } => bare(lhs) || bare(rhs),
+        Expr::Call { callee: base, .. }
+        | Expr::Index { base, .. }
+        | Expr::Field { base, .. }
+        | Expr::Select { base, .. }
+        | Expr::Range { base, .. }
+        | Expr::Method { recv: base, .. } => bare(base),
+        _ => false,
+    }
+}
+
+/// A bound of a loop header (Lean `Expr.boundLevel`): in parentheses with a record literal on
+/// its spine.
+fn bound(e: &Expr, out: &mut String) {
+    expr(e, if bare(e) { POSTFIX + 1 } else { 0 }, out);
+}
+
 /// The elements `xs` separated by a comma and a space.
 fn args<'a>(xs: impl IntoIterator<Item = &'a Expr>, out: &mut String) {
     for (i, x) in xs.into_iter().enumerate() {
@@ -204,6 +227,19 @@ fn expr(e: &Expr, ctx: u8, out: &mut String) {
             out.push('[');
             args(elems, out);
             out.push(']');
+        }
+        Expr::Compr {
+            var, lo, hi, body, ..
+        } => {
+            out.push_str("[comptime for ");
+            out.push_str(&var.name);
+            out.push_str(" in ");
+            bound(lo, out);
+            out.push_str("..");
+            bound(hi, out);
+            out.push_str(" { ");
+            expr(body, 0, out);
+            out.push_str(" }]");
         }
         Expr::Select { base, index, .. } => {
             expr(base, POSTFIX, out);

@@ -1107,6 +1107,13 @@ impl Evaluator<'_> {
                 base,
             } => self.record_literal(*pos, head, fields, base.as_deref()),
             Expr::Unit { .. } | Expr::Tuple { .. } | Expr::Array { .. } => self.container(e),
+            Expr::Compr {
+                pos,
+                var,
+                lo,
+                hi,
+                body,
+            } => self.compr(*pos, var, lo, hi, body),
             Expr::Select { .. } | Expr::Field { .. } => self.read(e, place),
             Expr::ArrayType { pos, elem, len } => {
                 let t = self.array_type(*pos, elem, len)?;
@@ -1629,7 +1636,7 @@ impl Evaluator<'_> {
 
     /// The bounds of a loop header at `pos`: `lo` evaluates, then gets its check, and waits while
     /// `hi` evaluates and gets its check. Then the range charges the sizes of both bounds. The
-    /// `comptime for` runs these steps (Lean `int` and `range`).
+    /// `comptime for` and the array comprehension share these steps (Lean `int` and `range`).
     fn loop_range(&mut self, pos: Pos, lo: &Expr, hi: &Expr) -> Res<(Val, Val)> {
         let first = self.eval(lo)?;
         let first = need(lo, first)?;
@@ -1695,5 +1702,58 @@ impl Evaluator<'_> {
             value = value.add(&one);
         }
         Ok(None)
+    }
+
+    /// An array comprehension at `pos` (ADR 0055, F90, Lean `Eval.compr`). The bounds evaluate as
+    /// the bounds of a `comptime for` (`loop_range`). Each pass binds its loop value
+    /// (`iteration`), charges 1 for its element, and evaluates the body as an element of an array
+    /// literal. The value of a pass waits while the later passes evaluate. Then the values join
+    /// as the elements of an array literal (`array_join`). No pass gives `[]`.
+    fn compr(
+        &mut self,
+        pos: Pos,
+        var: &Ident,
+        lo: &Expr,
+        hi: &Expr,
+        body: &Expr,
+    ) -> Res<Option<Out>> {
+        let (first, end) = self.loop_range(pos, lo, hi)?;
+        let (Val::Static(Value::Int(from)), Val::Static(Value::Int(end))) = (&first, &end) else {
+            return Ok(None);
+        };
+        let mut value = from.clone();
+        let id = self.decl(var)?;
+        let binder = (id, self.sym(id), self.tys.mk(Ty::Int));
+        let one = Int::from_u64(1);
+        let base = self.store.parked_len();
+        let mut waiting = None;
+        while value < *end {
+            let (o, pending) = self.iteration(pos, binder, &value, |ev| {
+                ev.charge(pos, 1)?;
+                let o = ev.eval(body)?;
+                let o = need(body, o)?;
+                let (o, pending) = ev.element(body.pos(), o)?;
+                if pending.is_none() {
+                    ev.arg_hw(body.pos(), &o)?;
+                }
+                // The next pass binds the binder again, so a read of it takes its value now. Its
+                // loop value paid for the copy.
+                let frame = ev.store.frame_index();
+                let o = match o {
+                    Out::Ref(r) if r.root == Root::Local(frame, id) => {
+                        Out::Made(ev.store.take(Out::Ref(r)))
+                    }
+                    o => o,
+                };
+                Ok((o, pending))
+            })?;
+            if let Some(q) = pending {
+                waiting.get_or_insert(q);
+            }
+            self.store.park(o);
+            value = value.add(&one);
+        }
+        let outs = self.store.resume(base);
+        self.array_join(pos, outs, waiting)
     }
 }
