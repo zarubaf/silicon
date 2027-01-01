@@ -418,6 +418,15 @@ pub enum Expr {
         fields: Vec<RecordEntry>,
         base: Option<Box<Expr>>,
     },
+    /// The array comprehension `[comptime for i in lo..hi { e }]` of ADR 0055 (F90), at the
+    /// position of its `[`. It holds the binder, the two bounds, and the body.
+    Compr {
+        pos: Pos,
+        var: Ident,
+        lo: Box<Expr>,
+        hi: Box<Expr>,
+        body: Box<Expr>,
+    },
 }
 
 /// An entry of a record literal: the name of a field and its value (F85).
@@ -878,7 +887,8 @@ impl Expr {
             | Expr::ArrayType { pos, .. }
             | Expr::FnType { pos, .. }
             | Expr::Range { pos, .. }
-            | Expr::Record { pos, .. } => *pos,
+            | Expr::Record { pos, .. }
+            | Expr::Compr { pos, .. } => *pos,
         }
     }
 
@@ -913,6 +923,11 @@ impl Expr {
                 take_expr(base, work);
                 take_expr(hi, work);
                 take_expr(lo, work);
+            }
+            Expr::Compr { lo, hi, body, .. } => {
+                take_expr(lo, work);
+                take_expr(hi, work);
+                take_expr(body, work);
             }
             Expr::Method { recv, args, .. } => {
                 take_expr(recv, work);

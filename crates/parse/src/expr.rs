@@ -12,6 +12,10 @@ const MINUS_WIDTH_TEXT: &str = "a `-` before `1.u(8)` or `1.s(8)` applies after 
     the number; write the value, for example `255.u(8)`, or a signed value, for example \
     `(-1).s(8)`";
 
+/// The `S001` text "Comprehension without `comptime`" of design section 6.2 (F90).
+const COMPR_TEXT: &str =
+    "an array comprehension starts with `comptime for`; write `[comptime for i in 0..N { e }]`";
+
 /// The binding power of an infix operator. A higher number binds tighter.
 fn binding_power(kind: SyntaxKind) -> Option<u8> {
     Some(match kind {
@@ -261,9 +265,9 @@ impl Parser<'_> {
         })
     }
 
-    /// A bound of a `comptime for` (F85, Lean `bound`): an `if` or a `match` as an expression,
-    /// else the operators by precedence with no record literal outside a pair of brackets. Thus
-    /// the `{` after the second bound opens the body.
+    /// A bound of a `comptime for` or of an array comprehension (F85, F90, Lean `boundNode`):
+    /// an `if` or a `match` as an expression, else the operators by precedence with no record
+    /// literal outside a pair of brackets. Thus the `{` after the second bound opens the body.
     pub(crate) fn bound(&mut self) -> Res {
         if matches!(self.cur(), Some(IfKw | MatchKw)) {
             return self.expr();
@@ -947,15 +951,50 @@ impl Parser<'_> {
         Some(())
     }
 
-    /// An array value, or an array type `[T; N]`. The `;` in the bracket decides, and the
-    /// parser never reads a token again: the element of `[T; N]` is a type.
+    /// An array value, an array comprehension, or an array type `[T; N]`. The token after the
+    /// `[` decides first (F90): `comptime` starts a comprehension, and `for` is `S001`. Then the
+    /// `;` in the bracket decides, and the parser never reads a token again: the element of
+    /// `[T; N]` is a type.
     fn array(&mut self) -> Res {
+        match self.next() {
+            Some(ComptimeKw) => return self.comprehension(),
+            Some(ForKw) => {
+                self.syntax_error_at(self.offset_of(1), COMPR_TEXT);
+                return None;
+            }
+            _ => {}
+        }
         if self.at_array_type() {
             return self.array_type_expr();
         }
         self.node(ArrayExpr, |p| p.arg_list(RBracket, true))?;
         self.height += 1;
         Some(())
+    }
+
+    /// `[comptime for i in lo..hi { e }]` (ADR 0055, Lean `comprehension`). The bounds read as
+    /// the bounds of a `comptime for` header, and the body is one expression in braces. The
+    /// height is 1 plus the largest height of the bounds and the body.
+    fn comprehension(&mut self) -> Res {
+        self.node(ComprExpr, |p| {
+            p.bump();
+            p.bump();
+            p.expect(ForKw, "`for`")?;
+            p.expect(Ident, "a name")?;
+            p.expect(InKw, "`in`")?;
+            p.bound()?;
+            let mut height = p.height;
+            p.expect(DotDot, "`..`")?;
+            p.bound()?;
+            height = height.max(p.height);
+            p.expect(LBrace, "`{`")?;
+            p.expr()?;
+            height = height.max(p.height);
+            p.expect(RBrace, "`}`")?;
+            p.expect(RBracket, "`]`")?;
+            p.height = height + 1;
+            Some(())
+        })
     }
 
     /// `[T; N]` in an expression.

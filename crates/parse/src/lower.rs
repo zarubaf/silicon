@@ -699,6 +699,7 @@ impl<'a> Lower<'a> {
             .collect()
     }
 
+    #[allow(clippy::too_many_lines)] // One arm for each kind of expression node.
     fn expr(&self, node: &SyntaxNode) -> Option<Expr> {
         #[allow(clippy::enum_glob_use)]
         use SyntaxKind::*;
@@ -789,6 +790,7 @@ impl<'a> Lower<'a> {
                 pos,
                 elems: self.args(node)?,
             }),
+            ComprExpr => self.compr(node, pos),
             BuiltinExpr => Some(Expr::Builtin {
                 pos,
                 args: self.builtin_args(node)?,
@@ -800,6 +802,21 @@ impl<'a> Lower<'a> {
             }),
             _ => None,
         }
+    }
+
+    /// An array comprehension (ADR 0055): the binder, then the bounds and the body, the three
+    /// expression children in source order.
+    fn compr(&self, node: &SyntaxNode, pos: Pos) -> Option<Expr> {
+        let var = self.ident(node)?;
+        let mut parts = node.children().filter(is_expr);
+        let mut next = || -> Option<Box<Expr>> { Some(Box::new(self.expr(&parts.next()?)?)) };
+        Some(Expr::Compr {
+            pos,
+            var,
+            lo: next()?,
+            hi: next()?,
+            body: next()?,
+        })
     }
 
     /// An entry of a record literal. A short entry `f` gets the value `name f` at the name.
@@ -991,5 +1008,6 @@ fn is_expr(node: &SyntaxNode) -> bool {
             | ArrayTypeExpr
             | FnTypeExpr
             | RecordExpr
+            | ComprExpr
     )
 }
