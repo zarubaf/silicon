@@ -474,12 +474,19 @@ mod tests {
     use proptest::prelude::any;
 
     #[test]
-    fn all_runs_the_four_modes_in_order() {
+    fn all_runs_the_five_modes_in_order() {
         assert_eq!(
             Mode::All.modes(),
-            [Mode::Lift, Mode::Typed, Mode::Mutation, Mode::Budget]
+            [
+                Mode::Lift,
+                Mode::Typed,
+                Mode::Lists,
+                Mode::Mutation,
+                Mode::Budget
+            ]
         );
         assert_eq!(Mode::Mutation.modes(), [Mode::Mutation]);
+        assert_eq!(Mode::Lists.modes(), [Mode::Lists]);
     }
 
     #[test]
