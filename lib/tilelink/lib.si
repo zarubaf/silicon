@@ -288,20 +288,20 @@ pub fn connect(comptime U: Type, comptime V: Type, up: U, down: V) -> () {
     return ();
 }
 
-// The addresses of one manager of a crossbar: `size` bytes from `base`. `size` is a power of two,
-// and `base` is a multiple of `size`.
+// The addresses of one manager, an address set of diplomacy: `size` bytes from `base`. `aligned`,
+// `disjoint`, and `decode` are the checks and the decode of each user of a list of managers.
 pub struct Range {
     base: Nat,
     size: Nat,
 }
-comptime fn aligned(r: Range) -> Bool {
+pub comptime fn aligned(r: Range) -> Bool {
     return b::is_power_of_two(r.size) && r.base % r.size == 0;
 }
 // Two aligned ranges overlap when the larger one holds the base of the smaller one.
-comptime fn overlap(x: Range, y: Range) -> Bool {
+pub comptime fn overlap(x: Range, y: Range) -> Bool {
     return if (x.size >= y.size) { y.base / x.size == x.base / x.size } else { x.base / y.size == y.base / y.size };
 }
-comptime fn disjoint(R: List[Range]) -> Bool {
+pub comptime fn disjoint(R: List[Range]) -> Bool {
     let mut ok = true;
     comptime for i in 0..R.len() {
         comptime for j in i + 1..R.len() {
@@ -311,7 +311,7 @@ comptime fn disjoint(R: List[Range]) -> Bool {
     return ok;
 }
 // `address` is in the range `r`: the bits above the offset in the range are equal.
-fn decode(comptime W: Nat, comptime r: Range, address: UInt[W]) -> Bool {
+pub fn decode(comptime W: Nat, comptime r: Range, address: UInt[W]) -> Bool {
     let k = b::log2_ceil(r.size);
     return (address >> k) == ((r.base >> k) % (1 << W));
 }
