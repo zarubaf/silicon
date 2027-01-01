@@ -89,6 +89,20 @@ impl Shapes {
     }
 }
 
+/// The leaf field of the part `k` of the tuple, struct, or enum type `t`, or `None` for a struct
+/// without field names.
+pub(crate) fn part_field(env: Env<'_>, t: TyId, k: usize) -> Option<Field> {
+    if let Ty::Tuple(_) = env.tys.get(t) {
+        return Some(Field::Elem(crate::int::Int::from_u64(k as u64)));
+    }
+    let parts = env.tys.parts(t)?;
+    let text = match parts.names {
+        PartNames::Enum => *ENUM_PART_NAMES.get(k)?,
+        _ => env.texts.get(*parts.names.order(env.order)?.get(k)?)?,
+    };
+    Some(Field::User(text.to_owned()))
+}
+
 /// The parts that a container frame still visits.
 enum Parts {
     Array { elem: TyId, len: u64 },

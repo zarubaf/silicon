@@ -370,6 +370,36 @@ struct Entry {
     prefix: Vec<u64>,
 }
 
+/// A part of a layout record in declaration order (ADR 0057, Lean `Span`): the low bit and the
+/// width of a field or of reserved bits. A field has the width of its type. Reserved bits have no
+/// leaf, and they are 0 in the bits of a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Span {
+    pub(crate) lo: u32,
+    pub(crate) width: u32,
+    pub(crate) reserved: bool,
+}
+
+/// The parts of the layout `spans` from the bit 0 up (Lean `Span.upward`), each with its span: the
+/// number of a field, or `None` for reserved bits. A layout lists its parts from the high bit
+/// down, so this order is the reverse of the declaration order.
+#[must_use]
+pub(crate) fn upward(spans: &[Span]) -> Vec<(Option<usize>, Span)> {
+    let mut k = spans.iter().filter(|s| !s.reserved).count();
+    spans
+        .iter()
+        .rev()
+        .map(|s| {
+            if s.reserved {
+                (None, *s)
+            } else {
+                k -= 1;
+                (Some(k), *s)
+            }
+        })
+        .collect()
+}
+
 /// The state of a struct specialization.
 enum SpecState {
     InProgress,
@@ -384,6 +414,8 @@ pub struct Spec {
     args: Vec<Value>,
     state: SpecState,
     origin: Origin,
+    /// The parts of a layout record (ADR 0057), in declaration order.
+    layout: Option<Vec<Span>>,
 }
 
 /// What identifies a struct specialization: a struct item, or the field list of a generated
@@ -1281,8 +1313,26 @@ impl Types {
             } else {
                 Origin::User
             },
+            layout: None,
         });
         s
+    }
+
+    /// Gives the specialization `s` in progress the layout `spans` of a layout record (ADR
+    /// 0057). `finish_spec` then puts each field at its low bit.
+    pub(crate) fn set_layout(&mut self, s: SpecId, spans: Vec<Span>) {
+        if let Some(spec) = self.specs.get_mut(s.0) {
+            spec.layout = Some(spans);
+        }
+    }
+
+    /// The layout of the type `t`, in declaration order, when `t` is a layout record.
+    #[must_use]
+    pub(crate) fn layout(&self, t: TyId) -> Option<&[Span]> {
+        match self.get(t) {
+            Ty::Struct(s) => self.specs.get(s.0)?.layout.as_deref(),
+            _ => None,
+        }
     }
 
     /// The instance type `s`.
@@ -1406,7 +1456,15 @@ impl Types {
         let funcs = fields.iter().any(|field| field.holds_fn());
         let enums = fields.iter().any(|field| field.holds_enum());
         let handles = fields.iter().any(|field| field.holds_handles());
-        let prefix = self.prefix_of(&fields);
+        // A field of a layout record is at its low bit (ADR 0057).
+        let prefix = match self.specs.get(s.0).and_then(|spec| spec.layout.as_ref()) {
+            Some(spans) => spans
+                .iter()
+                .filter(|span| !span.reserved)
+                .map(|span| u64::from(span.lo))
+                .collect(),
+            None => self.prefix_of(&fields),
+        };
         let ty = self.insert_shaped(
             Ty::Struct(s),
             (size, depth),
@@ -1490,6 +1548,7 @@ impl Types {
             args: Vec::new(),
             state: SpecState::InProgress,
             origin: Origin::Generated,
+            layout: None,
         });
         self.seal_spec(s, size, types, meta, depth)
     }

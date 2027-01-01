@@ -12,7 +12,7 @@
 use crate::int::{BitBuf, Int, copy_bits};
 use crate::serial::{self, Item, Len};
 use crate::text::Text;
-use crate::types::{Ty, TyId, Types};
+use crate::types::{Ty, TyId, Types, upward};
 use core_ir::Bits;
 use std::borrow::Cow;
 use std::fmt;
@@ -497,14 +497,40 @@ impl Value {
         deepest
     }
 
-    /// Writes the leaves of the value into `buf` in packing order, the first leaf in the low
+    /// Writes the parts of the value into `buf` in packing order, the first part in the low
     /// bits (section 5.1, ADR 0025). A `Bool` has 1 bit and a finite value its width. An enum
-    /// packs its tag, then its payload. `()` adds no bit. The payload values of a variant are
-    /// hardware data after their typed uses, so no other value occurs. The walk keeps its own
-    /// stack.
-    pub(crate) fn pack_into(&self, buf: &mut BitBuf) {
-        let mut work = vec![self];
-        while let Some(v) = work.pop() {
+    /// packs its tag, then its payload. `()` adds no bit. A layout record (ADR 0057) gives its
+    /// parts from the bit 0 up (`upward`), and its reserved bits stay 0. The payload values of
+    /// a variant are hardware data after their typed uses, so no other value occurs. The walk
+    /// keeps its own stack.
+    pub(crate) fn pack_into(&self, tys: &Types, buf: &mut BitBuf) {
+        /// A part that waits: a value, or reserved bits of a width.
+        enum Part<'v> {
+            Value(&'v Value),
+            Zero(u32),
+        }
+        let mut work = vec![Part::Value(self)];
+        while let Some(part) = work.pop() {
+            let v = match part {
+                Part::Value(v) => v,
+                Part::Zero(w) => {
+                    buf.skip(w);
+                    continue;
+                }
+            };
+            if let Value::Record(t, xs) = v
+                && let Some(spans) = tys.layout(*t)
+            {
+                // The declaration order is the reverse of the order from the bit 0 up, and the
+                // stack takes the parts in reverse.
+                for (k, span) in upward(spans).into_iter().rev() {
+                    work.push(match k.and_then(|k| xs.get(k)) {
+                        Some(x) => Part::Value(x),
+                        None => Part::Zero(span.width),
+                    });
+                }
+                continue;
+            }
             match v {
                 Value::Bool(b) => buf.put_bit(*b),
                 Value::UInt(x) | Value::SInt(x) => buf.put(x),
@@ -515,7 +541,7 @@ impl Value {
                     }
                 }
                 Value::Array(_, xs) | Value::Tuple(_, xs) | Value::Record(_, xs) => {
-                    work.extend(xs.iter().rev());
+                    work.extend(xs.iter().rev().map(Part::Value));
                 }
                 _ => {}
             }
