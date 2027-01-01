@@ -1176,6 +1176,14 @@ impl<'a> Evaluator<'a> {
 fn selects(pattern: &Pattern, value: &Value) -> Result<Option<Vec<(String, Value)>>, Fault> {
     Ok(match (pattern, value) {
         (Pattern::Wild, _) => Some(Vec::new()),
+        (Pattern::List(ps), _) => {
+            for p in ps {
+                if selects(p, value)?.is_some() {
+                    return Ok(Some(Vec::new()));
+                }
+            }
+            None
+        }
         (Pattern::Int(k, _), Value::Int(n) | Value::UInt(_, n) | Value::SInt(_, n)) => {
             (k == n).then(Vec::new)
         }
@@ -2286,6 +2294,29 @@ mod tests {
             ],
         );
         assert_eq!(run(&b), value(1));
+    }
+
+    /// A list of patterns (ADR 0054) selects its arm for each value of a pattern of the list,
+    /// and it prints with ` | ` between two patterns.
+    #[test]
+    fn a_static_match_selects_the_arm_of_a_list() {
+        let lit = |n: i64| Pattern::Int(BigInt::from(n), Radix::Dec);
+        let joined = Pattern::List(vec![lit(1), lit(-2), lit(3)]);
+        for (k, want) in [(1, 7), (-2, 7), (3, 7), (2, 9)] {
+            let m = arm_match(
+                int(k),
+                vec![(joined.clone(), int(7)), (Pattern::Wild, int(9))],
+            );
+            assert_eq!(run(&m), value(want), "{k}");
+        }
+        let m = Match {
+            scrutinee: Box::new(int(0)),
+            arms: vec![(joined, int(7)), (Pattern::Wild, int(9))],
+        };
+        assert_eq!(
+            crate::program::matched(&m, crate::program::sexpr, crate::program::sexpr),
+            "(match (0) { 1 | -2 | 3 => 7, _ => 9 })"
+        );
     }
 
     /// A variant pattern binds the unpacked leaves, with sign extension.

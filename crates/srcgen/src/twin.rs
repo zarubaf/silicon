@@ -840,6 +840,12 @@ impl Writer<'_> {
             |a: HExpr, b: SExpr| HExpr::Binary(HBin::Eq, Box::new(a), Box::new(HExpr::Static(b)));
         match pattern {
             Pattern::Wild => (None, arm),
+            // A list has no binder, so its test is the `||` of the tests of its patterns.
+            Pattern::List(ps) => {
+                let tests = ps.iter().filter_map(|p| self.arm_test(p, s, arm.clone()).0);
+                let test = tests.reduce(|a, b| HExpr::Binary(HBin::Lor, Box::new(a), Box::new(b)));
+                (test, arm)
+            }
             Pattern::Bool(b) => (Some(eq(s.clone(), SExpr::Bool(*b))), arm),
             Pattern::Int(n, _) => (Some(eq(s.clone(), SExpr::Int(n.clone(), Radix::Dec))), arm),
             Pattern::Variant(e, v, binders) => {

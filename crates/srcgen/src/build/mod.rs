@@ -160,6 +160,17 @@ pub fn typed() -> impl Strategy<Value = Result<Program, BuildFault>> {
     vec(any::<u32>(), 0..4096).prop_map(build)
 }
 
+/// The programs of `typed` with the list odds `LISTED_ODDS` (ADR 0054), for
+/// a run that tests lists of patterns beyond the few of `typed`. A variant
+/// pattern whose binders its arm does not read joins a list too.
+pub fn typed_lists() -> impl Strategy<Value = Result<Program, BuildFault>> {
+    vec(any::<u32>(), 0..4096).prop_map(|tape| {
+        let mut b = Builder::new(tape);
+        b.many_lists = true;
+        b.program().map_err(BuildFault)
+    })
+}
+
 /// A static fault in the scope or the top ports of a program. The checks
 /// of the builder exclude it, so it is a bug of the builder.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,6 +203,7 @@ enum Lane {
     Field,
     Query,
     Rec,
+    List,
 }
 
 /// The tape of choices. A copy of `below`, `between`, `index`, and `flag`
@@ -653,6 +665,9 @@ struct Builder {
     /// queries draw from it.
     query: Tape,
     rec: Tape,
+    /// The joins of `match` arms into lists of patterns draw from it
+    /// (ADR 0054), so that a program without a list keeps its text.
+    list: Tape,
     /// The tape of the top with domains (`domains.rs`).
     dom: Tape,
     /// The tape that `on_side`, `on_hand`, or `on_port` has swapped into
@@ -662,6 +677,8 @@ struct Builder {
     binders: u32,
     /// The matches that are open: the arm being built is in this many.
     match_level: u32,
+    /// Whether the builder draws many lists of patterns (`typed_lists`).
+    many_lists: bool,
     consts: Vec<(String, STy, SExpr)>,
     fns: Vec<ComptimeFn>,
     structs: Vec<StructDef>,
@@ -787,6 +804,7 @@ impl Builder {
             Lane::Field => &mut self.field,
             Lane::Query => &mut self.query,
             Lane::Rec => &mut self.rec,
+            Lane::List => &mut self.list,
         };
         std::mem::swap(&mut self.tape, parked);
     }
@@ -809,6 +827,7 @@ impl Builder {
             field: mixed_tape(&tape, 0xC2B2_AE35, 13),
             query: mixed_tape(&tape, 0x27D4_EB2F, 14),
             rec: mixed_tape(&tape, 0x1656_67B1, 16),
+            list: mixed_tape(&tape, 0x7FEB_352D, 15),
             dom: mixed_tape(&tape, 0x2545_F491, 15),
             tape: Tape {
                 numbers: tape.into_iter(),
@@ -816,6 +835,7 @@ impl Builder {
             swapped: None,
             binders: 0,
             match_level: 0,
+            many_lists: false,
             consts: Vec::new(),
             fns: Vec::new(),
             structs: Vec::new(),

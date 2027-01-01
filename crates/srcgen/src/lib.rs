@@ -383,7 +383,7 @@ mod records;
 mod shape;
 mod twin;
 
-pub use build::{BuildFault, lines, typed};
+pub use build::{BuildFault, lines, typed, typed_lists};
 pub use lift::{Lifted, Unsupported, VectorLen, lift};
 pub use mutate::{DomainMutation, Mutant, mutate, mutate_domain};
 pub use package::{Prediction, Workspace, WorkspaceMutation, mutate_workspace};

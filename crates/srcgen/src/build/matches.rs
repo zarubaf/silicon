@@ -10,12 +10,21 @@
 //! the whole `match` to a literal, so no binder remains.
 
 use super::stat::{Kind, Reach, int};
-use super::{Builder, MATCH_ODDS, NESTING};
+use super::{Builder, Lane, MATCH_ODDS, NESTING};
 use crate::program::{EnumDef, Match, Pattern, Radix, SExpr, STy, Scalar, Variant};
 use num_bigint::BigInt;
 
 /// The most literal arms of a match on an integer.
 pub(super) const ARMS: u32 = 4;
+
+/// The odds that an arm joins the list of patterns of the arm before it.
+/// Each program with a list leaves the set of the keep-text test, whose floor
+/// is 103 of 256 programs. Of 256 tapes, 110 are in that set without lists,
+/// and `kept` is 93 at the odds 8, 96 at 16, and 105 at 32.
+const LIST_ODDS: u32 = 32;
+
+/// The list odds of `typed_lists`.
+const LISTED_ODDS: u32 = 2;
 
 impl Builder {
     /// A static `match` of `kind` in place of an expression, in one draw of
@@ -103,6 +112,45 @@ impl Builder {
         *whole += u32::from(complete);
     }
 
+    /// Joins some neighbor arms into one arm with a list of patterns (ADR
+    /// 0054). The joined arm keeps the value of its first arm, so each value
+    /// still has one arm. A list holds no `_` and no binder.
+    /// With many lists, a variant pattern whose binders its arm value `text`
+    /// does not read joins with `_` for each binder. In `typed`, this form
+    /// would lower `kept` of the keep-text test from 105 to 104.
+    pub(super) fn join_lists<E>(
+        &mut self,
+        arms: Vec<(Pattern, E)>,
+        text: impl Fn(&E) -> String,
+    ) -> Vec<(Pattern, E)> {
+        let many = self.many_lists;
+        let odds = if many { LISTED_ODDS } else { LIST_ODDS };
+        let free = |p: &Pattern, e: &E| match p {
+            Pattern::Variant(x, v, bs)
+                if many && bs.iter().flatten().all(|b| !text(e).contains(b)) =>
+            {
+                Pattern::Variant(x.clone(), v.clone(), vec![None; bs.len()])
+            }
+            p => p.clone(),
+        };
+        let mut out: Vec<(Pattern, E)> = Vec::with_capacity(arms.len());
+        for (p, e) in arms {
+            let joins = free(&p, &e).listable()
+                && out
+                    .last()
+                    .is_some_and(|(q, f)| free(q, f).listable() || matches!(q, Pattern::List(_)))
+                && self.isolated(Lane::List, |b| b.tape.below(odds) == 0);
+            match out.last_mut() {
+                Some((q, f)) if joins => {
+                    let first = free(q, f);
+                    *q = first.join(free(&p, &e));
+                }
+                _ => out.push((p, e)),
+            }
+        }
+        out
+    }
+
     /// The odds of a match: a match inside an arm is three times as likely.
     pub(super) fn match_odds(&self, odds: u32) -> u32 {
         if self.match_level > 0 { odds / 3 } else { odds }
@@ -146,11 +194,12 @@ impl Builder {
             values.swap(i, j);
         }
         let count = self.tape.below(ARMS + 1) as usize;
-        let mut arms: Vec<(Pattern, SExpr)> = values
+        let arms: Vec<(Pattern, SExpr)> = values
             .into_iter()
             .take(count)
             .map(|v| (self.int_pattern(v), self.sexpr(kind, d, r)))
             .collect();
+        let mut arms = self.join_lists(arms, crate::program::sexpr);
         // An integer has no last value, so `_` is always there.
         arms.push((Pattern::Wild, self.sexpr(kind, d, r)));
         SExpr::Match(matched(scrutinee, arms))
@@ -181,6 +230,7 @@ impl Builder {
             }
             _ => arms.push((Pattern::Wild, self.sexpr(kind, d, r))),
         }
+        let arms = self.join_lists(arms, crate::program::sexpr);
         SExpr::Match(matched(scrutinee, arms))
     }
 
@@ -212,6 +262,7 @@ impl Builder {
             };
             arms.push((pattern, body));
         }
+        let mut arms = self.join_lists(arms, crate::program::sexpr);
         if wild {
             arms.push((Pattern::Wild, self.sexpr(kind, d, r)));
         }

@@ -342,6 +342,40 @@ pub(crate) enum Pattern {
     /// payload value. A binder is `None` for `_`.
     Variant(String, String, Vec<Option<String>>),
     Wild,
+    /// `p | q`: two or more patterns of one arm (ADR 0054), each a
+    /// literal or a variant with `_` for each payload value.
+    List(Vec<Pattern>),
+}
+
+impl Pattern {
+    /// Whether a list can hold the pattern: no `_` and no binder.
+    pub(crate) fn listable(&self) -> bool {
+        match self {
+            Pattern::Wild | Pattern::List(_) => false,
+            Pattern::Variant(_, _, bs) => bs.iter().all(Option::is_none),
+            Pattern::Int(..) | Pattern::Bool(_) => true,
+        }
+    }
+
+    /// The pattern with `p` after its last pattern, as a list.
+    pub(crate) fn join(self, p: Pattern) -> Pattern {
+        match self {
+            Pattern::List(mut ps) => {
+                ps.push(p);
+                Pattern::List(ps)
+            }
+            q => Pattern::List(vec![q, p]),
+        }
+    }
+
+    /// The enum names of the variant patterns, also in a list.
+    pub(crate) fn enums_mut(&mut self) -> Vec<&mut String> {
+        match self {
+            Pattern::Variant(e, ..) => vec![e],
+            Pattern::List(ps) => ps.iter_mut().flat_map(Pattern::enums_mut).collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// `match (scrutinee) { pattern => arm, ... }`. The arms cover every
@@ -1500,6 +1534,7 @@ fn pattern(p: &Pattern) -> String {
             format!("{e}::{v}({names})")
         }
         Pattern::Wild => "_".to_owned(),
+        Pattern::List(ps) => ps.iter().map(pattern).collect::<Vec<_>>().join(" | "),
     }
 }
 
