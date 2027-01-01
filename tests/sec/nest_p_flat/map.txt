@@ -1,0 +1,3 @@
+shared c c
+shared q.h q.h
+shared q.g.r q.g.s

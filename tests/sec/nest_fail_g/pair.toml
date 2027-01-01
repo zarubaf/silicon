@@ -1,0 +1,14 @@
+# The leaf against its mutant: the lowest proof of the chain `nest_fail_*` fails.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "ng"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "ng_m"
+clock = "clock"
+reset = "reset"

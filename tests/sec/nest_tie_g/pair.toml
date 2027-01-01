@@ -1,0 +1,15 @@
+# The leaf with the reduced border against the leaf with the full border, with a tie of the
+# input `k` of the subject.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nk"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nk"
+clock = "clock"
+reset = "reset"

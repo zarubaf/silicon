@@ -1,0 +1,2 @@
+child g g nest_ring_a
+shared h h

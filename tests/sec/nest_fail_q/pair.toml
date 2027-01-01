@@ -1,0 +1,14 @@
+# The first level over the mutant leaf, with the failed proof `nest_fail_g` of the leaf.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nq"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nq_mg"
+clock = "clock"
+reset = "reset"

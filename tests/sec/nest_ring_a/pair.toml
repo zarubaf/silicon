@@ -1,0 +1,14 @@
+# Two proofs that name each other: `nest_ring_a` and `nest_ring_b`.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "np"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "np"
+clock = "clock"
+reset = "reset"

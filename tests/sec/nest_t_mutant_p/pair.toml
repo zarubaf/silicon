@@ -1,0 +1,14 @@
+# The pair `nest_t` with a mutant of the second level inside the child `p`.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nt"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nt_mp"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,14 @@
+# A proof of depth 3: the third level with the second level `p` by its proof `nest_p`.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nt"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nt"
+clock = "clock"
+reset = "reset"

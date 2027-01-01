@@ -1,0 +1,14 @@
+# The first level gives the leaf its reset one cycle late: the proof fails on the reset pin.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nrq"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nrq"
+clock = "clock"
+reset = "reset"

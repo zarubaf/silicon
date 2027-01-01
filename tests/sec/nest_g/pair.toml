@@ -1,0 +1,14 @@
+# The leaf of the pairs `nest_*`: two accumulators with an enable.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "ng"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "ng"
+clock = "clock"
+reset = "reset"

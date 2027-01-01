@@ -1,0 +1,14 @@
+# The first level of the pairs `nest_*`, with the leaf `g` by its proof.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nq"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nq"
+clock = "clock"
+reset = "reset"

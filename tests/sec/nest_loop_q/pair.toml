@@ -1,0 +1,14 @@
+# The first level with the path of its leaf `g` by its proof: no loop.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nlq"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nlq"
+clock = "clock"
+reset = "reset"
