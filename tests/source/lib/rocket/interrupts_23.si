@@ -1,0 +1,51 @@
+// The package `rocket`: `IntXbar` with two sources of 2 and 3 lines, a parameter value that the reference does not have, so only these vectors test it. The lines of the source 0 are at the indices 0 and 1, and those of the source 1 at 2 to 4. The vectors cover each of the 32 values of the five lines.
+// TOP Interrupts23()
+// DEPS ../../../../lib/rocket.deps
+import rocket as r;
+comptime fn nums() -> List[Nat] {
+    let mut n = list(Nat);
+    n.push(2);
+    n.push(3);
+    return n;
+}
+module Interrupts23() domains() {
+    input a: [Bool; 2];
+    input c: [Bool; 3];
+    output out: [Bool; 5];
+    instance xbar = r::IntXbar(nums());
+    xbar.sources[0] := a;
+    xbar.sources[1] := c;
+    out := xbar.out;
+}
+// STEP in=(a.0 false a.1 false c.0 false c.1 false c.2 false) out=(out.0 false out.1 false out.2 false out.3 false out.4 false)
+// STEP in=(a.0 true a.1 false c.0 false c.1 false c.2 false) out=(out.0 true out.1 false out.2 false out.3 false out.4 false)
+// STEP in=(a.0 false a.1 true c.0 false c.1 false c.2 false) out=(out.0 false out.1 true out.2 false out.3 false out.4 false)
+// STEP in=(a.0 true a.1 true c.0 false c.1 false c.2 false) out=(out.0 true out.1 true out.2 false out.3 false out.4 false)
+// STEP in=(a.0 false a.1 false c.0 true c.1 false c.2 false) out=(out.0 false out.1 false out.2 true out.3 false out.4 false)
+// STEP in=(a.0 true a.1 false c.0 true c.1 false c.2 false) out=(out.0 true out.1 false out.2 true out.3 false out.4 false)
+// STEP in=(a.0 false a.1 true c.0 true c.1 false c.2 false) out=(out.0 false out.1 true out.2 true out.3 false out.4 false)
+// STEP in=(a.0 true a.1 true c.0 true c.1 false c.2 false) out=(out.0 true out.1 true out.2 true out.3 false out.4 false)
+// STEP in=(a.0 false a.1 false c.0 false c.1 true c.2 false) out=(out.0 false out.1 false out.2 false out.3 true out.4 false)
+// STEP in=(a.0 true a.1 false c.0 false c.1 true c.2 false) out=(out.0 true out.1 false out.2 false out.3 true out.4 false)
+// STEP in=(a.0 false a.1 true c.0 false c.1 true c.2 false) out=(out.0 false out.1 true out.2 false out.3 true out.4 false)
+// STEP in=(a.0 true a.1 true c.0 false c.1 true c.2 false) out=(out.0 true out.1 true out.2 false out.3 true out.4 false)
+// STEP in=(a.0 false a.1 false c.0 true c.1 true c.2 false) out=(out.0 false out.1 false out.2 true out.3 true out.4 false)
+// STEP in=(a.0 true a.1 false c.0 true c.1 true c.2 false) out=(out.0 true out.1 false out.2 true out.3 true out.4 false)
+// STEP in=(a.0 false a.1 true c.0 true c.1 true c.2 false) out=(out.0 false out.1 true out.2 true out.3 true out.4 false)
+// STEP in=(a.0 true a.1 true c.0 true c.1 true c.2 false) out=(out.0 true out.1 true out.2 true out.3 true out.4 false)
+// STEP in=(a.0 false a.1 false c.0 false c.1 false c.2 true) out=(out.0 false out.1 false out.2 false out.3 false out.4 true)
+// STEP in=(a.0 true a.1 false c.0 false c.1 false c.2 true) out=(out.0 true out.1 false out.2 false out.3 false out.4 true)
+// STEP in=(a.0 false a.1 true c.0 false c.1 false c.2 true) out=(out.0 false out.1 true out.2 false out.3 false out.4 true)
+// STEP in=(a.0 true a.1 true c.0 false c.1 false c.2 true) out=(out.0 true out.1 true out.2 false out.3 false out.4 true)
+// STEP in=(a.0 false a.1 false c.0 true c.1 false c.2 true) out=(out.0 false out.1 false out.2 true out.3 false out.4 true)
+// STEP in=(a.0 true a.1 false c.0 true c.1 false c.2 true) out=(out.0 true out.1 false out.2 true out.3 false out.4 true)
+// STEP in=(a.0 false a.1 true c.0 true c.1 false c.2 true) out=(out.0 false out.1 true out.2 true out.3 false out.4 true)
+// STEP in=(a.0 true a.1 true c.0 true c.1 false c.2 true) out=(out.0 true out.1 true out.2 true out.3 false out.4 true)
+// STEP in=(a.0 false a.1 false c.0 false c.1 true c.2 true) out=(out.0 false out.1 false out.2 false out.3 true out.4 true)
+// STEP in=(a.0 true a.1 false c.0 false c.1 true c.2 true) out=(out.0 true out.1 false out.2 false out.3 true out.4 true)
+// STEP in=(a.0 false a.1 true c.0 false c.1 true c.2 true) out=(out.0 false out.1 true out.2 false out.3 true out.4 true)
+// STEP in=(a.0 true a.1 true c.0 false c.1 true c.2 true) out=(out.0 true out.1 true out.2 false out.3 true out.4 true)
+// STEP in=(a.0 false a.1 false c.0 true c.1 true c.2 true) out=(out.0 false out.1 false out.2 true out.3 true out.4 true)
+// STEP in=(a.0 true a.1 false c.0 true c.1 true c.2 true) out=(out.0 true out.1 false out.2 true out.3 true out.4 true)
+// STEP in=(a.0 false a.1 true c.0 true c.1 true c.2 true) out=(out.0 false out.1 true out.2 true out.3 true out.4 true)
+// STEP in=(a.0 true a.1 true c.0 true c.1 true c.2 true) out=(out.0 true out.1 true out.2 true out.3 true out.4 true)
