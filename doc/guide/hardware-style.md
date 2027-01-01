@@ -154,7 +154,7 @@ let ex_op1 = match (ex_ctrl.sel_alu1) {
 };
 ```
 
-Do not write an `else` arm that holds only an `if`. Write `else if`. A list of flags and values of one type stays one list for `b::first_valid`, as the section before this one tells.
+Do not write an `else` arm that holds only an `if`. Write `else if`. The `else` of a `comptime if` stays a block (ADR 0053, decided question 1). When the code also needs the OR of the flags, write one list for `b::first_valid`, as the section before this one tells.
 
 ## A base for each class of the rows of a table
 
