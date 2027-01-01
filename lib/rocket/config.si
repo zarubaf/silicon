@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A member of the package `rocket`: the configuration of the package. This member is the own text
 // of the project. It ports no upstream file: it names the values of `TinyRocketConfig`.
+import tilelink as tl;
 
 // Each value here is a choice of the configuration: another Rocket configuration can change it.
 // The comment of each value names its parameter in Rocket Chip. A member reads `config::X` and does
@@ -53,3 +54,42 @@ const DEBUG_ENTRY: XWord = 0x800;
 const DEBUG_EXCEPTION: XWord = 0x808;
 // The value of `mtvec` at reset, `mtvecInit`.
 const MTVEC_INIT: XWord = 0;
+
+// The managers that the tile reaches, the parameter `manager` of `PMAChecker` upstream: the address
+// map of `TinyRocketConfig` in the order of the bases. The memory map that Chipyard writes for the
+// configuration (the file `memmap.json` of its generated files) gives each region and its
+// permissions to read, write, execute, cache, and do atomics. `eff` follows from the kind of the
+// manager: an access to the registers of a device has side effects. No manager caches.
+//
+// The classes of the managers. A device has registers. A memory holds data, and a fetch from it is
+// legal. A ROM takes no write.
+const PMA_DEVICE: pma::PMAProperties = pma::PMAProperties {
+    cacheable: false, r: true, w: true, pp: true, al: true, aa: true, x: false, eff: true,
+};
+const PMA_MEMORY: pma::PMAProperties = pma::PMAProperties { x: true, eff: false, ..PMA_DEVICE };
+const PMA_ROM: pma::PMAProperties = pma::PMAProperties { w: false, pp: false, al: false, aa: false, ..PMA_MEMORY };
+comptime fn address_map() -> List[pma::PMARegion] {
+    let mut map = list(pma::PMARegion);
+    // The debug module. The core fetches the code of debug mode from its ROM.
+    map.push(pma::PMARegion(tl::Range(0x0, 0x1000), pma::PMAProperties { x: true, ..PMA_DEVICE }));
+    // The register of the boot address.
+    map.push(pma::PMARegion(tl::Range(0x1000, 0x1000), PMA_DEVICE));
+    // The error device, which denies each access. It takes each kind of access as a memory does.
+    map.push(pma::PMARegion(tl::Range(0x3000, 0x1000), PMA_MEMORY));
+    // The boot ROM.
+    map.push(pma::PMARegion(tl::Range(0x1_0000, 0x1_0000), PMA_ROM));
+    // The clock gater and the reset setter of the tile.
+    map.push(pma::PMARegion(tl::Range(0x10_0000, 0x1000), PMA_DEVICE));
+    map.push(pma::PMARegion(tl::Range(0x11_0000, 0x1000), PMA_DEVICE));
+    // The CLINT: the timer and the software interrupts.
+    map.push(pma::PMARegion(tl::Range(0x200_0000, 0x1_0000), PMA_DEVICE));
+    // The PLIC: the external interrupts.
+    map.push(pma::PMARegion(tl::Range(0xC00_0000, 0x400_0000), PMA_DEVICE));
+    // The UART.
+    map.push(pma::PMARegion(tl::Range(0x1002_0000, 0x1000), PMA_DEVICE));
+    // The scratchpad of the tile (DTIM), the data array of the data cache.
+    map.push(pma::PMARegion(tl::Range(0x8000_0000, 0x4000), PMA_MEMORY));
+    return map;
+}
+pub const ADDRESS_MAP: List[pma::PMARegion] = address_map();
+
