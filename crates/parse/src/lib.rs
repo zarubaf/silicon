@@ -16,7 +16,7 @@ mod tree;
 pub use dump::quote;
 use error::LineIndex;
 pub use error::{Code, DepthError, Error, StackError};
-use syntax::SyntaxNode;
+use syntax::{SyntaxKind, SyntaxNode};
 
 /// The result of parsing a source text.
 #[cfg_attr(test, derive(Debug))]
@@ -225,9 +225,33 @@ impl NestedStack {
     }
 }
 
+/// Fills in the texts of `S001` "Layout field without a range" (ADR 0057). Each names the word
+/// type of its struct as `Print` writes it. The word type parsed with no error before the member,
+/// so its node lowers.
+fn fill_words(root: &SyntaxNode, input: &str, file: usize, raw: &mut [parser::RawError]) {
+    if raw.iter().all(|e| e.word.is_none()) {
+        return;
+    }
+    let lower = lower::Lower::new(LineIndex::new(input, file));
+    for e in raw.iter_mut() {
+        let Some((at, s, f)) = e.word.take() else {
+            continue;
+        };
+        let text = root
+            .descendants()
+            .filter(|n| n.kind() == SyntaxKind::StructItem)
+            .flat_map(|n| n.children())
+            .find(|n| lower::is_type(n) && usize::from(n.text_range().start()) == at)
+            .and_then(|n| lower.type_expr(&n))
+            .map_or_else(String::new, |t| print::print_type(&t));
+        e.message = item::layout_field_text(&s, &text, &f);
+    }
+}
+
 fn parse_here(input: &str, depth: usize, file: usize) -> Parse {
     let lexed = syntax::lex(input, depth);
-    let (green, raw, high) = parser::Parser::new(input, &lexed.tokens, depth).finish();
+    let (green, mut raw, high) = parser::Parser::new(input, &lexed.tokens, depth).finish();
+    fill_words(&SyntaxNode::new_root(green.clone()), input, file, &mut raw);
     let index = LineIndex::new(input, file);
     let errors = all_errors(&index, depth, &lexed, raw, high);
     let ast = if errors.is_empty() {

@@ -3,9 +3,9 @@
 //! tree that does not have the shape that the parser builds.
 
 use crate::ast::{
-    Arm, Attachment, BinOp, Builtin, BuiltinArgs, Callee, DomainBinding, Expr, FnParam, Ident,
-    Item, Key, Member, Nat, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt, StructField,
-    TypeExpr, UnOp, Variant,
+    Arm, Attachment, BinOp, BitRange, Builtin, BuiltinArgs, Callee, DomainBinding, Expr, FnParam,
+    Ident, Item, Key, Member, Nat, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt,
+    StructField, TypeExpr, UnOp, Variant,
 };
 use crate::error::LineIndex;
 use rowan::NodeOrToken;
@@ -325,17 +325,14 @@ impl<'a> Lower<'a> {
                 pos,
                 name,
                 params: self.optional_params(node)?,
-                word: None,
+                word: match node.children().find(is_type) {
+                    Some(word) => Some(self.type_expr(&word)?),
+                    None => None,
+                },
                 members: node
                     .children()
                     .filter(|n| n.kind() == SyntaxKind::StructField)
-                    .map(|field| {
-                        Some(Member::Field(Box::new(StructField {
-                            name: self.ident(&field)?,
-                            range: None,
-                            ty: self.type_expr(&field.children().find(is_type)?)?,
-                        })))
-                    })
+                    .map(|field| self.member(&field))
                     .collect::<Option<_>>()?,
             }),
             SyntaxKind::AliasItem => Some(Item::Alias {
@@ -574,7 +571,39 @@ impl<'a> Lower<'a> {
         )
     }
 
-    fn type_expr(&self, node: &SyntaxNode) -> Option<TypeExpr> {
+    /// A member of a struct: a field with its range, if it has one, or reserved bits, which
+    /// have a range and no type (ADR 0057).
+    fn member(&self, field: &SyntaxNode) -> Option<Member> {
+        let name = self.ident(field)?;
+        let range = match field.children().find(|n| n.kind() == SyntaxKind::BitRange) {
+            Some(r) => Some(self.bit_range(&r)?),
+            None => None,
+        };
+        Some(match field.children().find(is_type) {
+            Some(ty) => Member::Field(Box::new(StructField {
+                name,
+                range,
+                ty: self.type_expr(&ty)?,
+            })),
+            None => Member::Reserved {
+                pos: name.pos,
+                range: Box::new(range?),
+            },
+        })
+    }
+
+    /// The bounds of a bit range: `hi`, then `lo` unless the range is the one bit `[i]`.
+    fn bit_range(&self, node: &SyntaxNode) -> Option<BitRange> {
+        let mut bounds = node.children().filter(is_expr);
+        let hi = self.expr(&bounds.next()?)?;
+        let lo = match bounds.next() {
+            Some(lo) => Some(self.expr(&lo)?),
+            None => None,
+        };
+        Some(BitRange { hi, lo })
+    }
+
+    pub(crate) fn type_expr(&self, node: &SyntaxNode) -> Option<TypeExpr> {
         let pos = self.pos_of(node);
         match node.kind() {
             SyntaxKind::NameType => Some(TypeExpr::Name {
@@ -969,7 +998,7 @@ impl<'a> Lower<'a> {
     }
 }
 
-fn is_type(node: &SyntaxNode) -> bool {
+pub(crate) fn is_type(node: &SyntaxNode) -> bool {
     matches!(
         node.kind(),
         SyntaxKind::NameType
