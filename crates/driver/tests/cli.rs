@@ -692,6 +692,147 @@ fn a_long_list_of_patterns_does_not_overflow_the_stack() -> Test {
     Ok(())
 }
 
+/// A module with a comprehension of `n` passes (ADR 0055) whose last value an output reads, and
+/// with the bound `hi` of a second comprehension that no output reads.
+fn comprehension(n: usize, hi: usize) -> String {
+    format!(
+        "module M() domains() {{\n    input x: [UInt[8]; 4];\n    output y: UInt[8];\n    \
+         let a = [comptime for i in 0..{n} {{ x[i % 4] +% x[(i + 1) % 4] }}];\n    \
+         let b = [comptime for i in 0..{hi} {{ i }}];\n    y := a[{}];\n}}\n",
+        n - 1
+    )
+}
+
+/// ADR 0055: the passes of a comprehension run in a loop, so 100,000 passes elaborate in both
+/// front ends. A comprehension of 10^9 passes charges each pass, so the fuel stops it with `S015`
+/// in its passes.
+#[test]
+fn a_long_comprehension_is_bounded_by_the_fuel() -> Test {
+    let path = file("compr-long.si", comprehension(100_000, 1).as_bytes())?;
+    let out = agree("elab", &["--top", "M"], &path)?;
+    assert_eq!(out.status.code(), Some(0));
+    let core = text(&out);
+    assert!(core.contains("(let a$99999e (bits 8) (add x$3e x$0e))\n"));
+    assert!(core.ends_with("(assign y a$99999e)))\n"));
+    let path = file("compr-fuel.si", comprehension(1, 1_000_000_000).as_bytes())?;
+    let out = agree("elab", &["--top", "M", "--fuel", "1000000"], &path)?;
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out).starts_with("error[S015]: 5:"), "{}", text(&out));
+    Ok(())
+}
+
+/// ADR 0055, section 3: a comprehension is the array literal of the values of its passes. Each
+/// pair has a comprehension and the literal of the same values. Both front ends give one core
+/// text for both, and `build` writes the same core file and Verilog file for both.
+#[test]
+#[allow(clippy::too_many_lines)] // The four pairs of designs.
+fn a_comprehension_gives_the_core_and_the_verilog_of_its_literal() -> Test {
+    let pairs = [
+        (
+            "projection",
+            "struct Req { data: UInt[4], valid: Bool, }\nmodule M() domains() {\n    \
+             input r: [Req; 3];\n    output d: [UInt[4]; 3];\n    output v: [Bool; 3];\n    \
+             d := D;\n    v := V;\n}\n",
+            [
+                (
+                    "D",
+                    "[comptime for i in 0..3 { r[i].data }]",
+                    "[r[0].data, r[1].data, r[2].data]",
+                ),
+                (
+                    "V",
+                    "[comptime for i in 0..3 { r[i].valid }]",
+                    "[r[0].valid, r[1].valid, r[2].valid]",
+                ),
+            ],
+        ),
+        (
+            "flags",
+            "struct S { valid: Bool, waddr: UInt[2], }\nmodule M() domains() {\n    \
+             input s: [S; 3];\n    input a: UInt[2];\n    output h: [Bool; 3];\n    \
+             output o: [UInt[4]; 3];\n    h := D;\n    o := V;\n}\n",
+            [
+                (
+                    "D",
+                    "[comptime for i in 0..3 { s[i].valid && s[i].waddr == a }]",
+                    "[s[0].valid && s[0].waddr == a, s[1].valid && s[1].waddr == a, \
+                     s[2].valid && s[2].waddr == a]",
+                ),
+                (
+                    "V",
+                    "[comptime for i in 2..5 { if (s[i - 2].valid) { i } else { 7 } }]",
+                    "[if (s[0].valid) { 2 } else { 7 }, if (s[1].valid) { 3 } else { 7 }, \
+                     if (s[2].valid) { 4 } else { 7 }]",
+                ),
+            ],
+        ),
+        (
+            "nested",
+            "module M() domains() {\n    input x: [UInt[2]; 3];\n    output e: [[Bool; 3]; 2];\n    \
+             output s: [UInt[2]; 2];\n    e := D;\n    s := V;\n}\n",
+            [
+                (
+                    "D",
+                    "[comptime for j in 0..2 { [comptime for i in 0..3 { x[i] == x[j] }] }]",
+                    "[[x[0] == x[0], x[1] == x[0], x[2] == x[0]], \
+                     [x[0] == x[1], x[1] == x[1], x[2] == x[1]]]",
+                ),
+                (
+                    "V",
+                    "[comptime for j in 0..2 { x[2 - j] ^ x[j] }]",
+                    "[x[2] ^ x[0], x[1] ^ x[1]]",
+                ),
+            ],
+        ),
+        (
+            "no_pass",
+            "module M() domains() {\n    input x: [UInt[4]; 2];\n    output e: [UInt[4]; 0];\n    \
+             output z: [Bool; 0];\n    e := D;\n    z := V;\n}\n",
+            [
+                ("D", "[comptime for i in 0..0 { x[i] }]", "[]"),
+                ("V", "[comptime for i in 3..1 { x[i] == x[0] }]", "[]"),
+            ],
+        ),
+    ];
+    for (name, design, parts) in pairs {
+        let write = |literal: bool| {
+            let src = parts
+                .iter()
+                .fold(design.to_owned(), |src, (key, compr, lit)| {
+                    src.replace(
+                        &format!(" {key};"),
+                        &format!(" {};", if literal { lit } else { compr }),
+                    )
+                });
+            build_folder(&format!("compr-{name}-{literal}"), &src)
+        };
+        let (compr_dir, compr) = write(false)?;
+        let (literal_dir, literal) = write(true)?;
+        let compr_core = agree("elab", &["--top", "M"], &compr)?;
+        let literal_core = agree("elab", &["--top", "M"], &literal)?;
+        assert_eq!(
+            compr_core.status.code(),
+            Some(0),
+            "{name}: {}",
+            text(&compr_core)
+        );
+        assert_eq!(text(&compr_core), text(&literal_core), "{name}");
+        for dir in [&compr_dir, &literal_dir] {
+            let path = dir.join("x.si");
+            let out = build(&path, "M", &[], None)?;
+            assert_eq!(out.status.code(), Some(0), "{name}: {}", text(&out));
+        }
+        for artifact in ["x.sil", "x.sv"] {
+            assert_eq!(
+                std::fs::read_to_string(compr_dir.join(artifact))?,
+                std::fs::read_to_string(literal_dir.join(artifact))?,
+                "{name}: {artifact}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn parse_does_not_overflow_the_stack_at_the_maximum_depth() -> Test {
     let flags = ["--syntax-depth", "65536"];
