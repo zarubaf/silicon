@@ -269,20 +269,6 @@ comptime fn block_end(sizes: List[Nat]) -> Nat {
     return end;
 }
 
-// Two aligned ranges overlap when the larger one holds the base of the smaller one.
-comptime fn overlap(x: tl::Range, y: tl::Range) -> Bool {
-    return if (x.size >= y.size) { y.base / x.size == x.base / x.size } else { x.base / y.size == y.base / y.size };
-}
-comptime fn disjoint(R: List[tl::Range]) -> Bool {
-    let mut ok = true;
-    comptime for i in 0..R.len() {
-        comptime for j in i + 1..R.len() {
-            ok = ok && !overlap(R[i], R[j]);
-        }
-    }
-    return ok;
-}
-
 // The client side of the edges out of the node `n`, from the client sides of its edges in.
 comptime fn down_of(n: Node, ins: List[Down]) -> Down {
     comptime if (n.kind == CLIENT) {
@@ -322,10 +308,9 @@ comptime fn down_of(n: Node, ins: List[Down]) -> Down {
 comptime fn up_of(n: Node, outs: List[Up]) -> Up {
     comptime if (n.kind == MANAGER) {
         comptime for i in 0..n.ranges.len() {
-            let r = n.ranges[i];
-            static_assert(b::is_power_of_two(r.size) && r.base % r.size == 0, "manager " + n.name + ": a range is not aligned");
+            static_assert(tl::aligned(n.ranges[i]), "manager " + n.name + ": a range is not aligned");
         }
-        static_assert(disjoint(n.ranges), "manager " + n.name + ": two address ranges overlap");
+        static_assert(tl::disjoint(n.ranges), "manager " + n.name + ": two address ranges overlap");
         static_assert(b::is_power_of_two(n.beat), "manager " + n.name + ": a beat is a power of two");
         return Up(n.ranges, n.beat, n.sinks, n.supports);
     }
@@ -342,7 +327,7 @@ comptime fn up_of(n: Node, outs: List[Up]) -> Up {
             sinks.push(outs[i].sinks);
             supports = wider(supports, outs[i].supports);
         }
-        static_assert(disjoint(ranges), "xbar " + n.name + ": two address ranges overlap");
+        static_assert(tl::disjoint(ranges), "xbar " + n.name + ": two address ranges overlap");
         // A crossbar does not convert widths, so each output has the same beat.
         comptime for i in 0..outs.len() {
             static_assert(outs[i].beat == beat, "xbar " + n.name + ": outputs differ in their beat");
