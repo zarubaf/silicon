@@ -260,7 +260,8 @@ of a builtin, so each builtin has its own form (`BuiltinForm`). `typeOf` holds t
 `@ports`. A builtin in an expression and a builtin in a type position (`builtin`) hold the same
 form. A call in a type position (`call`) holds its parsed form for a message, and the resolved
 call expression of the same text (section 5.6). A `record` holds its head, its entries in
-written order, and its base (F85). The name of an entry stays a name: pass 5 finds its field.
+written order, and its base (F85). The name of an entry stays a name: pass 5 finds its field. A
+`compr` holds the binder of an array comprehension, its bounds, and its body (F90).
 -/
 mutual
   inductive Expr where
@@ -288,6 +289,7 @@ mutual
     | builtin (form : BuiltinForm)
     | range (pos : Pos) (base hi lo : Expr)
     | record (pos : Pos) (head : Expr) (fields : List RecordEntry) (base : Option Expr)
+    | compr (pos : Pos) (var : Binder) (lo hi : Expr) (body : Expr)
 
   inductive BuiltinForm where
     | typeOf (pos : Pos) (place : Expr)
@@ -343,7 +345,7 @@ def Expr.pos : Expr → Pos
   | .num p _ | .bool p _ | .str p _ | .name p .. | .unary p .. | .binary p ..
   | .cond p .. | .call p .. | .index p .. | .field p .. | .unit p | .tuple p ..
   | .array p .. | .select p .. | .arrayType p .. | .method p .. | .fnType p .. | .variant p ..
-  | .«match» p .. | .range p .. | .record p .. => p
+  | .«match» p .. | .range p .. | .record p .. | .compr p .. => p
   | .builtin f => f.pos
 
 /-! The parsed form of a resolved pattern: its binders without their local numbers. -/
@@ -386,6 +388,7 @@ mutual
         | none => none
         | some b => some b.source
       .record p h.source (fs.map RecordEntry.source) b
+    | .compr p i lo hi b => .compr p i.name lo.source hi.source b.source
 
   /-- The parsed operands of a builtin form. -/
   def BuiltinForm.source : BuiltinForm → Source.BuiltinArgs
@@ -550,6 +553,7 @@ mutual
       h.namesLocal ps || RecordEntry.anyLocal ps fs || match b with
         | none => false
         | some b => b.namesLocal ps
+    | .compr _ _ lo hi b => lo.namesLocal ps || hi.namesLocal ps || b.namesLocal ps
 
   def BuiltinForm.namesLocal (ps : Ids) : BuiltinForm → Bool
     | .typeOf _ x | .typeInfo _ x | .atStruct _ x | .ports _ x => x.namesLocal ps
@@ -1432,6 +1436,13 @@ mutual
       match b with
       | none => return .record p h fs none
       | some b => return .record p h fs (some (← expr b))
+    | .compr p i lo hi b => do
+      -- The bounds resolve outside the scope of the binder, as in a `comptime for` (F90).
+      let lo ← expr lo
+      let hi ← expr hi
+      inScope do
+        let i ← declare i
+        return .compr p i lo hi (← expr b)
 
   /-- An entry of a record literal: its name stays, and its value resolves. -/
   def entry : Source.RecordEntry → M RecordEntry

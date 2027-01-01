@@ -118,6 +118,10 @@ mutual
           | some b => [.symbol ".." :: b.toks 0]
         h.toks postfixLevel ++ .symbol "{" :: argToks (fs.map RecordEntry.toks ++ base) ++
           [.symbol "}"]
+      | .compr _ i lo hi b =>
+        [.symbol "[", .keyword "comptime", .keyword "for", .ident i.name, .keyword "in"]
+          ++ lo.toks lo.boundLevel ++ .symbol ".." :: hi.toks hi.boundLevel ++ .symbol "{"
+          :: b.toks 0 ++ [.symbol "}", .symbol "]"]
     if e.level < ctx then .symbol "(" :: body ++ [.symbol ")"] else body
 
   /-- The kinds of each operand of a builtin, in source order. -/

@@ -130,7 +130,9 @@ and two for `@field`. Thus each builtin node has the number of operands of its n
 is the bit range `base[hi:lo]` of ADR 0049 (F82). A bit index `x[i]` is an `index`. A `record`
 is the record literal `head { f: e }` of ADR 0052 (F85), at the position of its head. A
 `RecordEntry` holds the name of a field and its value in written order. A short entry `f` holds
-the value `name f`. The `base` is the value `b` of the update form `..b`, if any.
+the value `name f`. The `base` is the value `b` of the update form `..b`, if any. A `compr` is
+the array comprehension `[comptime for i in lo..hi { e }]` of ADR 0055 (F90), at the position of
+its `[`. It holds the binder, the two bounds, and the body.
 
 A type expression is a type name, a type family with its static arguments, or the unit type
 `()`. It can also be a tuple type, an array type `[T; N]`, or a function type
@@ -165,6 +167,7 @@ mutual
     | builtin (pos : Pos) (args : BuiltinArgs)
     | range (pos : Pos) (base hi lo : Expr)
     | record (pos : Pos) (head : Expr) (fields : List RecordEntry) (base : Option Expr)
+    | compr (pos : Pos) (var : Ident) (lo hi : Expr) (body : Expr)
 
   inductive BuiltinArgs where
     | typeOf (place : Expr)

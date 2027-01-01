@@ -162,6 +162,8 @@ mutual
       match b with
       | none => acc ++ "none)"
       | some b => b.dumpTo (acc ++ "(some ") ++ "))"
+    | .compr _ i lo hi b =>
+      b.dumpTo (hi.dumpTo (lo.dumpTo (acc ++ "(compr " ++ ident i ++ " ") ++ " ") ++ " ") ++ ")"
 
   /-- The operands of a builtin, as `Expr.dumpsTo` dumps the list of them. -/
   def BuiltinArgs.dumpTo (acc : String) : BuiltinArgs → String
@@ -505,6 +507,9 @@ mutual
           | none => []
           | some b => [".." ++ b.print 0]
         recordText (h.print postfixLevel) (fs.map RecordEntry.print ++ base)
+      | .compr _ i lo hi b =>
+        "[comptime for " ++ i.name ++ " in " ++ lo.print lo.boundLevel ++ ".."
+          ++ hi.print hi.boundLevel ++ " { " ++ b.print 0 ++ " }]"
     if e.level < ctx then "(" ++ text ++ ")" else text
 
   def TypeExpr.print : TypeExpr → String

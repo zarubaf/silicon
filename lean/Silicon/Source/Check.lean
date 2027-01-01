@@ -699,6 +699,12 @@ mutual
       for f in fs do entry static f
       if let some b := b then let _ ← visit static false b
       return none
+    | .compr _ _ lo hi b => do
+      -- The bounds are static, as the bounds of a `comptime for` are (F90).
+      let _ ← visit true false lo
+      let _ ← visit true false hi
+      let _ ← visit static false b
+      return none
 
   /-- The operands of a builtin form. -/
   def builtinForm (static : Bool) : Resolve.BuiltinForm → M Unit

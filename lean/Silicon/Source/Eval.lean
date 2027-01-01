@@ -45,6 +45,9 @@ The operators follow v0.1 section 3. These rules of the walk settle open points 
 - A record literal (F85) evaluates its head as the callee of a constructor, then its entry
   values in written order. Their copies charge, then each entry finds its field and gets its
   typed use in written order (`record`).
+- An array comprehension (F90) evaluates its bounds and runs its passes as a `comptime for`
+  does. The value of each pass is an element of an array literal, and the values join as the
+  elements of that literal (`compr`).
 - A `mut` actual resolves its place by the steps of an assignment target, in the evaluation
   order of the arguments. Its copy charges with the other copies, in the order of the
   parameters. The place has exactly the type of the formal, else `S010` at the call. In a
@@ -295,6 +298,7 @@ mutual
         | .range p b h l =>
           return some (← rangeOf (eval n) (do need b (← onPlace place (eval n b))) p b h l)
         | .record p h fs b => return some (← record n p h fs b)
+        | .compr p i lo hi b => return some ⟨← compr n p i lo hi b, false, none⟩
         | .unit p => do charge p Value.unit.size; return some ⟨.static .unit, false, none⟩
         | .tuple p xs => do
           let es ← operands n xs fun x o => argElement x.pos o.value
@@ -724,6 +728,36 @@ mutual
       | some x, [v] => some (x.pos, v)
       | _, _ => none
     return ⟨(← recordLit p t ts es base).val, false, none⟩
+  termination_by (n + 1, 1)
+
+  /--
+  An array comprehension at `p` with the binder `i`, the bounds `lo` and `hi`, and the body `b`
+  (ADR 0055, F90). The bounds evaluate as the bounds of a `comptime for` statement, `lo` first,
+  and the range charges the sum of their sizes. Each pass then charges the size of its loop value
+  and binds it (`iteration`), charges 1 for its element, and evaluates the body. The value of a
+  pass waits while the later passes evaluate, as an element of a literal does. Then the values
+  join as the elements of an array literal (`arrayJoin`). No pass gives `[]`.
+  -/
+  def compr (n : Nat) (p : Pos) (i : Binder) (lo hi b : Resolve.Expr) : M Val := do
+    let o ← need lo (← eval n lo)
+    let a ← int p o.value
+    hold o
+    let z ← int p (← need hi (← eval n hi)).value
+    release o
+    let count ← range p a z
+    let mut v := a
+    let mut es : Array ((Part × Option Pos) × Out) := #[]
+    for _ in [0:count] do
+      let e ← iteration p i v do
+        charge p 1
+        let o ← need b (← eval n b)
+        let e ← argElement b.pos o.value
+        hold o
+        return (e, o)
+      es := es.push e
+      v := v + 1
+    for (_, o) in es do release o
+    arrayJoin p (es.toList.map (·.1))
   termination_by (n + 1, 1)
 
   /--

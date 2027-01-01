@@ -914,10 +914,36 @@ theorem Win.head' {inp : Input} {i : Nat} {a R : List Kind} {k : Kind} (h : Win 
   | nil => simp at ha
   | cons x xs => simp only [List.head?_cons, Option.some.injEq] at ha; subst ha; exact h.head
 
+/-! The first kind `k` of a window is no keyword `w`. -/
+theorem isKw_of_head {inp : Input} {i : Nat} {k : Kind} {ks : List Kind} {w : String}
+    (hw : Win inp i (k :: ks)) (h : k ≠ .keyword w) : isKw w (tokenAt inp i) = false := by
+  unfold isKw; rw [hw.head, Kind.beq_eq]; simpa using h
+
+/-! The kind after the `[` of an array literal starts no comprehension (F90). -/
+theorem Win.array_ct {inp : Input} {i : Nat} {xs : List Expr} {R : List Kind}
+    (hw : Win inp i (argToks (xs.map (Expr.toks 0)) ++ .symbol "]" :: R)) :
+    ∀ w, w = "comptime" ∨ w = "for" → isKw w (tokenAt inp i) = false := by
+  intro w hwk
+  cases xs with
+  | nil =>
+    refine isKw_of_head (ks := R) (by simpa [Print.argToks] using hw) ?_
+    rcases hwk with rfl | rfl <;> decide
+  | cons x xs =>
+    obtain ⟨k, hk, -⟩ := Expr.toks_head x 0
+    obtain ⟨ks, hks⟩ := List.head?_eq_some_iff.1 hk
+    rw [argToks_cons, hks] at hw
+    have hw' : Win inp i (k :: (ks ++ (commaToks xs ++ .symbol "]" :: R))) := by
+      simpa [List.append_assoc] using hw
+    refine isKw_of_head hw' ?_
+    intro he
+    subst he
+    exact Expr.toks_head_ct x hwk 0 hk
+
 /-! An array: no `;` in its brackets, then the elements up to `]`. -/
 theorem Runs.primary_array {xs : List Expr} {ctx : Ctx} {i f T B : Nat}
     (hk : (tokenAt ctx.input i).kind = .symbol "[")
     (hs : ctx.input.semi.getD i false = false)
+    (hn : ∀ w, w = "comptime" ∨ w = "for" → isKw w (tokenAt ctx.input (i + 1)) = false)
     (hargs : Runs (Parse.args f "]" true false) ctx (i + 1) (i + T)
       (fun ns => ns.map (·.expr.erase) = xs.map Expr.erase ∧ ∀ n ∈ ns, n.height ≤ B)) :
     Runs (primary (f + 1)) ctx i (i + T) (fun r => r.2 = false ∧
@@ -925,6 +951,8 @@ theorem Runs.primary_array {xs : List Expr} {ctx : Ctx} {i f T B : Nat}
   rw [Parse.primary]
   refine Runs.peek_bind ?_
   simp only [hk]
+  refine Runs.peekAt_bind ?_
+  simp only [hn "comptime" (Or.inl rfl), hn "for" (Or.inr rfl), Bool.false_eq_true, ite_false]
   refine Runs.bind (Runs.arrayTypeAhead hs) fun b hb => ?_
   subst hb
   simp only [Bool.false_eq_true, ite_false]
@@ -1890,6 +1918,17 @@ theorem Runs.arrayTypeAhead_true {ctx : Ctx} {i : Nat}
   show Except.ok (ctx.input.semi.getD i false, _) = _
   rw [h]
 
+/-! The first kind of a type starts no comprehension (F90). -/
+theorem Win.type_ct {inp : Input} {i : Nat} {t : TypeExpr} {R : List Kind}
+    (hw : Win inp i (t.toks ++ R)) :
+    ∀ w, w = "comptime" ∨ w = "for" → isKw w (tokenAt inp i) = false := by
+  intro w hwk
+  obtain ⟨k, ks, hks, hk⟩ := TypeExpr.toks_head_kind t
+  rw [hks] at hw
+  refine isKw_of_head (ks := ks ++ R) (by simpa using hw) ?_
+  rintro rfl
+  rcases hk with ⟨n, hn⟩ | hn | hn | hn | ⟨hn, -⟩ <;> rcases hwk with rfl | rfl <;> simp at hn
+
 /-! An array type in an expression: a `;` in its brackets, the element type, `;`, the length. -/
 theorem Runs.primary_arrayType {t : TypeExpr} {n : Expr} (hT : TGoal t) (hpt : t.printable = true)
     (hE : EGoal n) (hpn : n.printable = true) (ctx : Ctx) (i f : Nat) (R : List Kind)
@@ -1903,6 +1942,9 @@ theorem Runs.primary_arrayType {t : TypeExpr} {n : Expr} (hT : TGoal t) (hpt : t
   rw [Parse.primary]
   refine Runs.peek_bind ?_
   simp only [hw.head]
+  refine Runs.peekAt_bind ?_
+  have hn := Win.type_ct (t := t) (R := .symbol ";" :: (n.toks 0 ++ .symbol "]" :: R)) hw.tail
+  simp only [hn "comptime" (Or.inl rfl), hn "for" (Or.inr rfl), Bool.false_eq_true, ite_false]
   refine Runs.bind (Runs.arrayTypeAhead_true hs) fun b hb => ?_
   subst hb
   simp only [ite_true]
@@ -2213,6 +2255,10 @@ theorem recordBody_base_le (fs : List RecordEntry) (x : Expr) :
     (x := .symbol ".." :: x.toks 0) (by simp [baseToks])
   simpa [recordBody] using this
 
+/-! The kinds of an expression in a context are at least the kinds in the context 0. -/
+theorem Expr.toks_length_le (e : Expr) (c : Nat) : (e.toks 0).length ≤ (e.toks c).length := by
+  rw [Expr.toks_paren e c]; split <;> simp <;> omega
+
 /-- The suffix continuation of `Runs.postfix`. -/
 def SufK (u : Expr) (ctx : Ctx) (i f l : Nat) (Q : Node × Bool → Prop) : Prop :=
   ∀ n f', Res u (u.toks 12).length n → 2 * f ≤ 2 * f' + (u.toks 12).length + 1 →
@@ -2426,7 +2472,8 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       (fun _ => rfl) ctx (i + 1) f (t :: R) hw.tail (by omega) (by simp)
     refine Runs.postfix_base (T := (argToks (xs.map (Expr.toks 0))).length + 2)
       (u := .array p xs) (pl := false)
-      (Runs.mono (Runs.primary_array (xs := xs) hw.head hs (Runs.idx (by omega) hargs)) ?_) ?_
+      (Runs.mono (Runs.primary_array (xs := xs) hw.head hs (Win.array_ct hw.tail)
+        (Runs.idx (by omega) hargs)) ?_) ?_
     · rintro r ⟨h1, h2, h4⟩
       exact ⟨⟨by simp [h2, Expr.erase], by omega⟩, h1⟩
     · intro n f' hn hf'; exact hk n f' hn (by omega)
@@ -2650,6 +2697,62 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
         (Expr.field p b m).erase := by
       simp [Expr.erase, hn.1, Ident.erase]
     exact Runs.start (by omega) (hk _ f'' ⟨hres, by have := hn.2; simp only; omega⟩ (by omega))
+  | case23 p x lo hi b _ _ _ =>
+    -- An array comprehension (F90): `[comptime`, the header, the body in braces, and `]`.
+    intro hp hIH hN ctx i f t R hw hb ht _ hf l Q hk
+    unfold SufK at hk
+    simp only [Expr.printable, Bool.and_eq_true] at hp
+    obtain ⟨⟨⟨hx, hlo⟩, hhi⟩, hbd⟩ := hp
+    have hT : (Expr.compr p x lo hi b).toks 12 = .symbol "[" :: .keyword "comptime" ::
+        .keyword "for" :: .ident x.name :: .keyword "in" :: (lo.toks lo.boundLevel ++
+        .symbol ".." :: (hi.toks hi.boundLevel ++ .symbol "{" :: (b.toks 0 ++
+        [.symbol "}", .symbol "]"]))) := by
+      simp [Expr.toks, Expr.level, postfixLevel]
+    rw [hT] at hw hf hk hIH hN
+    simp only [List.length_cons, List.length_append, List.length_nil] at hf hk hIH hN
+    simp only [List.cons_append, List.append_assoc, List.nil_append] at hw
+    have hl1 := Expr.toks_length_le lo lo.boundLevel
+    have hl2 := Expr.toks_length_le hi hi.boundLevel
+    obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 + 1 + 1 := ⟨f - 3, by omega⟩
+    refine Runs.postfix_base (T := (lo.toks lo.boundLevel).length +
+      (hi.toks hi.boundLevel).length + (b.toks 0).length + 9) (u := .compr p x lo hi b)
+      (pl := false) ?_ ?_
+    · rw [Parse.primary]
+      refine Runs.peek_bind ?_
+      simp only [hw.head]
+      refine Runs.peekAt_bind ?_
+      have h1 : isKw "comptime" (tokenAt ctx.input (i + 1)) = true := by
+        simp [isKw, hw.tail.head]
+      simp only [h1, ite_true]
+      refine Runs.bump_bind (Runs.bump_bind ?_)
+      rw [Parse.comprehension]
+      have w := hw.tail.tail
+      refine Runs.kw_bind w.head ?_
+      refine Runs.bind (Runs.ident w.tail.head) fun id hid => ?_
+      refine Runs.kw_bind w.tail.tail.head ?_
+      have w1 := w.tail.tail.tail
+      refine Runs.bind (hN lo (by omega) hlo ctx _ _ _ f w1 (Or.inl rfl) (by omega))
+        fun nl hnl => ?_
+      have w2 := w1.drop
+      refine Runs.sym_bind w2.head ?_
+      refine Runs.bind (hN hi (by omega) hhi ctx _ _ _ f w2.tail (Or.inr rfl) (by omega))
+        fun nh hnh => ?_
+      have w3 := w2.tail.drop
+      refine Runs.sym_bind w3.head ?_
+      refine Runs.bind (hIH b (by omega) hbd ctx _ _ _ f w3.tail After.rbrace (by omega))
+        fun nb hnb => ?_
+      have w4 := w3.tail.drop
+      refine Runs.sym_bind w4.head (Runs.sym_bind w4.tail.head
+        (Runs.idx (by omega) (Runs.pure ⟨⟨?_, ?_⟩, rfl⟩)))
+      · have hid' : id.erase = x.erase := by simp [Ident.erase, hid]
+        simp [Expr.erase, hid', hnl.1, hnh.1, hnb.1]
+      · have := hnl.2; have := hnh.2; have := hnb.2
+        refine Nat.le_trans (height_le (B := (lo.toks lo.boundLevel).length +
+          (hi.toks hi.boundLevel).length + (b.toks 0).length) ?_) (by omega)
+        intro y hy; simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+        rcases hy with rfl | rfl | rfl <;> omega
+    · intro n f' hn hf'
+      exact Runs.start (by omega) (hk n f' ⟨hn.1, by have := hn.2; omega⟩ (by omega))
 
   | case22 p h fs b ihh _ _ =>
     intro hp hIH hN ctx i f t R hw hb ht _ hf l Q hk
