@@ -693,11 +693,40 @@ pub struct Param {
     pub ty: TypeExpr,
 }
 
-/// A field of a struct: `name: ty`.
+/// The bit range of a part of a layout record (ADR 0057): `[hi:lo]`, or `[i]` with no `lo` for
+/// the one bit `i`.
+#[cfg_attr(test, derive(Clone, Debug, PartialEq, Eq))]
+pub struct BitRange {
+    pub hi: Expr,
+    pub lo: Option<Expr>,
+}
+
+/// A field of a struct: `name: ty`. A field of a layout record states its bit range:
+/// `name[hi:lo]: ty` (ADR 0057).
 #[cfg_attr(test, derive(Clone, Debug, PartialEq, Eq))]
 pub struct StructField {
     pub name: Ident,
+    pub range: Option<BitRange>,
     pub ty: TypeExpr,
+}
+
+/// A member of a struct in declaration order: a field, or the reserved bits `_[hi:lo]` of a
+/// layout record (ADR 0057). Reserved bits have the position of their `_`, no name, and no type.
+#[cfg_attr(test, derive(Clone, Debug, PartialEq, Eq))]
+pub enum Member {
+    Field(Box<StructField>),
+    Reserved { pos: Pos, range: Box<BitRange> },
+}
+
+impl Member {
+    /// The field of the member, or `None` for reserved bits.
+    #[must_use]
+    pub fn field(&self) -> Option<&StructField> {
+        match self {
+            Member::Field(f) => Some(f),
+            Member::Reserved { .. } => None,
+        }
+    }
 }
 
 /// A variant of an enum: `name(payload) = tag`. A variant without payload types has an empty
@@ -731,7 +760,8 @@ pub struct Attachment {
     pub proof_args: Vec<Expr>,
 }
 
-/// A top-level item. A `Struct` without parameters has an empty list of parameters. An `Alias`
+/// A top-level item. A `Struct` without parameters has an empty list of parameters. A `Struct`
+/// with a `word` type is a layout record (ADR 0057). An `Alias`
 /// is the item `type N = T;`. The `domains` of a module are `None` without a clause and `Some` with
 /// one. The list holds at most one name in slice 1. An `extern module` is a `Module` with its
 /// key in `ext` and no parameters, because its body runs as a module body (slice 5b). The
@@ -766,7 +796,8 @@ pub enum Item {
         pos: Pos,
         name: Ident,
         params: Vec<Param>,
-        fields: Vec<StructField>,
+        word: Option<TypeExpr>,
+        members: Vec<Member>,
     },
     Alias {
         pos: Pos,

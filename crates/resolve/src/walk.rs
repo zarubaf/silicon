@@ -11,8 +11,8 @@ use crate::{
     VariantRef,
 };
 use parse::ast::{
-    Arm, Attachment, Callee, Expr, FnParam, Ident, Item, Key, NodeId, Param, ParamMode, Pattern,
-    PortForm, Pos, Stmt, StructField, TypeExpr, Variant,
+    Arm, Attachment, Callee, Expr, FnParam, Ident, Item, Key, Member, NodeId, Param, ParamMode,
+    Pattern, PortForm, Pos, Stmt, TypeExpr, Variant,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -666,11 +666,13 @@ impl Walker {
                 self.stmts(body);
                 self.scopes.close();
             }
-            Item::Struct { params, fields, .. } => {
+            Item::Struct {
+                params, members, ..
+            } => {
                 // The parameters and the field types share one scope.
                 self.scopes.open();
                 self.params(params);
-                self.fields(fields);
+                self.fields(members);
                 self.scopes.close();
             }
             Item::Alias { ty, .. } => self.ty(ty),
@@ -826,9 +828,12 @@ impl Walker {
     }
 
     /// A field name is in no scope: only a second field with the name is an error.
-    fn fields(&mut self, fields: &mut [StructField]) {
+    fn fields(&mut self, members: &mut [Member]) {
         let mut seen = BTreeSet::new();
-        for field in fields {
+        for field in members.iter_mut().filter_map(|m| match m {
+            Member::Field(f) => Some(&mut **f),
+            Member::Reserved { .. } => None,
+        }) {
             if !seen.insert(field.name.name.as_str()) {
                 self.duplicates.push(Error {
                     code: Code::S002,

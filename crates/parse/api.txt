@@ -8,6 +8,7 @@ enum parse::ast::BuiltinArgs
 enum parse::ast::Callee
 enum parse::ast::Expr
 enum parse::ast::Item
+enum parse::ast::Member
 enum parse::ast::ParamMode
 enum parse::ast::Pattern
 enum parse::ast::PortForm
@@ -39,6 +40,7 @@ method parse::ast::Callee::name
 method parse::ast::Expr::pos
 method parse::ast::Item::name
 method parse::ast::Item::unpub
+method parse::ast::Member::field
 method parse::ast::Nat::as_str
 method parse::ast::NodeId::prelude
 mod parse::ast
@@ -49,6 +51,7 @@ struct parse::ParsedExpr
 struct parse::StackError
 struct parse::ast::Arm
 struct parse::ast::Attachment
+struct parse::ast::BitRange
 struct parse::ast::DomainBinding
 struct parse::ast::FnParam
 struct parse::ast::Ident

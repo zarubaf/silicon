@@ -20,7 +20,7 @@ use crate::int::Int;
 use crate::types::{PartNames, Ty, TyId, Types, Variant};
 use crate::value::{Value, int_size};
 use core_ir::Bits;
-use parse::ast::{Builtin, Expr, Item, Pos, StructField, Variant as VariantItem};
+use parse::ast::{Builtin, Expr, Item, Member, Pos, Variant as VariantItem};
 use resolve::Resolved;
 
 /// The prelude struct that holds the record.
@@ -54,7 +54,7 @@ impl Num<'_> {
 #[derive(Clone, Copy)]
 enum Names<'v> {
     Index,
-    Declared(&'v [StructField]),
+    Declared(&'v [Member]),
     Generated(&'v [String]),
 }
 
@@ -71,7 +71,7 @@ impl<'v> Names<'v> {
 
 enum NameIter<'v> {
     Index(usize),
-    Declared(std::slice::Iter<'v, StructField>),
+    Declared(std::slice::Iter<'v, Member>),
     Generated(std::slice::Iter<'v, String>),
 }
 
@@ -84,7 +84,9 @@ impl<'v> Iterator for NameIter<'v> {
                 *k += 1;
                 Some(FieldName::Index(*k - 1))
             }
-            NameIter::Declared(fs) => fs.next().map(|f| FieldName::Declared(&f.name.name)),
+            NameIter::Declared(ms) => ms
+                .find_map(Member::field)
+                .map(|f| FieldName::Declared(&f.name.name)),
             NameIter::Generated(ns) => ns.next().map(|n| FieldName::Declared(n)),
         }
     }
@@ -211,15 +213,15 @@ fn info_of<'v>(
                 }
                 info.names = Names::Generated(g.names());
             } else {
-                let Some(Item::Struct { fields, .. }) =
+                let Some(Item::Struct { members, .. }) =
                     parts.item().and_then(|i| file.ast().get(i))
                 else {
                     return missing();
                 };
-                if fields.len() != parts.types.len() {
+                if members.iter().filter_map(Member::field).count() != parts.types.len() {
                     return missing();
                 }
-                info.names = Names::Declared(fields);
+                info.names = Names::Declared(members);
             }
             info.fields = parts.types;
             info.length = Num::Word(parts.types.len() as u64);

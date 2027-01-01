@@ -4,8 +4,8 @@
 
 use crate::{Code, Error};
 use parse::ast::{
-    Arm, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, NodeId, Param, ParamMode, Pattern,
-    PortForm, Pos, RecordEntry, Stmt, TypeExpr,
+    Arm, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, Member, NodeId, Param, ParamMode,
+    Pattern, PortForm, Pos, RecordEntry, Stmt, TypeExpr,
 };
 use resolve::{DeclId, Form, Kind, Prelude, Resolved, ResolvedExpr, Target};
 use std::collections::{BTreeMap, BTreeSet};
@@ -234,13 +234,13 @@ fn sigs(resolved: &Resolved) -> BTreeMap<DeclId, Sig> {
             Item::Struct {
                 name,
                 params,
-                fields,
+                members,
                 ..
             } => (
                 name,
                 Sig::Struct {
                     params: params.len(),
-                    fields: fields.len(),
+                    fields: members.iter().filter_map(Member::field).count(),
                 },
             ),
             Item::Alias { name, .. } => (name, Sig::Alias),
@@ -1342,9 +1342,11 @@ impl<'a> Walker<'a> {
                 };
                 self.stmts(owner, body);
             }
-            Item::Struct { params, fields, .. } => {
+            Item::Struct {
+                params, members, ..
+            } => {
                 self.params(params);
-                for field in fields {
+                for field in members.iter().filter_map(Member::field) {
                     self.type_expr(&field.ty);
                 }
             }

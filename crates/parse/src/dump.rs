@@ -6,8 +6,8 @@
 //! depth of the parse that made the AST. `Parse::dump` runs it on a stack for that depth.
 
 use crate::ast::{
-    Arm, Attachment, BuiltinArgs, Callee, DomainBinding, Expr, FnParam, Ident, Item, Param,
-    Pattern, PortForm, RecordEntry, Stmt, StructField, TypeExpr, Variant,
+    Arm, Attachment, BitRange, BuiltinArgs, Callee, DomainBinding, Expr, FnParam, Ident, Item,
+    Member, Param, Pattern, PortForm, RecordEntry, Stmt, StructField, TypeExpr, Variant,
 };
 use std::fmt::{Debug, Write};
 
@@ -589,10 +589,30 @@ fn param(p: &Param, out: &mut String) {
     });
 }
 
+fn bit_range(r: &BitRange, out: &mut String) {
+    node("bitrange", out, |out| {
+        fields!(out; expr(&r.hi, out), option(r.lo.as_ref(), out, expr));
+    });
+}
+
+/// A field, as Lean `StructField.dumpTo`: its range only when it has one (ADR 0057).
 fn struct_field(f: &StructField, out: &mut String) {
     node("structfield", out, |out| {
-        fields!(out; ident(&f.name, out), type_expr(&f.ty, out));
+        fields!(out; ident(&f.name, out));
+        if let Some(r) = &f.range {
+            fields!(out; bit_range(r, out));
+        }
+        fields!(out; type_expr(&f.ty, out));
     });
+}
+
+fn member(m: &Member, out: &mut String) {
+    match m {
+        Member::Field(f) => struct_field(f, out),
+        Member::Reserved { range, .. } => node("reserved", out, |out| {
+            fields!(out; bit_range(range, out));
+        }),
+    }
 }
 
 fn variant(v: &Variant, out: &mut String) {
@@ -653,11 +673,15 @@ fn item_dump(item: &Item, out: &mut String) {
         Item::Struct {
             name,
             params,
-            fields,
+            word,
+            members,
             ..
         } => node("struct", out, |out| {
-            fields!(out; ident(name, out), list(params, out, param),
-                list(fields, out, struct_field));
+            fields!(out; ident(name, out), list(params, out, param));
+            if let Some(w) = word {
+                fields!(out; type_expr(w, out));
+            }
+            fields!(out; list(members, out, member));
         }),
         Item::Alias { name, ty, .. } => node("alias", out, |out| {
             fields!(out; ident(name, out), type_expr(ty, out));

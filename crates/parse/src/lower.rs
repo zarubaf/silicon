@@ -4,8 +4,8 @@
 
 use crate::ast::{
     Arm, Attachment, BinOp, Builtin, BuiltinArgs, Callee, DomainBinding, Expr, FnParam, Ident,
-    Item, Key, Nat, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt, StructField, TypeExpr,
-    UnOp, Variant,
+    Item, Key, Member, Nat, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt, StructField,
+    TypeExpr, UnOp, Variant,
 };
 use crate::error::LineIndex;
 use rowan::NodeOrToken;
@@ -325,14 +325,16 @@ impl<'a> Lower<'a> {
                 pos,
                 name,
                 params: self.optional_params(node)?,
-                fields: node
+                word: None,
+                members: node
                     .children()
                     .filter(|n| n.kind() == SyntaxKind::StructField)
                     .map(|field| {
-                        Some(StructField {
+                        Some(Member::Field(Box::new(StructField {
                             name: self.ident(&field)?,
+                            range: None,
                             ty: self.type_expr(&field.children().find(is_type)?)?,
-                        })
+                        })))
                     })
                     .collect::<Option<_>>()?,
             }),
