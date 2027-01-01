@@ -1318,7 +1318,7 @@ fn guard(
         }
         let key = subject(side)?;
         if chain.is_some_and(|c| c.pair == *name) {
-            chained = Some(key);
+            chained = Some((key, pair.map.clone()));
         } else if !side.edits.is_empty() {
             edited.push((name, key));
         } else {
@@ -1338,8 +1338,8 @@ fn guard(
     }
     if let Some(chain) = chain {
         match &chained {
-            Some(key) => {
-                problems.extend(chain_problems(repo, chain, key, &built)?);
+            Some((key, map)) => {
+                problems.extend(chain_problems(repo, chain, (key, map.as_deref()), &built)?);
                 let inventory = repo.read(&paths::sec_inventory())?;
                 problems.extend(external::unproven(set, chain, &inventory));
             }
@@ -1351,7 +1351,7 @@ fn guard(
         }
     }
     for (name, key) in edited {
-        if !built.contains_key(&key) && chained.as_ref() != Some(&key) {
+        if !built.contains_key(&key) && chained.as_ref().map(|(k, _)| k) != Some(&key) {
             problems.push(format!(
                 "the pair `{name}` of {}: its edits change a subject that the guard does not build",
                 set.display()
@@ -1388,13 +1388,14 @@ fn pinned(repo: &Repo, set: &Path, proof: Option<&Path>) -> Vec<PathBuf> {
     pinned
 }
 
-/// The problems of the chain `chain`, whose pair has the subject `key`. Its
-/// proof must have `key` as its subject and a subject of `built`, the
-/// subjects that the guard builds, as its reference.
+/// The problems of the chain `chain`, whose pair has the subject `key` and
+/// the map `map`. Its proof must have `key` as its subject and a subject of
+/// `built`, the subjects that the guard builds, as its reference. The two
+/// maps must give the same ports of the subject ([`external::other_ports`]).
 fn chain_problems(
     repo: &Repo,
     chain: &external::Chain,
-    key: &Subject,
+    (key, map): (&Subject, Option<&Path>),
     built: &BTreeMap<Subject, String>,
 ) -> Result<Vec<String>> {
     let text = repo.read(&chain.proof.join("pair.toml"))?;
@@ -1415,6 +1416,12 @@ fn chain_problems(
             chain.proof.display()
         ));
     }
+    let read = |map: Option<&Path>| {
+        let map = map.context("a pair of a chain has no map")?;
+        std::fs::read_to_string(map).with_context(|| format!("cannot read {}", map.display()))
+    };
+    let (ours, theirs) = (read(map)?, read(proof.map.as_deref())?);
+    problems.extend(external::other_ports(chain, &ours, &theirs));
     Ok(problems)
 }
 
@@ -1927,18 +1934,18 @@ mod tests {
         let built = BTreeMap::from([(key.clone(), String::new())]);
         proof("M()");
         assert_eq!(
-            chain_problems(&repo, &chain, &key, &built).unwrap(),
+            chain_problems(&repo, &chain, (&key, None), &built).unwrap(),
             [""; 0]
         );
         proof("N()");
         assert_eq!(
-            chain_problems(&repo, &chain, &key, &built).unwrap(),
+            chain_problems(&repo, &chain, (&key, None), &built).unwrap(),
             [
                 "the subject of the proof tests/sec/r of the chain is not the subject of the pair `mutant`"
             ]
         );
         assert_eq!(
-            chain_problems(&repo, &chain, &key, &BTreeMap::new()).unwrap()[1],
+            chain_problems(&repo, &chain, (&key, None), &BTreeMap::new()).unwrap()[1],
             "the reference of the proof tests/sec/r of the chain is no subject that the guard builds"
         );
     }

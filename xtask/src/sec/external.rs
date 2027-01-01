@@ -12,7 +12,7 @@
 //! #1005). The run `cargo xtask sec --external <set>` reads the reference
 //! from the directory that the environment variable of the manifest names.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -201,6 +201,40 @@ pub(crate) fn unproven(set: &Path, chain: &Chain, inventory: &str) -> Option<Str
         set.join(MANIFEST).display(),
         crate::paths::sec_inventory().display(),
         chain.pair
+    ))
+}
+
+/// The lines of the map text `text` that give the ports of the subject: each
+/// `drop`, `free`, and `tie` line of the subject, and the subject port of
+/// each `port` line, with no comment and single spaces.
+fn subject_lines(text: &str) -> BTreeSet<String> {
+    let mut lines = BTreeSet::new();
+    for line in text.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words.as_slice() {
+            ["drop" | "free" | "tie", "subject", ..] => {
+                lines.insert(words.join(" "));
+            }
+            ["port", _, port, ..] => {
+                lines.insert(format!("port {port}"));
+            }
+            _ => {}
+        }
+    }
+    lines
+}
+
+/// The problem of the chain `chain` when the map `ours` of its pair and the
+/// map `theirs` of its proof give other ports of the subject. Then the proof
+/// does not compare each output that the pair compares. The problem names
+/// the first line of one map with no partner in the other.
+pub(crate) fn other_ports(chain: &Chain, ours: &str, theirs: &str) -> Option<String> {
+    let (ours, theirs) = (subject_lines(ours), subject_lines(theirs));
+    let first = ours.symmetric_difference(&theirs).next()?;
+    Some(format!(
+        "the maps of the pair `{}` and of the proof {} of the chain give other ports of the subject: the line `{first}` has no partner in the other map",
+        chain.pair,
+        chain.proof.display()
     ))
 }
 
@@ -540,5 +574,26 @@ mod tests {
         let fail = "FAIL rocket_records: a counterexample\nPASS rocket_records_pdr: a proof\n";
         assert_eq!(unproven(set, &chain, fail).as_deref(), Some(problem));
         assert_eq!(unproven(set, &chain, "").as_deref(), Some(problem));
+    }
+
+    #[test]
+    fn the_maps_of_a_chain_give_the_same_ports_of_the_subject() {
+        let chain = Chain {
+            pair: "library".to_owned(),
+            proof: PathBuf::from("tests/sec/records"),
+        };
+        let ours = "# a comment\nport io_a a\ndrop subject b\ntie subject c 0\nfree subject d\n\
+                    shared r q\ndrop reference e\n";
+        let theirs = "port a_flat  a\nfree subject d\ntie subject c 0\ndrop subject b\nshared s q\n";
+        assert_eq!(other_ports(&chain, ours, theirs), None);
+        let weaker = theirs.replace("port a_flat  a", "drop subject a");
+        assert_eq!(
+            other_ports(&chain, ours, &weaker).as_deref(),
+            Some(
+                "the maps of the pair `library` and of the proof tests/sec/records of the chain give other ports of the subject: the line `drop subject a` has no partner in the other map"
+            )
+        );
+        let tie = theirs.replace("tie subject c 0", "tie subject c 1");
+        assert!(other_ports(&chain, ours, &tie).is_some());
     }
 }
