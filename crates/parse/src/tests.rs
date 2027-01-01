@@ -97,6 +97,9 @@ fn sx(e: &Expr) -> String {
                 .collect();
             format!("(record {})", parts.join(" "))
         }
+        Expr::Compr {
+            var, lo, hi, body, ..
+        } => format!("(compr {} {} {} {})", var.name, sx(lo), sx(hi), sx(body)),
     }
 }
 
@@ -3388,4 +3391,138 @@ fn a_const_with_a_bad_record_literal_reports_one_error() {
     // The recovery ends the `const` at its `;`, not at the `}` of the record literal.
     let parsed = parse("const X: T = P { a: x b };\nconst Y: T = 1;");
     assert_eq!(parsed.errors.len(), 1);
+}
+
+/// ADR 0055: an array comprehension dumps as `(compr "i" LO HI BODY)`, as Lean does. A bound
+/// reads no record literal outside brackets, and a comprehension is a primary: it takes suffixes
+/// and stands in an operand.
+#[test]
+fn a_comprehension_dumps_like_lean() {
+    assert_eq!(
+        expr_dump("[comptime for i in 0..N { xs[i].f }]"),
+        "(compr \"i\" (num 0) (name \"N\") (field (index (name \"xs\") ((name \"i\"))) \"f\"))"
+    );
+    assert_eq!(
+        expr_dump("[comptime for i in 0..N { [comptime for j in 0..M { x[i][j] }] }]"),
+        "(compr \"i\" (num 0) (name \"N\") (compr \"j\" (num 0) (name \"M\") \
+         (index (index (name \"x\") ((name \"i\"))) ((name \"j\")))))"
+    );
+    assert_eq!(
+        expr_dump("[comptime for i in a - 1..if (c) { 2 } else { 3 } { i }][0]"),
+        "(index (compr \"i\" (binary sub (name \"a\") (num 1)) (cond (name \"c\") (num 2) \
+         (num 3)) (name \"i\")) ((num 0)))"
+    );
+    assert_eq!(
+        expr_dump("y + [comptime for i in 0..(P { n: 2 }.n) { P { a: i } }].len()"),
+        "(binary add (name \"y\") (method (compr \"i\" (num 0) (field (record (name \"P\") \
+         ((\"n\" (num 2))) none) \"n\") (record (name \"P\") ((\"a\" (name \"i\"))) none)) \
+         \"len\" ()))"
+    );
+    assert_eq!(
+        expr_dump("[comptime for i in 0..N { if (c) { i } else { 0 } }]"),
+        "(compr \"i\" (num 0) (name \"N\") (cond (name \"c\") (name \"i\") (num 0)))"
+    );
+}
+
+/// ADR 0055: the errors of a comprehension are at the first bad token, with the texts of Lean.
+#[test]
+fn comprehension_errors_are_at_the_first_bad_token() {
+    let cases = [
+        ("const X: T = [for i in 0..2 { i }];", Code::S001, 1, 15),
+        ("const X: T = [comptime if (c) { 1 }];", Code::S001, 1, 24),
+        (
+            "const X: T = [comptime for 1 in 0..2 { 1 }];",
+            Code::S001,
+            1,
+            28,
+        ),
+        (
+            "const X: T = [comptime for i 0..2 { i }];",
+            Code::S001,
+            1,
+            30,
+        ),
+        (
+            "const X: T = [comptime for i in 0 2 { i }];",
+            Code::S001,
+            1,
+            35,
+        ),
+        (
+            "const X: T = [comptime for i in 0..2 i ];",
+            Code::S001,
+            1,
+            38,
+        ),
+        (
+            "const X: T = [comptime for i in 0..2 { i; }];",
+            Code::S001,
+            1,
+            41,
+        ),
+        (
+            "const X: T = [comptime for i in 0..2 { i }, 1];",
+            Code::S001,
+            1,
+            43,
+        ),
+        (
+            "const X: T = [comptime for i in 0..2 { }];",
+            Code::S001,
+            1,
+            40,
+        ),
+        (
+            "const X: T = [comptime for i in 0..P { n: 2 }.n { i }];",
+            Code::S001,
+            1,
+            41,
+        ),
+        (
+            "const X: T = (comptime for i in 0..2 { i });",
+            Code::S001,
+            1,
+            15,
+        ),
+        ("const X: T = [comptime];", Code::S001, 1, 23),
+    ];
+    let wrong: Vec<_> = cases
+        .iter()
+        .filter(|(input, code, line, col)| first_error(input) != Some((*code, *line, *col)))
+        .map(|(input, ..)| (input, first_error(input)))
+        .collect();
+    assert_eq!(wrong, []);
+    let message = |s: &str| parse(s).errors[0].message.clone();
+    assert_eq!(
+        message("const X: T = [for i in 0..2 { i }];"),
+        "an array comprehension starts with `comptime for`; write `[comptime for i in 0..N { e }]`"
+    );
+    assert_eq!(
+        message("const X: T = [comptime if (c) { 1 }];"),
+        "expected `for`"
+    );
+}
+
+/// ADR 0055: a comprehension has the height 1 plus the largest height of its bounds and its
+/// body, and its body is in braces inside its brackets.
+#[test]
+fn a_comprehension_has_the_height_of_its_parts() {
+    let at = |s: &str, depth: usize| {
+        parse_with_depth(&format!("const X: T = {s};"), depth)
+            .errors
+            .first()
+            .map(|e| (e.code, e.pos.line, e.pos.col))
+    };
+    assert_eq!(
+        at("[comptime for i in 0..1 { x }]", 1),
+        Some((Code::S001, 1, 38))
+    );
+    assert_eq!(at("[comptime for i in 0..1 { x }]", 2), None);
+    assert_eq!(
+        at(
+            "[comptime for i in 0..1 { [comptime for j in 0..1 { x }] }]",
+            3
+        ),
+        Some((Code::S001, 1, 64))
+    );
 }

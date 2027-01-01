@@ -295,6 +295,14 @@ impl Ids {
                     self.expr(base);
                 }
             }
+            Expr::Compr {
+                var, lo, hi, body, ..
+            } => {
+                self.ident(var);
+                self.expr(lo);
+                self.expr(hi);
+                self.expr(body);
+            }
             Expr::Match { scrut, arms, .. } => {
                 self.expr(scrut);
                 for arm in arms {
@@ -483,6 +491,17 @@ fn an_instance_name_is_a_local() {
 fn a_loop_variable_shares_the_scope_of_its_body() {
     let src = "module M() {\n  comptime for i in 0..2 {\n    let i = 1;\n  }\n}\n";
     assert_eq!(errors(src), [(S002, 3, 9)]);
+}
+
+/// ADR 0055: the binder of a comprehension is a local of its body. The bounds resolve outside its
+/// scope, and the binder can shadow an outer local.
+#[test]
+fn a_comprehension_binder_is_a_local_of_its_body() {
+    ok("fn f(a: Nat) -> [Nat; 2] {\n  return [comptime for a in 0..a { a }];\n}\n");
+    let after = "fn f() -> Nat {\n  let x = [comptime for i in 0..2 { i }];\n  return i;\n}\n";
+    assert_eq!(errors(after), [(S003, 3, 10)]);
+    let bound = "fn f() -> Nat {\n  let x = [comptime for i in 0..i { 1 }];\n  return 0;\n}\n";
+    assert_eq!(errors(bound), [(S003, 2, 33)]);
 }
 
 #[test]
