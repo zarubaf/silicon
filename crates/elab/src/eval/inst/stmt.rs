@@ -7,6 +7,7 @@ use super::design::{ChildDecl, Mem, RegDecl, WireDecl};
 use super::entry_text;
 use crate::Code;
 use crate::agg::Agg;
+use crate::eval::hole::HolePart;
 use crate::eval::target::Aim;
 use crate::eval::typed::Whole;
 use crate::eval::{Evaluator, Mode, Out, Res, Slot, fail, need, need_at};
@@ -488,16 +489,20 @@ impl Evaluator<'_> {
         let domain = self
             .decl_domain(pos, ann, (self.sym(id), None))?
             .unwrap_or(0);
-        // A register without a reset value skips the steps of the value (section 5.6).
-        let init = match init {
-            None => None,
+        // A register without a reset value skips the steps of the value (section 5.6). The
+        // value is at the part of the whole register, and it gives the paths of its holes (F92).
+        let (init, free) = match init {
+            None => (None, Vec::new()),
             Some(init) => {
+                let outer = std::mem::take(&mut self.holes);
+                self.hole = Some(HolePart::whole(tid));
                 let out = self.eval(init)?;
                 let out = need(init, out)?;
+                let free = std::mem::replace(&mut self.holes, outer);
                 self.copy(pos, &out)?;
                 self.wait_static(&out)?;
                 let out = self.settle(pos, tid, out)?;
-                Some(self.conform(pos, tid, out)?)
+                (Some(self.conform(pos, tid, out)?), free)
             }
         };
         let path = self.fresh(id);
@@ -505,6 +510,7 @@ impl Evaluator<'_> {
             path,
             ty: ty.clone(),
             init,
+            free,
             pos,
             domain,
         });

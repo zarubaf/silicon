@@ -27,11 +27,13 @@ pub(crate) struct PortDecl {
 }
 
 /// A register. Its declared domain is an index of the domain table (section 5.6). A register
-/// without a reset value has no `init`.
+/// without a reset value has no `init`. `free` holds the path of each hole of its reset value
+/// below the register, first field first (F92): a leaf below one of them has no reset.
 pub(crate) struct RegDecl {
     pub path: PathId,
     pub ty: Ty,
     pub init: Option<Value>,
+    pub free: Vec<Vec<crate::names::Field>>,
     pub pos: Pos,
     pub domain: usize,
 }

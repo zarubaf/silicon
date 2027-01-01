@@ -30,6 +30,7 @@ mod data;
 mod field;
 mod generate;
 mod handle;
+mod hole;
 mod hwops;
 mod infer;
 mod info;
@@ -262,6 +263,12 @@ struct Evaluator<'a> {
     /// The note of the typed use of a parameter of a short call (section 6.2), else none. Each
     /// text of a typed use reads it, so the note is data and no text is parsed.
     note: Option<ops::Note<'a>>,
+    /// The part of the reset value of a `reg` at the hole position of the next node, else none
+    /// (F92). `eval` takes it for its node, so the nodes inside have none, and a form of a hole
+    /// position sets it again for each of its parts at a hole position.
+    hole: Option<hole::HolePart>,
+    /// The paths of the holes of the reset value that evaluates (F92).
+    holes: Vec<Vec<crate::names::Field>>,
 }
 
 /// The kind of a guard (section 9.4): a hardware arm or a structural context. A family key
@@ -495,6 +502,8 @@ impl<'a> Evaluator<'a> {
             data_tys: BTreeMap::new(),
             lens: crate::serial::Cache::default(),
             note: None,
+            hole: None,
+            holes: Vec::new(),
         }
     }
 }
@@ -1019,7 +1028,9 @@ impl Evaluator<'_> {
 
     fn eval(&mut self, e: &Expr) -> Res<Option<Out>> {
         self.charge(e.pos(), 1)?;
-        self.under_arg(e.pos(), |ev, place| ev.eval_node(e, place))
+        // The part of a hole position is for this node only (F92).
+        let hole = self.hole.take();
+        self.under_arg(e.pos(), |ev, place| ev.eval_node(e, place, hole.as_ref()))
     }
 
     /// The work of a node at `pos` after its charge, under the record of an open builtin
@@ -1061,12 +1072,20 @@ impl Evaluator<'_> {
     }
 
     /// The work of the node `e`, after its charge. `place` tells that the node is the base of a
-    /// step of a place that is the whole argument of a builtin.
-    fn eval_node(&mut self, e: &Expr, place: bool) -> Res<Option<Out>> {
+    /// step of a place that is the whole argument of a builtin. `hole` is the part of the node
+    /// at a hole position of a reset value (F92). Only a hole position holds a name `_`, because
+    /// `resolve` rejects each other one, so such a name is a hole.
+    fn eval_node(
+        &mut self,
+        e: &Expr,
+        place: bool,
+        hole: Option<&hole::HolePart>,
+    ) -> Res<Option<Out>> {
         match e {
             Expr::Num { pos, id, .. } => self.number(*pos, *id),
             Expr::Bool { pos, value } => self.made(*pos, Value::Bool(*value)),
             Expr::Str { pos, value } => self.string_lit(*pos, value),
+            Expr::Name { pos, name, .. } if name == "_" => self.hole(*pos, hole.cloned()),
             Expr::Name { pos, id, name } => Ok(Some(self.name(*pos, *id, name)?)),
             Expr::Match { pos, scrut, arms } => self.match_expr(*pos, scrut, arms),
             Expr::Builtin { pos, args } => self.builtin_node(*pos, args, place),
@@ -1105,15 +1124,15 @@ impl Evaluator<'_> {
                 head,
                 fields,
                 base,
-            } => self.record_literal(*pos, head, fields, base.as_deref()),
-            Expr::Unit { .. } | Expr::Tuple { .. } | Expr::Array { .. } => self.container(e),
+            } => self.record_literal(*pos, head, fields, base.as_deref(), hole),
+            Expr::Unit { .. } | Expr::Tuple { .. } | Expr::Array { .. } => self.container(e, hole),
             Expr::Compr {
                 pos,
                 var,
                 lo,
                 hi,
                 body,
-            } => self.compr(*pos, var, lo, hi, body),
+            } => self.compr(*pos, var, lo, hi, body, hole),
             Expr::Select { .. } | Expr::Field { .. } => self.read(e, place),
             Expr::ArrayType { pos, elem, len } => {
                 let t = self.array_type(*pos, elem, len)?;
@@ -1534,6 +1553,10 @@ impl Evaluator<'_> {
             self.known(&o)?;
             self.store.take(o)
         };
+        // A `let` with the binder `_` discards its value: no name and no binding (F91).
+        if name.name == "_" {
+            return Ok(None);
+        }
         let id = self.decl(name)?;
         if t.is_none() {
             self.untyped.insert(id);
@@ -1708,7 +1731,8 @@ impl Evaluator<'_> {
     /// the bounds of a `comptime for` (`loop_range`). Each pass binds its loop value
     /// (`iteration`), charges 1 for its element, and evaluates the body as an element of an array
     /// literal. The value of a pass waits while the later passes evaluate. Then the values join
-    /// as the elements of an array literal (`array_join`). No pass gives `[]`.
+    /// as the elements of an array literal (`array_join`). No pass gives `[]`. At the part `hole`
+    /// of a reset value, the body of the pass `k` is at the part of the element `k` (F92).
     fn compr(
         &mut self,
         pos: Pos,
@@ -1716,6 +1740,7 @@ impl Evaluator<'_> {
         lo: &Expr,
         hi: &Expr,
         body: &Expr,
+        hole: Option<&hole::HolePart>,
     ) -> Res<Option<Out>> {
         let (first, end) = self.loop_range(pos, lo, hi)?;
         let (Val::Static(Value::Int(from)), Val::Static(Value::Int(end))) = (&first, &end) else {
@@ -1727,9 +1752,13 @@ impl Evaluator<'_> {
         let one = Int::from_u64(1);
         let base = self.store.parked_len();
         let mut waiting = None;
+        let mut pass = 0;
         while value < *end {
+            let part = self.elem_part(hole, pass, false);
+            pass += 1;
             let (o, pending) = self.iteration(pos, binder, &value, |ev| {
                 ev.charge(pos, 1)?;
+                ev.hole = part;
                 let o = ev.eval(body)?;
                 let o = need(body, o)?;
                 let (o, pending) = ev.element(body.pos(), o)?;

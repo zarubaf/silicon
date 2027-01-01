@@ -1265,7 +1265,16 @@ impl<'d> Lower<'d> {
                 self.charge(reg.pos, 2)?;
                 let name = self.name(reg.pos, &with_fields(&base, cursor.fields()))?;
                 let clk = self.name(reg.pos, &self.role(domain, Role::Clk))?;
-                if reg.init.is_none() {
+                // Nor has a leaf below a hole of the reset value: each pair of the leaf and a
+                // hole charges 1 (F92).
+                let mut free = false;
+                if reg.init.is_some() {
+                    for q in &reg.free {
+                        self.charge(reg.pos, 1)?;
+                        free = free || cursor.fields().starts_with(q);
+                    }
+                }
+                if reg.init.is_none() || free {
                     stmts.push(Stmt::Reg {
                         name,
                         width: num(width(t), at),
