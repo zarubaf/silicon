@@ -1343,9 +1343,28 @@ impl<'a> Walker<'a> {
                 self.stmts(owner, body);
             }
             Item::Struct {
-                params, members, ..
+                params,
+                word,
+                members,
+                ..
             } => {
                 self.params(params);
+                // Each bound of a layout record is a static position (ADR 0057).
+                if let Some(word) = word {
+                    self.type_expr(word);
+                    for member in members {
+                        let range = match member {
+                            Member::Field(f) => f.range.as_ref(),
+                            Member::Reserved { range, .. } => Some(&**range),
+                        };
+                        if let Some(range) = range {
+                            self.expr(true, &range.hi);
+                            if let Some(lo) = &range.lo {
+                                self.expr(true, lo);
+                            }
+                        }
+                    }
+                }
                 for field in members.iter().filter_map(Member::field) {
                     self.type_expr(&field.ty);
                 }
