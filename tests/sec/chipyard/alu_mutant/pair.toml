@@ -14,5 +14,5 @@ top = "RocketALU()"
 
 [[subject.edit]]
 file = "alu.si"
-find = '{ if (cmp_unsigned(func)) { in2[MSB] } else { in1[MSB] } }'
-replace = '{ if (cmp_unsigned(func)) { in1[MSB] } else { in2[MSB] } }'
+find = 'else if (cmp_unsigned(func)) { in2[MSB] } else { in1[MSB] };'
+replace = 'else if (cmp_unsigned(func)) { in1[MSB] } else { in2[MSB] };'
