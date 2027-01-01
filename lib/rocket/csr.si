@@ -41,12 +41,9 @@ fn is_system(c: CSRCommand) -> Bool {
 }
 
 // Whether `c` writes a CSR: a write, a set, or a clear.
-// TODO(#936): one arm for the three commands.
 fn writes(c: CSRCommand) -> Bool {
     return match (c) {
-        CSRCommand::Write => true,
-        CSRCommand::Set => true,
-        CSRCommand::Clear => true,
+        CSRCommand::Write | CSRCommand::Set | CSRCommand::Clear => true,
         _ => false,
     };
 }
@@ -1240,7 +1237,6 @@ pub module CSRFile() {
     let cfg_words = reinterpret(UInt[config::XLEN * PMP_CFG_CSRS], cfg_bytes);
     let pmpcfg = reinterpret([config::XWord; PMP_CFG_CSRS], cfg_words);
     let pmpaddr = b::select_or(data.reg_pmp, pmp_index, PMPData()).addr;
-    // TODO(#936): one arm for a counter and its user shadow.
     let rdata: config::XWord = match (address) {
         CSRAddress::Mstatus => mstatus_read(st),
         CSRAddress::Misa => state.reg_misa,
@@ -1260,14 +1256,10 @@ pub module CSRFile() {
         CSRAddress::Dpc => read_epc(state.reg_misa, data.reg_dpc),
         CSRAddress::Dscratch0 => data.reg_dscratch0,
         CSRAddress::Chicken => state.reg_custom,
-        CSRAddress::Mcycle => cycle[31:0],
-        CSRAddress::Mcycleh => cycle[63:32],
-        CSRAddress::Cycle => cycle[31:0],
-        CSRAddress::Cycleh => cycle[63:32],
-        CSRAddress::Minstret => instret[31:0],
-        CSRAddress::Minstreth => instret[63:32],
-        CSRAddress::Instret => instret[31:0],
-        CSRAddress::Instreth => instret[63:32],
+        CSRAddress::Mcycle | CSRAddress::Cycle => cycle[31:0],
+        CSRAddress::Mcycleh | CSRAddress::Cycleh => cycle[63:32],
+        CSRAddress::Minstret | CSRAddress::Instret => instret[31:0],
+        CSRAddress::Minstreth | CSRAddress::Instreth => instret[63:32],
         CSRAddress::Mvendorid => MVENDORID,
         CSRAddress::Marchid => MARCHID,
         CSRAddress::Mimpid => MIMPID,
