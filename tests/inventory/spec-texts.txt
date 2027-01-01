@@ -335,3 +335,22 @@ lean | S003 Import alias as a value | 354
 unlisted | S010 `{}` is not a function | 354
 # The text "Bit range of a type" names no fix after a `; ` in ADR 0049 (#835).
 fix | S010 Bit range of a type | 835
+# ADR 0057 gives the two texts of a layout record below no fix clause after `; ` (#1035).
+fix | S001 Layout field without a range | 1035
+fix | S013 Layout range outside a word | 1035
+rust | S001 Layout field without a range | 954
+pin | S001 Layout field without a range | 954
+rust | S001 Range without a word type | 954
+pin | S001 Range without a word type | 954
+rust | S010 Layout word type | 954
+pin | S010 Layout word type | 954
+rust | S010 Layout field type | 954
+pin | S010 Layout field type | 954
+rust | S012 Layout field width | 954
+pin | S012 Layout field width | 954
+rust | S013 Layout range outside a word | 954
+pin | S013 Layout range outside a word | 954
+rust | S021 Layout range out of order | 954
+pin | S021 Layout range out of order | 954
+rust | S021 Layout bit of no field | 954
+pin | S021 Layout bit of no field | 954
