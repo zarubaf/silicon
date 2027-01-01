@@ -589,30 +589,36 @@ def memLet (pos : Pos) (path : Path) (t : Ty) (a : Agg) : FM Core.Stmt := do
   return .let_ (cpos pos) x (width t) (← value path (← leafHw pos t (some a)))
 
 /-!
-The write data of a memory at `pos`: `(concat l_(n-1) (concat ... l_0))` over the leaves of the
-word `a` of the type `t` (section 7.6). The loop starts at `l_0` in packing order. Each step
-charges its `concat` node, then lowers its leaf. Before that, the chain so far binds to a
-temporary of the target `m` when its effective height reaches 64. A word with one leaf is that
-leaf. The chain is the value of the statement, so its top never binds. The result also has the
-lowered value of each leaf in packing order, the request values of the tag check.
+The write data of a memory at `pos`: `(concat l_(n-1) (concat ... l_0))` over the parts of the
+pack of the word `a` of the type `t` (section 7.6, `Agg.packLeaves`). The parts are the leaves in
+packing order, and the constant 0 of each reserved part of a layout record (ADR 0057). `ps`
+gives the named parts of each type. The loop starts at `l_0`. Each step charges its `concat`
+node, then lowers its part. Before that, the chain so far binds to a temporary of the target `m`
+when its effective height reaches 64. A word of one part is that part. The chain is the value of
+the statement, so its top never binds. The result also has the lowered value of each part in
+packing order, the request values of the tag check.
 -/
-def memData (fs : Layout.Fields) (pos : Pos) (m : Path) (t : Ty) (a : Agg) :
+def memData (ps : Ty → Option (Array (String × Ty))) (pos : Pos) (m : Path) (t : Ty) (a : Agg) :
     FM (Core.Expr × Array Core.Expr) := do
-  let one := t.info.leaves == 1
-  let acc ← Layout.foldLeaves fs (sub fs pos)
-    (fun (acc : Option (Low × Nat) × Array Core.Expr) l x => do
-    match acc.1 with
+  let some ls := Agg.packLeaves ps pos t.depth t a #[]
+    | defect s!"the memory word {t.text} has no parts in the design"
+  let one := ls.size == 1
+  let mut acc : Option (Low × Nat) := none
+  let mut leaves : Array Core.Expr := #[]
+  for h in ls do
+    match acc with
     | none =>
-      let r ← lower m one (← leafHw pos l.ty x)
-      return (some (r, width l.ty), acc.2.push r.expr)
+      let r ← lower m one h
+      acc := some (r, width h.ty)
+      leaves := leaves.push r.expr
     | some (lo, w) =>
       let lo ← deep pos m w false lo
       charge pos 1
-      let r ← lower m false (← leafHw pos l.ty x)
+      let r ← lower m false h
       let e := Core.Expr.bin (cpos pos) .concat r.expr lo.expr
-      return (some (⟨e, none, max r.height lo.height + 1⟩, w + width l.ty), acc.2.push r.expr))
-    noFields t.depth m t (some a) (none, #[])
-  let (some (lo, _), leaves) := acc | defect s!"the memory word {t.text} has no leaf"
+      acc := some (⟨e, none, max r.height lo.height + 1⟩, w + width h.ty)
+      leaves := leaves.push r.expr
+  let some (lo, _) := acc | defect s!"the memory word {t.text} has no leaf"
   return (lo.expr, leaves)
 
 /-!
@@ -624,8 +630,8 @@ values go to `St.mems` for the tag check. They are the address and the enable of
 first `read_port` call. Then come the address, each data leaf, and the enable of the write, at the
 first `write_port` call.
 -/
-def lowerMem (fs : Layout.Fields) (d : String) (body : Array Core.Stmt) (m : Mem) :
-    FM (Array Core.Stmt) := do
+def lowerMem (ps : Ty → Option (Array (String × Ty))) (d : String) (body : Array Core.Stmt)
+    (m : Mem) : FM (Array Core.Stmt) := do
   let p := m.pos
   let c := cpos p
   let some (raddr, ren) := m.read | defect s!"the memory `{m.name}` has no read request"
@@ -666,7 +672,7 @@ def lowerMem (fs : Layout.Fields) (d : String) (body : Array Core.Stmt) (m : Mem
   let mx ← pathText p m.path
   modify fun s => { s with count := 0 }
   let a ← lower m.path true (← leafHw p (.uint aw) (some waddr))
-  let (dt, leaves) ← memData fs p m.path m.word wdata
+  let (dt, leaves) ← memData ps p m.path m.word wdata
   charge p 1
   let e ← lower m.path false (← leafHw p .bool (some wen))
   charge p 1
@@ -689,7 +695,8 @@ The core module of one instantiation. `fs` names the parts of each struct and en
 register, and `:=` binding lowers one leaf at a time in packing order, and each leaf charges
 before it exists. An empty one lowers to nothing.
 -/
-def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info × Tags.Child) := do
+def lowerInst (fs : Layout.Fields) (ps : Ty → Option (Array (String × Ty))) (i : Inst) :
+    FM (Core.Module × Tags.Info × Tags.Child) := do
   let b := i.body
   let mp := cpos i.pos
   charge i.pos 1
@@ -746,7 +753,7 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info × 
       noFields r.ty.depth r.path r.ty (r.init.map .static) body
   for m in b.mems do
     let some d := b.domains[m.domain]? | defect "a memory without its domain"
-    body ← lowerMem fs d body m
+    body ← lowerMem ps d body m
   for l in b.lets do
     charge l.pos 1
     let x ← pathText l.pos l.path
@@ -947,7 +954,7 @@ def lowerDesign (pos : Pos) (d : Elab.Design) : FM Lowered := do
       units := units.push (i.units + u)
     | none =>
       let ((m, c, known), u) ← measure do
-        let (m, info, c) ← lowerInst d.fields i
+        let (m, info, c) ← lowerInst d.fields d.parts i
         let known ← tagCheck pos children i m info
         return (m, { c with module := some m }, known)
       items := items.push (.module m)

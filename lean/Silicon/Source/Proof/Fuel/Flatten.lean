@@ -305,13 +305,13 @@ theorem memLet_f (pos : Pos) (path : Names.Path) (t : Ty) (a : Agg) :
     FFollows (memLet pos path t a) := by
   unfold memLet; ffollows [pathText_f, value_f, leafHw_f]
 
-theorem memData_f (fs : Layout.Fields) (pos : Pos) (m : Names.Path) (t : Ty) (a : Agg) :
-    FFollows (memData fs pos m t a) := by
+theorem memData_f (ps : Ty → Option (Array (String × Ty))) (pos : Pos) (m : Names.Path) (t : Ty)
+    (a : Agg) : FFollows (memData ps pos m t a) := by
   unfold memData
-  ffollows [foldLeaves_f, lower_f _ _ _ (Nat.le_refl _), deep_f, leafHw_f, noFields_f]
+  ffollows [lower_f _ _ _ (Nat.le_refl _), deep_f]
 
-theorem lowerMem_f (fs : Layout.Fields) (d : String) (body : Array Core.Stmt) (m : Mem) :
-    FFollows (lowerMem fs d body m) := by
+theorem lowerMem_f (ps : Ty → Option (Array (String × Ty))) (d : String)
+    (body : Array Core.Stmt) (m : Mem) : FFollows (lowerMem ps d body m) := by
   unfold lowerMem
   ffollows [pathText_f, nameText_f, memReg_f, memLet_f, nameRef_f, memData_f, domainRef_f,
     lower_f _ _ _ (Nat.le_refl _), leafHw_f]
@@ -323,7 +323,8 @@ theorem externConns_f (pos : Pos) (x : Package.Extern) (d : List String) :
 theorem lowerExtern_f (i : Elab.Inst) (x : Package.Extern) : FFollows (lowerExtern i x) := by
   unfold lowerExtern; ffollows [nameText_f]
 
-theorem lowerInst_f (fs : Layout.Fields) (i : Elab.Inst) : FFollows (lowerInst fs i) := by
+theorem lowerInst_f (fs : Layout.Fields) (ps : Ty → Option (Array (String × Ty))) (i : Elab.Inst) :
+    FFollows (lowerInst fs ps i) := by
   unfold lowerInst
   ffollows [nameText_f, pathText_f, domainRef_f, domainConns_f, externConns_f, value_f, constOf_f,
     foldPort_f, foldLeaves_f, leafHw_f, leafConst_f, noFields_f, lowerMem_f]

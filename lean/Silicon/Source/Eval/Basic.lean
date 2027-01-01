@@ -232,16 +232,28 @@ def typesOf (fs : Ty → Option (Array (String × Ty))) : Parts := fun t =>
   (fs t).map fun xs => xs.zipIdx.map fun ((_, u), k) => (k, u)
 
 /-!
-The bit offset of the part `k` in a word of the type `t` (section 7.6). The first leaf is in the
+The bit offset of the part `k` in a word of the type `t` (section 7.6). The first part is in the
 least significant bits. For an array, the offset is `k` times the width of the element. For a
 tuple or a record, it is the sum of the widths of the earlier parts. `ps` gives the fields of a
-struct type. The metadata gives each width, so the work is at most the parts of `t`.
+struct type. The field `k` of a layout record is at its low bit `lo` (ADR 0057). The metadata
+gives each width, so the work is at most the parts of `t`.
 -/
 def Ty.offset (ps : Parts) (t : Ty) (k : Nat) : Nat :=
   match t with
   | .array e _ => k * e.info.width
   | .tuple ts => ((ts.extract 0 k).map (·.info.width)).sum
+  | .struct _ _ _ _ (.layout ss) => (((ss.filter (!·.reserved))[k]?).map (·.lo)).getD 0
   | t => ((((ps t).getD #[]).filter (·.1 < k)).map (·.2.info.width)).sum
+
+/-!
+The parts of the layout `ss` from the bit 0 up (ADR 0057), each with its span. A field gives its
+number `k` as `some k`, and reserved bits give `none`. A layout lists its parts from the high bit
+down, so this order is the reverse of the declaration order.
+-/
+def Span.upward (ss : List Span) : List (Option Nat × Span) :=
+  (ss.foldl (fun (acc : List (Option Nat × Span) × Nat) s =>
+    if s.reserved then ((none, s) :: acc.1, acc.2) else ((some acc.2, s) :: acc.1, acc.2 + 1))
+    ([], 0)).1
 
 /-!
 The part `k` of the type `t` of the base `b`, with the leaf field `f` (section 7.3). The field is

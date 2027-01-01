@@ -194,9 +194,11 @@ def Agg.child (ps : Parts) (pos : Pos) (k : Nat) (f : Field) (t : Ty) :
 The leaves of the part `a` of the type `t` at `pos` after `acc`, in packing order. They are the
 operands of a hardware pack (`Op.pack`, section 7.4). A static leaf is a constant. A leaf of a
 reference refers to its name (`Agg.child`), so the walk never expands a reference into a node. A
-part without a leaf adds nothing, and the metadata tells it with no walk. `fs` gives the named
-parts. The depth `d` of `t` bounds the walk. The copies of the payload values paid for each part
-that it visits.
+part without a leaf and without a bit adds nothing, and the metadata tells it with no walk. A
+part without a leaf and with `w` bits holds only reserved bits, so it adds the constant 0 of `w`
+bits. A layout record (ADR 0057) gives its parts from the bit 0 up (`Span.upward`), and reserved
+bits give the constant 0 of their width. `fs` gives the named parts. The depth `d` of `t` bounds
+the walk. The copies of the payload values paid for each part that it visits.
 -/
 def Agg.packLeaves (fs : Ty → Option (Array (String × Ty))) (pos : Pos) :
     Nat → Ty → Agg → Array Hw → Option (Array Hw)
@@ -204,11 +206,23 @@ def Agg.packLeaves (fs : Ty → Option (Array (String × Ty))) (pos : Pos) :
   | d + 1, t, a, acc =>
     let pair (acc : Array Hw) (k : Nat) (f : Field) (u : Ty) : Option (Array Hw) := do
       Agg.packLeaves fs pos d u (← a.child (typesOf fs) pos k f u) acc
-    if t.info.leaves = 0 then some acc else
+    let zero (acc : Array Hw) (w : Nat) : Array Hw :=
+      acc.push (.mk pos (.uint w) (.lit (.uint w 0)) [])
+    if t.info.leaves = 0 then some (if t.info.width = 0 then acc else zero acc t.info.width) else
     match t, a with
     | .bool, .static v | .uint _, .static v | .sint _, .static v =>
       some (acc.push (.mk pos t (.lit v) []))
     | .bool, .hw h | .uint _, .hw h | .sint _, .hw h => some (acc.push h)
+    | .struct _ _ _ _ (.layout ss), _ => do
+      let us := (← fs t).toList
+      let mut acc := acc
+      for (k, s) in Span.upward ss do
+        match k with
+        | some k =>
+          let some (x, u) := us[k]? | none
+          acc ← pair acc k (.user x) u
+        | none => acc := zero acc s.width
+      return acc
     | .array e n, _ => do
       let mut acc := acc
       for k in [0:n] do acc ← pair acc k (.elem k) e

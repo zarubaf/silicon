@@ -34,7 +34,8 @@ def packHw (pos : Pos) (w : Nat) (ps : List (Ty × Agg)) : M Hw := do
 The hardware unpack of the bits `y` from the bit `off` into a value of the type `t` at `pos`
 (section 7.4). `leaf u o` makes the leaf of the scalar type `u` at the bit `o` of `y`. A part
 without a leaf is its static value, which the metadata tells with no walk. The other parts keep
-the packing order of `Value.pack`. The depth `d` of `t` bounds the walk.
+the packing order of `Value.pack`, and a field of a layout record reads at its low bit `lo`
+(ADR 0057). The depth `d` of `t` bounds the walk.
 -/
 def unpackHw (specs : Specs) (pos : Pos) (leaf : Ty → Nat → M Hw) : Nat → Ty → Nat → M Agg
   | 0, t, _ => fail .S010 pos s!"{t.text} is deeper than its depth"
@@ -57,6 +58,12 @@ def unpackHw (specs : Specs) (pos : Pos) (leaf : Ty → Nat → M Hw) : Nat → 
       for i in [0:k] do xs := xs.push (← unpackHw specs pos leaf d e (off + i * e.info.width))
       return .mkArray e xs
     | .tuple ts => return .mkTuple ts (← seq ts.toList)
+    | .struct _ _ _ _ (.layout ss) => do
+      let some fs := specs.parts t | fail .S010 pos s!"{t.text} has no specialization"
+      let mut xs := #[]
+      for ((_, u), s) in fs.toList.zip (ss.filter (!·.reserved)) do
+        xs := xs.push (← unpackHw specs pos leaf d u (off + s.lo))
+      return .mkRecord t xs
     | .struct .. | .enum .. =>
       let some fs := specs.parts t | fail .S010 pos s!"{t.text} has no specialization"
       return .mkRecord t (← seq (fs.toList.map (·.2)))
