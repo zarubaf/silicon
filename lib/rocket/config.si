@@ -88,3 +88,9 @@ const ADDRESS_MAP: [pma::PMARegion; ADDRESS_REGIONS] = [
     // The scratchpad of the tile (DTIM), the data array of the data cache.
     pma::PMARegion(0x8000_0000, 0x4000, PMA_MEMORY),
 ];
+
+// The interrupts into the tile, in the order of the inputs of its `IntXbar`: the number of lines
+// of each source. The debug module gives one, the CLINT two (the software and the timer
+// interrupt), and the PLIC one (the external interrupt of machine mode).
+const TILE_INTERRUPT_SOURCES: Nat = 3;
+const TILE_INTERRUPTS: [Nat; TILE_INTERRUPT_SOURCES] = [1, 2, 1];
