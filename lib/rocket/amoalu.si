@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
 // A member of the package `rocket`. Each section names its upstream file of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
+import base as b;
 
 // `StoreGen`: a port of src/main/scala/rocket/AMOALU.scala (Apache-2.0 AND BSD-3-Clause).
 
@@ -13,4 +14,75 @@ fn store_data(size: hellacache::Size, x: hellacache::Data) -> hellacache::Data {
         1 => half ## half,
         _ => x,
     };
+}
+
+// `AMOALU`: a port of the same file.
+
+// The narrowest operation of the ALU, `minXLen` upstream: a word of 32 bits. An ALU of a wider
+// operand also does each operation at each width that doubles it, `widths` upstream.
+const MIN_XLEN: Nat = 32;
+
+// Whether `x` is less than `y` in their low `n` bits. When the signs differ, the operand with the
+// sign bit is the smaller one if signed, and the larger one if unsigned.
+fn is_less(comptime W: Nat, x: UInt[W], y: UInt[W], comptime n: Nat, signed: Bool) -> Bool {
+    let same_sign = x[n - 1] == y[n - 1];
+    return if (same_sign) { x[n - 1:0] < y[n - 1:0] } else if (signed) { x[n - 1] } else { y[n - 1] };
+}
+
+// The ALU of the atomic memory operations (AMOs) of the data cache. `lhs` is the old value in
+// memory and `rhs` the operand of the request. `out_unmasked` is the value to store: the AMO of the
+// two for an AMO command, and `rhs` for a swap and for each command that is no AMO, as a store.
+// `out` keeps `lhs` in each byte whose bit of `mask` is clear.
+//
+// An operand of `OPERAND_BITS` bits holds an operation of each width from `MIN_XLEN` up. The mask
+// selects the width and the place: an operation in the high half of a width has a clear mask bit
+// at the top byte of the low half, so the adder cuts its carry there. The compare takes the widest
+// width whose low half has a set mask bit at its top byte, or the narrowest.
+pub module AMOALU(comptime OPERAND_BITS: Nat) domains() {
+    input mask: UInt[OPERAND_BITS / 8];
+    input cmd: hellacache::MemoryCommand;
+    input lhs: UInt[OPERAND_BITS];
+    input rhs: UInt[OPERAND_BITS];
+    output out: UInt[OPERAND_BITS];
+    output out_unmasked: UInt[OPERAND_BITS];
+    let RATIO = OPERAND_BITS / MIN_XLEN;
+    static_assert(OPERAND_BITS % MIN_XLEN == 0 && b::is_power_of_two(RATIO), "AMOALU needs 32 bits times a power of two, not " + str(OPERAND_BITS));
+    // The widths above `MIN_XLEN`, each double the one before it.
+    let WIDER = b::log2_ceil(RATIO);
+
+    // The carry out of the top bit of a width stops when that bit is 0 in both operands.
+    let mut carry_cut = [Bool; OPERAND_BITS]();
+    comptime for k in 0..WIDER {
+        let w = MIN_XLEN << k;
+        carry_cut[w - 1] = !mask[w / 8 - 1];
+    }
+    let keep = ~reinterpret(UInt[OPERAND_BITS], carry_cut);
+    let adder_out = (lhs & keep) +% (rhs & keep);
+
+    let signed = match (cmd) { hellacache::MemoryCommand::XaMin | hellacache::MemoryCommand::XaMax => true, _ => false };
+    // From the widest width down; the narrowest is the default.
+    let mut compares = [b::Valid[Bool]; WIDER + 1]();
+    comptime for k in 0..WIDER + 1 {
+        let w = OPERAND_BITS >> k;
+        compares[k] = b::Valid[Bool](is_less(lhs, rhs, w, signed), mask[w / 16]);
+    }
+    let less = b::first_valid(compares).data;
+
+    let result = match (cmd) {
+        hellacache::MemoryCommand::XaAdd => adder_out,
+        hellacache::MemoryCommand::XaXor => lhs ^ rhs,
+        hellacache::MemoryCommand::XaOr => lhs | rhs,
+        hellacache::MemoryCommand::XaAnd => lhs & rhs,
+        hellacache::MemoryCommand::XaMin | hellacache::MemoryCommand::XaMinu => if (less) { lhs } else { rhs },
+        hellacache::MemoryCommand::XaMax | hellacache::MemoryCommand::XaMaxu => if (less) { rhs } else { lhs },
+        _ => rhs,
+    };
+    let mut lanes = [UInt[8]; OPERAND_BITS / 8]();
+    comptime for i in 0..OPERAND_BITS / 8 {
+        lanes[i] = if (mask[i]) { 0xFF } else { 0 };
+    }
+    let write_mask = reinterpret(UInt[OPERAND_BITS], lanes);
+
+    out := (result & write_mask) | (lhs & ~write_mask);
+    out_unmasked := result;
 }
