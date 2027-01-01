@@ -1,0 +1,15 @@
+// A hole on the field `a` does not reach the field `ab`, whose name starts with `a` (ADR 0056).
+// TOP M()
+// CHECK-DAG: (reg r$a (bits 2) clock$0clk){{$}}
+// CHECK-DAG: (reg r$ab (bits 3) clock$0clk (reset sync clock$0rst (const 3 5)))
+struct AB {
+    a: UInt[2],
+    ab: UInt[3],
+}
+module M() {
+    input x: AB;
+    output y: AB;
+    reg r: AB = AB { a: _, ab: 5 };
+    r := x;
+    y := r;
+}

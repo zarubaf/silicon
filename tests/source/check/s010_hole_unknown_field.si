@@ -1,4 +1,5 @@
-// S010: the struct `E` has no field `zz`, so the hole of that entry has no part (ADR 0056).
+// S010: the struct `E` has no field `zz`, so the entry `zz: _` has the text "No field" of `E { zz: 1 }` at the name
+// (ADR 0056).
 // TOP M()
 struct E {
     l: Bool,

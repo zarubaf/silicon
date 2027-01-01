@@ -1,4 +1,4 @@
-// S003: `_` as the value of a `let` is a name (ADR 0047). Only a register has the form `= _`.
+// S003: `_` as the value of a `let` is `_` as a value (ADR 0056). Only a register has the form `= _`.
 // TOP M()
 module M() {
     output y: UInt[8];
