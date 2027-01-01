@@ -1440,7 +1440,8 @@ theorem record_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (h : Re
     (fs : List Resolve.RecordEntry) (b : Option Resolve.Expr) (hp : Option HolePart) :
     Follows m (record k p h fs b hp) (record m p h fs b hp) := by
   rw [record.eq_def k, record.eq_def m]
-  follows [he, operands_f he, need_f, hold_f, release_f, recordLit_f, entryParts_f, baseHoles_f]
+  follows [he, operands_f he, need_f, hold_f, release_f, recordLit_f, entryParts_f, baseHoles_f,
+    fieldBy_f]
 
 theorem compr_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (i : Binder)
     (lo hi b : Resolve.Expr) (hp : Option HolePart) :
