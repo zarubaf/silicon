@@ -3527,3 +3527,44 @@ fn a_comprehension_has_the_height_of_its_parts() {
         Some((Code::S001, 1, 64))
     );
 }
+
+/// A layout record (ADR 0057) dumps as Lean `Print.dump` does: the word type after the
+/// parameters, a field with its `bitrange`, reserved bits as `reserved`, and a field of one bit
+/// with no `lo` (the example of design section 11.1 and the guard of `Test/Print.lean`).
+#[test]
+fn a_layout_record_dumps_as_lean_does() {
+    assert_eq!(
+        items_dump("struct S: UInt[8] { a[7:4]: UInt[4], _[3:1], b[0]: Bool }"),
+        "(struct \"S\" () (index (name \"UInt\") ((num 8))) \
+         ((structfield \"a\" (bitrange (num 7) (some (num 4))) (index (name \"UInt\") ((num 4)))) \
+         (reserved (bitrange (num 3) (some (num 1)))) \
+         (structfield \"b\" (bitrange (num 0) none) (name \"Bool\"))))\n"
+    );
+    assert_eq!(
+        items_dump("struct E: UInt[2] {}"),
+        "(struct \"E\" () (index (name \"UInt\") ((num 2))) ())\n"
+    );
+}
+
+/// The `S001` of a member that breaks the rule of the layout is at its name, and the texts after
+/// a bound name the tokens that can follow it (ADR 0057).
+#[test]
+fn a_member_that_breaks_the_layout_is_s001_at_its_name() {
+    for (input, col) in [
+        ("struct S: UInt[8] { a: Bool }", 21),
+        ("struct S: UInt[8] { a[7:1]: UInt[7], b: Bool }", 38),
+        ("struct S { a: Bool, b[0]: Bool }", 21),
+        ("struct S { a: Bool, _[3:0] }", 21),
+        ("struct S: UInt[8] { a[3 4]: Bool }", 25),
+        ("struct S: UInt[8] { a[3:0, 1]: Bool }", 26),
+        ("struct S: UInt[8] { _[3:0]: UInt[4] }", 27),
+    ] {
+        assert_eq!(first_error(input), Some((Code::S001, 1, col)), "{input}");
+    }
+    let parsed = parse("struct S(comptime N: Nat): UInt[N + 1] { a: Bool }");
+    assert_eq!(
+        parsed.errors[0].message,
+        "the struct `S` has the word type `UInt[N + 1]`, so each field states its bits: write \
+         `a[hi:lo]: T` or `_[hi:lo]`"
+    );
+}
