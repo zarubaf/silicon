@@ -88,14 +88,15 @@ proof = "tests/sec/rocket_records"
 # The record of the last run with the reference, as `cargo xtask sec --external` prints it. The
 # normal run builds the subject of each pair with no edit, once for each distinct subject, and it
 # compares the digest of its Verilog with `run.subjects`. It also compares `files`, the digest of
-# the pair files and the maps of this set and of the proof of the chain. A change of a subject, a
-# map, or a pair file needs a new run and a new record. `result` must equal the summary of the
-# inventory `tests/inventory/sec-chipyard.txt`.
+# the pair files and the maps of this set and of the proof of the chain, of each map that a pair
+# file names, and of the inventory `tests/inventory/sec-chipyard.txt`. A change of a subject, a map,
+# a pair file, or the inventory needs a new run and a new record. `result` must equal the summary
+# of that inventory.
 [run]
 date = "2027-01-01"
-commit = "ef66c2fcc5d5d49457fb8bdfd80fce1b3dbc92e7"
+commit = "39dd29cb9758a5a5218c65e88b45332e9ddfe188"
 result = "25 pairs: 10 PASS, 15 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
-files = "500afaf7e126bb3aee5e57270ac8c619f93c9d60c870acf8c2bd563141642e4e"
+files = "8e9a062e6473094d9996aac182a4b6ac69fd07f92e4301c2a1f9dc609e247193"
 
 [run.subjects]
 alu = "eac63a8d34c340985b865c01ab0596f86dc02c207cb9d32787572b26bd113189"
