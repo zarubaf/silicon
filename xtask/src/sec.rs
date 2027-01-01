@@ -1358,8 +1358,17 @@ fn guard(
             ));
         }
     }
+    let mut named = Vec::new();
+    for map in pairs.iter().filter_map(|(_, pair)| pair.map.as_deref()) {
+        named.push(from_root(repo, map)?);
+    }
+    if let Some(chain) = chain {
+        if let Some(map) = &proof_pair(repo, chain)?.map {
+            named.push(from_root(repo, map)?);
+        }
+    }
     let mut files = Vec::new();
-    for path in pinned(repo, set, chain.map(|c| c.proof.as_path())) {
+    for path in pinned(repo, set, chain.map(|c| c.proof.as_path()), &named) {
         let bytes = std::fs::read(repo.root.join(&path))
             .with_context(|| format!("cannot read {}", path.display()))?;
         files.push((path, bytes));
@@ -1375,7 +1384,10 @@ fn guard(
 /// The files that the record of the external set `set` of `repo` pins, in
 /// their order: each file of the set but its manifest, then each file of the
 /// directory `proof` of its chain, each group in the order of the paths.
-fn pinned(repo: &Repo, set: &Path, proof: Option<&Path>) -> Vec<PathBuf> {
+/// Then each map of `named`, the maps that the pair files name, outside
+/// these directories, and last the inventory of the set, whose lines the
+/// record covers so, not only their count.
+fn pinned(repo: &Repo, set: &Path, proof: Option<&Path>, named: &[PathBuf]) -> Vec<PathBuf> {
     let below = |dir: &Path| {
         let files = repo.files.iter().map(|f| f.path.clone());
         files.filter(|f| f.starts_with(dir)).collect::<Vec<_>>()
@@ -1385,7 +1397,28 @@ fn pinned(repo: &Repo, set: &Path, proof: Option<&Path>) -> Vec<PathBuf> {
     if let Some(proof) = proof {
         pinned.extend(below(proof));
     }
+    for map in named {
+        if !pinned.contains(map) {
+            pinned.push(map.clone());
+        }
+    }
+    pinned.push(paths::external_inventory(set));
     pinned
+}
+
+/// The path from the root of `repo` of the map `map` of a pair.
+fn from_root(repo: &Repo, map: &Path) -> Result<PathBuf> {
+    let root = std::fs::canonicalize(&repo.root)?;
+    let map = std::fs::canonicalize(map).with_context(|| format!("cannot read {}", map.display()))?;
+    let below = map.strip_prefix(&root).with_context(|| format!("{} is outside the repository", map.display()))?;
+    Ok(below.to_owned())
+}
+
+/// The pair `proof` of the chain `chain` of `repo`.
+fn proof_pair(repo: &Repo, chain: &external::Chain) -> Result<Pair> {
+    let text = repo.read(&chain.proof.join("pair.toml"))?;
+    pair(&repo.root.join(&chain.proof), &text)
+        .with_context(|| format!("the proof {} of the chain", chain.proof.display()))
 }
 
 /// The problems of the chain `chain`, whose pair has the subject `key` and
@@ -1398,9 +1431,7 @@ fn chain_problems(
     (key, map): (&Subject, Option<&Path>),
     built: &BTreeMap<Subject, String>,
 ) -> Result<Vec<String>> {
-    let text = repo.read(&chain.proof.join("pair.toml"))?;
-    let proof = pair(&repo.root.join(&chain.proof), &text)
-        .with_context(|| format!("the proof {} of the chain", chain.proof.display()))?;
+    let proof = proof_pair(repo, chain)?;
     let [reference, side] = &proof.sides;
     let mut problems = Vec::new();
     if subject(side)? != *key {
@@ -1899,19 +1930,22 @@ mod tests {
         });
         let repo = Repo::from_parts(PathBuf::from("/"), files.to_vec());
         let set = Path::new("tests/sec/x");
-        let found = pinned(&repo, set, Some(Path::new("tests/sec/r")));
+        let named = ["tests/sec/x/a/map.txt", "tests/sec/s/map.txt", "tests/sec/r/map.txt"];
+        let named = named.map(PathBuf::from);
+        let found = pinned(&repo, set, Some(Path::new("tests/sec/r")), &named);
         let expected = [
             "tests/sec/x/a/map.txt",
             "tests/sec/x/a/pair.toml",
             "tests/sec/x/b/pair.toml",
             "tests/sec/r/map.txt",
             "tests/sec/r/pair.toml",
+            "tests/sec/s/map.txt",
+            "tests/inventory/sec-x.txt",
         ];
         assert_eq!(found, expected.map(PathBuf::from));
-        assert_eq!(
-            pinned(&repo, set, None),
-            expected[..3].iter().map(PathBuf::from).collect::<Vec<_>>()
-        );
+        let mut alone: Vec<PathBuf> = expected[..3].iter().map(PathBuf::from).collect();
+        alone.push(PathBuf::from("tests/inventory/sec-x.txt"));
+        assert_eq!(pinned(&repo, set, None, &[]), alone);
     }
 
     #[test]
