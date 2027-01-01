@@ -594,8 +594,8 @@ fn form_tvec(x: config::XWord) -> config::XWord {
 // `v`, `mpv`, and `gva` are fields of the hypervisor. Nothing sets `v`, and a trap or a return
 // clears it, so it reads 0 after the reset. A field of a register that has a code holds the bits
 // of the code. An enum renames the register leaf, so the `shared` lines of the pairs in
-// `tests/sec/` change with it. TODO(#969): the enum of the code, here and in `DebugStatus`,
-// `BPState`, `BPData`, and `PMPState`.
+// `tests/sec/` change with it. TODO(#969): the enum of the code, here and in `DebugStatus`, `BP`,
+// and `PMPEntry`.
 struct MachineStatus {
     v: Bool,
     mpv: Bool,
@@ -701,51 +701,48 @@ fn status_of(s: MachineStatus, debug: Bool, cease: Bool, wfi: Bool, misa: config
     };
 }
 
-// The registers of a trigger, `reg_bp` upstream. The reset clears the fields of `BPState`, and
-// `tmatch` and `address` in `BPData` have no reset.
-// TODO(#953): one record `reg_bp` when a record register can leave a field without a reset.
-struct BPState {
+// The registers of a trigger, `reg_bp` upstream. The reset clears each field but `tmatch` and
+// `address`.
+struct BP {
     dmode: Bool,
     // `breakpoint::BreakpointAction`.
     action: Bool,
     x: Bool,
     w: Bool,
     r: Bool,
-}
-
-struct BPData {
     // `breakpoint::AddressMatch`.
     tmatch: UInt[2],
     address: config::XWord,
 }
 
-// The registers of a PMP entry, `reg_pmp` upstream. The reset clears `l` and `a` of `cfg` in
-// `PMPState`, and the other fields of `cfg` and `addr` in `PMPData` have no reset.
-// TODO(#953): one record `reg_pmp` when a record register can leave a field without a reset.
-struct PMPState {
+// The registers of a PMP entry, `reg_pmp` upstream: the fields of `cfg`, and `addr`. The reset
+// clears `l` and `a`.
+struct PMPEntry {
     l: Bool,
     // `pmp::PMPAddressMatch`.
     a: UInt[2],
-}
-
-struct PMPData {
     x: Bool,
     w: Bool,
     r: Bool,
     addr: UInt[config::PADDR_BITS - pmp::ADDRESS_SHIFT],
 }
 
-// The registers of the CSR file, with their upstream names. A register has one reset value for
-// all its fields, so the registers with a reset are in `CSRState`, the registers without a reset
-// are in `CSRData`, and the triggers and the PMP entries have a part in each.
-// TODO(#953): one record when a record register can leave a field without a reset.
+// The registers of the CSR file, with their upstream names, in the order of the Chisel source. The
+// register `state` of `CSRFile` states which fields have no reset.
 struct CSRState {
     reg_mstatus: MachineStatus,
     reg_dcsr: DebugStatus,
     reg_debug: Bool,
-    reg_bp: [BPState; config::BREAKPOINTS],
-    reg_pmp: [PMPState; config::PMP_ENTRIES],
+    reg_dpc: config::XWord,
+    reg_dscratch0: config::XWord,
+    reg_single_stepped: Bool,
+    reg_bp: [BP; config::BREAKPOINTS],
+    reg_pmp: [PMPEntry; config::PMP_ENTRIES],
+    reg_mie: config::XWord,
+    reg_mepc: config::XWord,
     reg_mcause: config::XWord,
+    reg_mtval: config::XWord,
+    reg_mscratch: config::XWord,
     reg_mtvec: config::XWord,
     reg_wfi: Bool,
     reg_mcountinhibit: UInt[3],
@@ -758,37 +755,20 @@ struct CSRState {
     reg_cease: Bool,
 }
 
-struct CSRData {
-    reg_dpc: config::XWord,
-    reg_dscratch0: config::XWord,
-    reg_single_stepped: Bool,
-    reg_bp: [BPData; config::BREAKPOINTS],
-    reg_pmp: [PMPData; config::PMP_ENTRIES],
-    reg_mie: config::XWord,
-    reg_mepc: config::XWord,
-    reg_mtval: config::XWord,
-    reg_mscratch: config::XWord,
-}
-
-struct CSRs {
-    state: CSRState,
-    data: CSRData,
-}
-
 // The entry of a PMP CSR: the low bits of its address. Each array starts at a multiple of 16.
 type PMPIndex = UInt[b::index_width(config::PMP_ENTRIES)];
 type PMPCfgIndex = UInt[b::index_width(PMP_CFG_CSRS)];
 
 // A PMP entry for the checkers. The mask covers the region of a NA4 or NAPOT entry: a 1 for each
 // low address bit inside the region.
-fn pmp_entry(lock: PMPState, entry: PMPData) -> pmp::PMP {
+fn pmp_entry(entry: PMPEntry) -> pmp::PMP {
     // The address with the bit 0 of `a` below it: for NAPOT, the trailing 1 bits give the size.
     // The mask drops the top bit of `base`, so it has the width of a physical address.
-    let base = entry.addr ## lock.a[0];
+    let base = entry.addr ## entry.a[0];
     let granule: UInt[pmp::ADDRESS_SHIFT] = (1 << pmp::ADDRESS_SHIFT) - 1;
     let mask = resize(config::PAddr, (base & ~(base +% 1)) ## granule);
-    let a = reinterpret(pmp::PMPAddressMatch, lock.a);
-    let cfg = pmp::PMPConfig { l: lock.l, a, x: entry.x, w: entry.w, r: entry.r };
+    let a = reinterpret(pmp::PMPAddressMatch, entry.a);
+    let cfg = pmp::PMPConfig { l: entry.l, a, x: entry.x, w: entry.w, r: entry.r };
     return pmp::PMP { cfg, addr: entry.addr, mask };
 }
 
@@ -796,26 +776,26 @@ fn pmp_entry(lock: PMPState, entry: PMPData) -> pmp::PMP {
 // and the constant fields of a trigger of this configuration. It is an address match with the
 // largest NAPOT range of the breakpoint unit, and it has the bit `m`, because the one privilege is
 // machine mode. Each other field reads 0.
-fn tdata1_read(bp: BPState, tmatch: UInt[2]) -> config::XWord {
+fn tdata1_read(bp: BP) -> config::XWord {
     let bits = Tdata1Bits {
-        r: bp.r, w: bp.w, x: bp.x, m: true, tmatch, action: bp.action,
+        r: bp.r, w: bp.w, x: bp.x, m: true, tmatch: bp.tmatch, action: bp.action,
         maskmax: breakpoint::MASK_MAX, dmode: bp.dmode, ttype: MCONTROL, ..Tdata1Bits()
     };
     return reinterpret(config::XWord, bits);
 }
 
 // The breakpoint for the breakpoint unit.
-fn breakpoint_of(bp: BPState, d: BPData) -> breakpoint::Breakpoint {
+fn breakpoint_of(bp: BP) -> breakpoint::Breakpoint {
     let enter_debug = if (bp.action) {
         breakpoint::BreakpointAction::DebugMode
     } else {
         breakpoint::BreakpointAction::Exception
     };
-    let tmatch = reinterpret(breakpoint::AddressMatch, d.tmatch);
+    let tmatch = reinterpret(breakpoint::AddressMatch, bp.tmatch);
     let control = breakpoint::BreakpointControl {
         dmode: bp.dmode, action: enter_debug, tmatch, x: bp.x, w: bp.w, r: bp.r,
     };
-    return breakpoint::Breakpoint { control, address: d.address };
+    return breakpoint::Breakpoint { control, address: bp.address };
 }
 
 // The events of a cycle. Each event updates `base`, the state after the events before it, so a
@@ -826,104 +806,100 @@ fn breakpoint_of(bp: BPState, d: BPData) -> breakpoint::Breakpoint {
 
 // A trap to machine mode at the PC `epc`: `mepc`, `mcause`, and `mtval` keep the PC, the cause,
 // and the value. The trap stacks MIE in MPIE and clears MIE.
-fn take_trap(s: CSRs, base: CSRs, trap: CoreException, epc: config::XWord) -> CSRs {
-    let st = s.state.reg_mstatus;
+fn take_trap(s: CSRState, base: CSRState, trap: CoreException, epc: config::XWord) -> CSRState {
+    let st = s.reg_mstatus;
     let mstatus = MachineStatus {
         v: false, mpv: st.v, gva: trap.gva, mpp: MACHINE, mpie: st.mie, mie: false,
     };
-    let state = CSRState { reg_mstatus: mstatus, reg_mcause: trap.cause, ..base.state };
-    return CSRs(state, CSRData { reg_mepc: epc, reg_mtval: trap.tval, ..base.data });
+    return CSRState {
+        reg_mstatus: mstatus,
+        reg_mepc: epc,
+        reg_mcause: trap.cause,
+        reg_mtval: trap.tval,
+        ..base
+    };
 }
 
 // A trap to debug mode at the PC `epc`: `dpc` keeps the PC, and `dcsr.cause` keeps the reason.
-fn enter_debug(s: CSRs, base: CSRs, cause: DebugCause, epc: config::XWord) -> CSRs {
-    let b = base.state;
-    let v = s.state.reg_mstatus.v;
-    let dcsr = DebugStatus { cause: reinterpret(UInt[3], cause), v, ..b.reg_dcsr };
-    let mstatus = MachineStatus { v: false, ..b.reg_mstatus };
-    let state = CSRState { reg_mstatus: mstatus, reg_dcsr: dcsr, reg_debug: true, ..b };
-    return CSRs(state, CSRData { reg_dpc: epc, ..base.data });
+fn enter_debug(s: CSRState, base: CSRState, cause: DebugCause, epc: config::XWord) -> CSRState {
+    let v = s.reg_mstatus.v;
+    let dcsr = DebugStatus { cause: reinterpret(UInt[3], cause), v, ..base.reg_dcsr };
+    let mstatus = MachineStatus { v: false, ..base.reg_mstatus };
+    return CSRState { reg_mstatus: mstatus, reg_dcsr: dcsr, reg_debug: true, reg_dpc: epc, ..base };
 }
 
 // MRET takes MIE back from MPIE and sets MPIE, and DRET (`dret`) leaves debug mode. Each return
 // clears `v`.
-fn take_return(s: CSRs, base: CSRs, dret: Bool) -> CSRs {
-    let b = base.state;
-    let left = MachineStatus { v: false, ..b.reg_mstatus };
-    let mie = s.state.reg_mstatus.mpie;
+fn take_return(s: CSRState, base: CSRState, dret: Bool) -> CSRState {
+    let left = MachineStatus { v: false, ..base.reg_mstatus };
+    let mie = s.reg_mstatus.mpie;
     let mret = MachineStatus { mpv: false, mpp: MACHINE, mpie: true, mie, ..left };
     let mstatus = if (dret) { left } else { mret };
-    let state = CSRState { reg_mstatus: mstatus, reg_debug: b.reg_debug && !dret, ..b };
-    return CSRs { state, ..base };
+    return CSRState { reg_mstatus: mstatus, reg_debug: base.reg_debug && !dret, ..base };
 }
 
 // WFI waits until `wake`, and a single step (`stepping`) and debug mode ignore it. CEASE stops the
 // core for good.
-fn wait_or_cease(s: CSRs, base: CSRs, wfi: Bool, cease: Bool, stepping: Bool,
-    wake: Bool) -> CSRs {
-    let st = s.state;
-    let waits = !wake && ((wfi && !stepping && !st.reg_debug) || st.reg_wfi);
-    let state = CSRState { reg_wfi: waits, reg_cease: cease || st.reg_cease, ..base.state };
-    return CSRs { state, ..base };
+fn wait_or_cease(s: CSRState, base: CSRState, wfi: Bool, cease: Bool, stepping: Bool,
+    wake: Bool) -> CSRState {
+    let waits = !wake && ((wfi && !stepping && !s.reg_debug) || s.reg_wfi);
+    return CSRState { reg_wfi: waits, reg_cease: cease || s.reg_cease, ..base };
 }
 
 // After one instruction of a single step (`stepping`) retires or traps (`done`), the next cycle
 // traps to debug mode.
-fn record_step(s: CSRs, base: CSRs, stepping: Bool, done: Bool) -> CSRs {
-    let stepped = stepping && (done || s.data.reg_single_stepped);
-    return CSRs { data: CSRData { reg_single_stepped: stepped, ..base.data }, ..base };
+fn record_step(s: CSRState, base: CSRState, stepping: Bool, done: Bool) -> CSRState {
+    let stepped = stepping && (done || s.reg_single_stepped);
+    return CSRState { reg_single_stepped: stepped, ..base };
 }
 
 // `mcountinhibit` stops `cycle` with `cy` and `instret` with `ir`. `cycle` counts each
 // cycle without a stall of WFI or CEASE (`stall`).
-fn tick(s: CSRs, base: CSRs, retire: Bool, stall: Bool) -> CSRs {
-    let st = s.state;
-    let inhibit = mcountinhibit_read(st.reg_mcountinhibit);
-    let instret = counter_tick(st.reg_instret, retire, inhibit.ir);
-    let cycle = counter_tick(st.reg_cycle, !stall, inhibit.cy);
-    let state = CSRState { reg_instret: instret, reg_cycle: cycle, ..base.state };
-    return CSRs { state, ..base };
+fn tick(s: CSRState, base: CSRState, retire: Bool, stall: Bool) -> CSRState {
+    let inhibit = mcountinhibit_read(s.reg_mcountinhibit);
+    let instret = counter_tick(s.reg_instret, retire, inhibit.ir);
+    let cycle = counter_tick(s.reg_cycle, !stall, inhibit.cy);
+    return CSRState { reg_instret: instret, reg_cycle: cycle, ..base };
 }
 
 // A set of the chicken bits from outside the core, with the data `sdata`.
-fn set_chicken(base: CSRs, sdata: config::XWord) -> CSRs {
-    let custom = chicken_write(base.state.reg_custom, sdata);
-    return CSRs { state: CSRState { reg_custom: custom, ..base.state }, ..base };
+fn set_chicken(base: CSRState, sdata: config::XWord) -> CSRState {
+    return CSRState { reg_custom: chicken_write(base.reg_custom, sdata), ..base };
 }
 
 // A write of `tdata1`. Only debug mode (`debug`) can set `dmode`, and only with `dmode` can
 // `action` enter debug mode.
-fn tdata1_write(base: CSRs, debug: Bool, wdata: config::XWord) -> CSRs {
+fn tdata1_write(base: CSRState, debug: Bool, wdata: config::XWord) -> CSRState {
     let w = reinterpret(Tdata1Bits, wdata);
     let dmode = w.dmode && debug;
-    let control = BPState { dmode, action: dmode && w.action, x: w.x, w: w.w, r: w.r };
-    let tmatch = BPData { tmatch: w.tmatch, ..base.data.reg_bp[0] };
-    let state = CSRState { reg_bp: [control], ..base.state };
-    return CSRs(state, CSRData { reg_bp: [tmatch], ..base.data });
+    let bp = BP {
+        dmode, action: dmode && w.action, x: w.x, w: w.w, r: w.r, tmatch: w.tmatch,
+        ..base.reg_bp[0]
+    };
+    return CSRState { reg_bp: [bp], ..base };
 }
 
 // A write of a `pmpcfg` CSR changes the entries of its bytes. A locked entry keeps its
 // configuration, and a write cannot make an entry writable but not readable.
-fn pmpcfg_write(base: CSRs, index: PMPCfgIndex, wdata: config::XWord) -> CSRs {
+fn pmpcfg_write(base: CSRState, index: PMPCfgIndex, wdata: config::XWord) -> CSRState {
     let bytes = reinterpret([PMPConfigBits; PMP_CFG_ENTRIES], wdata);
-    let mut locks = base.state.reg_pmp;
-    let mut entries = base.data.reg_pmp;
+    let mut entries = base.reg_pmp;
     comptime for i in 0..config::PMP_ENTRIES {
         let byte = bytes[i % PMP_CFG_ENTRIES];
-        let written = index == i / PMP_CFG_ENTRIES && !base.state.reg_pmp[i].l;
-        let entry = PMPData { x: byte.x, w: byte.w && byte.r, r: byte.r, ..entries[i] };
-        locks[i] = if (written) { PMPState(byte.l, byte.a) } else { locks[i] };
+        let written = index == i / PMP_CFG_ENTRIES && !base.reg_pmp[i].l;
+        let entry = PMPEntry {
+            l: byte.l, a: byte.a, x: byte.x, w: byte.w && byte.r, r: byte.r, ..entries[i]
+        };
         entries[i] = if (written) { entry } else { entries[i] };
     }
-    let state = CSRState { reg_pmp: locks, ..base.state };
-    return CSRs(state, CSRData { reg_pmp: entries, ..base.data });
+    return CSRState { reg_pmp: entries, ..base };
 }
 
 // A write of a `pmpaddr` CSR. A locked entry keeps its address, and a locked TOR entry also keeps
 // the address of the entry before it, its lower bound.
-fn pmpaddr_write(base: CSRs, index: PMPIndex, wdata: config::XWord) -> CSRs {
-    let locks = base.state.reg_pmp;
-    let mut entries = base.data.reg_pmp;
+fn pmpaddr_write(base: CSRState, index: PMPIndex, wdata: config::XWord) -> CSRState {
+    let locks = base.reg_pmp;
+    let mut entries = base.reg_pmp;
     comptime for i in 0..config::PMP_ENTRIES {
         // The entry after the last is the last itself, as in the Chisel source.
         let mut next = config::PMP_ENTRIES - 1;
@@ -933,10 +909,10 @@ fn pmpaddr_write(base: CSRs, index: PMPIndex, wdata: config::XWord) -> CSRs {
         let next_tor = locks[next].l && locks[next].a == 1;
         let written = index == i && !(locks[i].l || next_tor);
         let addr = resize(UInt[config::PADDR_BITS - pmp::ADDRESS_SHIFT], wdata);
-        let entry = PMPData { addr, ..entries[i] };
+        let entry = PMPEntry { addr, ..entries[i] };
         entries[i] = if (written) { entry } else { entries[i] };
     }
-    return CSRs(base.state, CSRData { reg_pmp: entries, ..base.data });
+    return CSRState { reg_pmp: entries, ..base };
 }
 
 // The next state for a write of `wdata` to the CSR `address` of the number `addr`, with one arm
@@ -946,46 +922,41 @@ fn pmpaddr_write(base: CSRs, index: PMPIndex, wdata: config::XWord) -> CSRs {
 // reads take the state `s` of the cycle instead. The write of a counter word keeps the other bits
 // of the counter before the tick, and the debug-mode gate of `tdata1` and `tdata2` reads debug
 // mode and `dmode` before the events. `misa_write` reads `pc`.
-fn csr_write(s: CSRs, base: CSRs, address: CSRAddress, addr: CSRNumber, wdata: config::XWord,
-    pc: config::XWord) -> CSRs {
-    let st = base.state;
-    let d = base.data;
-    let debug = s.state.reg_debug;
-    let writable = !s.state.reg_bp[0].dmode || debug;
-    let tdata2 = BPData { address: wdata, ..d.reg_bp[0] };
-    let cycle = s.state.reg_cycle;
-    let instret = s.state.reg_instret;
+fn csr_write(s: CSRState, base: CSRState, address: CSRAddress, addr: CSRNumber,
+    wdata: config::XWord, pc: config::XWord) -> CSRState {
+    let debug = s.reg_debug;
+    let writable = !s.reg_bp[0].dmode || debug;
+    let tdata2 = BP { address: wdata, ..base.reg_bp[0] };
+    let cycle = s.reg_cycle;
+    let instret = s.reg_instret;
     return match (address) {
         CSRAddress::Mstatus =>
-            CSRs(CSRState { reg_mstatus: mstatus_write(st.reg_mstatus, wdata), ..st }, d),
-        CSRAddress::Misa =>
-            CSRs(CSRState { reg_misa: misa_write(st.reg_misa, wdata, pc), ..st }, d),
-        CSRAddress::Mie => CSRs(st, CSRData { reg_mie: mie_write(wdata), ..d }),
-        CSRAddress::Mtvec => CSRs(CSRState { reg_mtvec: wdata, ..st }, d),
+            CSRState { reg_mstatus: mstatus_write(base.reg_mstatus, wdata), ..base },
+        CSRAddress::Misa => CSRState { reg_misa: misa_write(base.reg_misa, wdata, pc), ..base },
+        CSRAddress::Mie => CSRState { reg_mie: mie_write(wdata), ..base },
+        CSRAddress::Mtvec => CSRState { reg_mtvec: wdata, ..base },
         CSRAddress::Mcountinhibit =>
-            CSRs(CSRState { reg_mcountinhibit: mcountinhibit_write(wdata), ..st }, d),
-        CSRAddress::Mscratch => CSRs(st, CSRData { reg_mscratch: wdata, ..d }),
-        CSRAddress::Mepc => CSRs(st, CSRData { reg_mepc: form_epc(wdata), ..d }),
-        CSRAddress::Mcause => CSRs(CSRState { reg_mcause: mcause_write(wdata), ..st }, d),
-        CSRAddress::Mtval => CSRs(st, CSRData { reg_mtval: wdata, ..d }),
+            CSRState { reg_mcountinhibit: mcountinhibit_write(wdata), ..base },
+        CSRAddress::Mscratch => CSRState { reg_mscratch: wdata, ..base },
+        CSRAddress::Mepc => CSRState { reg_mepc: form_epc(wdata), ..base },
+        CSRAddress::Mcause => CSRState { reg_mcause: mcause_write(wdata), ..base },
+        CSRAddress::Mtval => CSRState { reg_mtval: wdata, ..base },
         CSRAddress::Pmpcfg0 => pmpcfg_write(base, resize(PMPCfgIndex, addr), wdata),
         CSRAddress::Pmpaddr0 => pmpaddr_write(base, resize(PMPIndex, addr), wdata),
         CSRAddress::Tdata1 => if (writable) { tdata1_write(base, debug, wdata) } else { base },
         CSRAddress::Tdata2 =>
-            if (writable) { CSRs(st, CSRData { reg_bp: [tdata2], ..d }) } else { base },
-        CSRAddress::Dcsr => CSRs(CSRState { reg_dcsr: dcsr_write(st.reg_dcsr, wdata), ..st }, d),
-        CSRAddress::Dpc => CSRs(st, CSRData { reg_dpc: form_epc(wdata), ..d }),
-        CSRAddress::Dscratch0 => CSRs(st, CSRData { reg_dscratch0: wdata, ..d }),
+            if (writable) { CSRState { reg_bp: [tdata2], ..base } } else { base },
+        CSRAddress::Dcsr => CSRState { reg_dcsr: dcsr_write(base.reg_dcsr, wdata), ..base },
+        CSRAddress::Dpc => CSRState { reg_dpc: form_epc(wdata), ..base },
+        CSRAddress::Dscratch0 => CSRState { reg_dscratch0: wdata, ..base },
         CSRAddress::Chicken =>
-            CSRs(CSRState { reg_custom: chicken_write(st.reg_custom, wdata), ..st }, d),
-        CSRAddress::Mcycle =>
-            CSRs(CSRState { reg_cycle: counter_write_low(cycle, wdata), ..st }, d),
-        CSRAddress::Mcycleh =>
-            CSRs(CSRState { reg_cycle: counter_write_high(cycle, wdata), ..st }, d),
+            CSRState { reg_custom: chicken_write(base.reg_custom, wdata), ..base },
+        CSRAddress::Mcycle => CSRState { reg_cycle: counter_write_low(cycle, wdata), ..base },
+        CSRAddress::Mcycleh => CSRState { reg_cycle: counter_write_high(cycle, wdata), ..base },
         CSRAddress::Minstret =>
-            CSRs(CSRState { reg_instret: counter_write_low(instret, wdata), ..st }, d),
+            CSRState { reg_instret: counter_write_low(instret, wdata), ..base },
         CSRAddress::Minstreth =>
-            CSRs(CSRState { reg_instret: counter_write_high(instret, wdata), ..st }, d),
+            CSRState { reg_instret: counter_write_high(instret, wdata), ..base },
         _ => base,
     };
 }
@@ -1129,14 +1100,25 @@ pub module CSRFile() {
     output custom_csrs: [CustomCSR; CUSTOM_CSRS];
     input custom_csrs_back: [CustomCSRRequest; CUSTOM_CSRS];
 
+    // As in the reference, the registers of `dpc`, `dscratch0`, `mie`, `mepc`, `mtval`, and
+    // `mscratch`, the flag of a single step, and some fields of each trigger and PMP entry have no
+    // reset. Each other register resets to 0 or to the value of its CSR.
     reg state: CSRState = CSRState {
         reg_mstatus: MachineStatus { mpp: MACHINE, ..MachineStatus() },
+        reg_dpc: _,
+        reg_dscratch0: _,
+        reg_single_stepped: _,
+        reg_bp: [comptime for i in 0..config::BREAKPOINTS { BP { tmatch: _, address: _, ..BP() } }],
+        reg_pmp: [comptime for i in 0..config::PMP_ENTRIES { PMPEntry { l: false, a: 0, .._ } }],
+        reg_mie: _,
+        reg_mepc: _,
+        reg_mtval: _,
+        reg_mscratch: _,
         reg_mtvec: config::MTVEC_INIT,
         reg_misa: MISA_RESET,
         reg_custom: CHICKEN_MASK,
         ..CSRState()
     };
-    reg data: CSRData = _;
 
     // The options of the configuration that this port has (see the module comment).
     static_assert(config::XLEN == 32, "CSRFile: the CSRs of the high counter halves are RV32");
@@ -1159,7 +1141,7 @@ pub module CSRFile() {
     // The interrupts: the pending bits of `mip` that `mie` enables, and those that `mstatus.MIE`
     // lets through. A halt request of the debugger is the interrupt 14 and wins over each other.
     let mip = machine_interrupts(interrupts.msip, interrupts.mtip, interrupts.meip);
-    let pending = mip[15:0] & data.reg_mie[15:0];
+    let pending = mip[15:0] & state.reg_mie[15:0];
     let m_interrupts = if (st.mie) { pending } else { 0 };
     // The order of priority of the Chisel source: the custom interrupts 15 to 12, then MEI, MSI,
     // MTI, SEI, SSI, STI, VSEI, VSSI, VSTI, UEI, USI, and UTI. With no interrupt, the cause is UTI.
@@ -1201,7 +1183,7 @@ pub module CSRFile() {
     let cause_debug_int = cause_is_interrupt && cause_lsbs_word == DEBUG_INT_CAUSE;
     let cause_debug_trigger = !cause_is_interrupt && cause_lsbs_word == DEBUG_TRIGGER_CAUSE;
     let cause_debug_break = !cause_is_interrupt && insn_break && state.reg_dcsr.ebreakm;
-    let trap_to_debug = data.reg_single_stepped || cause_debug_int || cause_debug_trigger
+    let trap_to_debug = state.reg_single_stepped || cause_debug_int || cause_debug_trigger
         || cause_debug_break || state.reg_debug;
     let any_exception = insn_call || insn_break || exception.valid;
     let stepping = state.reg_dcsr.step && !state.reg_debug;
@@ -1223,7 +1205,8 @@ pub module CSRFile() {
     let in_debug_rom = state.reg_debug && !insn_break;
     let debug_vector = if (in_debug_rom) { config::DEBUG_EXCEPTION } else { config::DEBUG_ENTRY };
     let trap_vector = if (trap_to_debug) { debug_vector } else { machine_vector };
-    let return_vector = read_epc(state.reg_misa, if (dret) { data.reg_dpc } else { data.reg_mepc });
+    let return_epc = if (dret) { state.reg_dpc } else { state.reg_mepc };
+    let return_vector = read_epc(state.reg_misa, return_epc);
     let target = if (insn_ret) { return_vector } else { trap_vector };
 
     // The read of a CSR.
@@ -1232,37 +1215,35 @@ pub module CSRFile() {
     let pmpcfg_index = resize(PMPCfgIndex, rw.addr);
     let cycle = counter_value(state.reg_cycle);
     let instret = counter_value(state.reg_instret);
-    let tdata1 = tdata1_read(state.reg_bp[0], data.reg_bp[0].tmatch);
+    let tdata1 = tdata1_read(state.reg_bp[0]);
     let mut cfg_bytes = [PMPConfigBits; config::PMP_ENTRIES]();
     let mut entries = [pmp::PMP; config::PMP_ENTRIES]();
     comptime for i in 0..config::PMP_ENTRIES {
-        let lock = state.reg_pmp[i];
-        let entry = data.reg_pmp[i];
-        let a = lock.a;
-        cfg_bytes[i] = PMPConfigBits { r: entry.r, w: entry.w, x: entry.x, a, l: lock.l };
-        entries[i] = pmp_entry(lock, entry);
+        let e = state.reg_pmp[i];
+        cfg_bytes[i] = PMPConfigBits { l: e.l, a: e.a, x: e.x, w: e.w, r: e.r };
+        entries[i] = pmp_entry(e);
     }
     let cfg_words = reinterpret(UInt[config::XLEN * PMP_CFG_CSRS], cfg_bytes);
     let pmpcfg = reinterpret([config::XWord; PMP_CFG_CSRS], cfg_words);
-    let pmpaddr = b::select_or(data.reg_pmp, pmp_index, PMPData()).addr;
+    let pmpaddr = b::select_or(state.reg_pmp, pmp_index, PMPEntry()).addr;
     let rdata: config::XWord = match (address) {
         CSRAddress::Mstatus => mstatus_read(st),
         CSRAddress::Misa => state.reg_misa,
-        CSRAddress::Mie => data.reg_mie,
+        CSRAddress::Mie => state.reg_mie,
         CSRAddress::Mtvec => tvec,
         CSRAddress::Mcountinhibit => resize(config::XWord, state.reg_mcountinhibit),
-        CSRAddress::Mscratch => data.reg_mscratch,
-        CSRAddress::Mepc => read_epc(state.reg_misa, data.reg_mepc),
+        CSRAddress::Mscratch => state.reg_mscratch,
+        CSRAddress::Mepc => read_epc(state.reg_misa, state.reg_mepc),
         CSRAddress::Mcause => state.reg_mcause,
-        CSRAddress::Mtval => data.reg_mtval,
+        CSRAddress::Mtval => state.reg_mtval,
         CSRAddress::Mip => mip,
         CSRAddress::Pmpcfg0 => b::select_or(pmpcfg, pmpcfg_index, 0),
         CSRAddress::Pmpaddr0 => resize(config::XWord, pmpaddr),
         CSRAddress::Tdata1 => tdata1,
-        CSRAddress::Tdata2 => data.reg_bp[0].address,
+        CSRAddress::Tdata2 => state.reg_bp[0].address,
         CSRAddress::Dcsr => dcsr_read(state.reg_dcsr),
-        CSRAddress::Dpc => read_epc(state.reg_misa, data.reg_dpc),
-        CSRAddress::Dscratch0 => data.reg_dscratch0,
+        CSRAddress::Dpc => read_epc(state.reg_misa, state.reg_dpc),
+        CSRAddress::Dscratch0 => state.reg_dscratch0,
         CSRAddress::Chicken => state.reg_custom,
         CSRAddress::Mcycle | CSRAddress::Cycle => cycle[31:0],
         CSRAddress::Mcycleh | CSRAddress::Cycleh => cycle[63:32],
@@ -1307,7 +1288,7 @@ pub module CSRFile() {
     }
 
     let tval = if (insn_break) { epc } else { exception.data.tval };
-    let debug_cause = if (data.reg_single_stepped) {
+    let debug_cause = if (state.reg_single_stepped) {
         DebugCause::Step
     } else if (cause_debug_int) {
         DebugCause::HaltRequest
@@ -1323,7 +1304,7 @@ pub module CSRFile() {
 
     // The next state: a trap, a return, the events of each cycle, a write of a CSR, and a set of
     // the chicken bits from outside the core. Each step wins over the steps before it.
-    let s = CSRs(state, data);
+    let s = state;
     let taken = CoreException { cause, tval, gva: exception.data.gva };
     let trapped = if (machine_trap) { take_trap(s, s, taken, epc) } else { s };
     let entered = if (debug_entry) { enter_debug(s, trapped, debug_cause, epc) } else { trapped };
@@ -1335,8 +1316,7 @@ pub module CSRFile() {
     let csr = if (write.valid) { written } else { events };
     let chicken = custom_csrs_back[0];
     let next = if (chicken.set) { set_chicken(csr, chicken.sdata) } else { csr };
-    state := next.state;
-    data := next.data;
+    state := next;
 
     // The outputs.
     rw_rdata := rdata;
@@ -1351,7 +1331,7 @@ pub module CSRFile() {
     inhibit_cycle := mcountinhibit_read(state.reg_mcountinhibit).cy;
     csrw_counter := if (write.valid && counter_csr) { onehot } else { 0 };
     let blocked = state.reg_debug || cease;
-    let interrupt_valid = ((any && !stepping) || data.reg_single_stepped) && !blocked;
+    let interrupt_valid = ((any && !stepping) || state.reg_single_stepped) && !blocked;
     let interrupt_cause = reinterpret(config::XWord,
         McauseBits { code: which, interrupt: true, ..McauseBits() });
     interrupt := b::Valid[config::XWord](interrupt_cause, interrupt_valid);
@@ -1367,7 +1347,7 @@ pub module CSRFile() {
     // The rounding mode of the FPU has no register without F, and it reads 0.
     fcsr_rm := 0;
     fiom := false;
-    bp := [breakpoint_of(state.reg_bp[0], data.reg_bp[0])];
+    bp := [breakpoint_of(state.reg_bp[0])];
     pmp := entries;
     let mut traces = [TracedInstruction; config::RETIRE_WIDTH]();
     comptime for i in 0..config::RETIRE_WIDTH {
