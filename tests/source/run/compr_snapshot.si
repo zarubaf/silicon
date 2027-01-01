@@ -1,0 +1,18 @@
+// A pass that reads a `let mut` local keeps the value that the local has at the end of the pass, also when a later
+// pass changes the local through a `mut` argument (ADR 0055). So the passes give 1, 2, and 3, not 3, 3, and 3.
+// TOP M()
+fn set_first(mut a: [Int; 2], k: Int) -> Int {
+    a[0] = k;
+    return k;
+}
+fn snapshots() -> Int {
+    let mut a = [0, 0];
+    let s = [comptime for i in 0..3 { if (set_first(a, i + 1) == i + 1) { a } else { a } }];
+    return s[0][0] * 100 + s[1][0] * 10 + s[2][0];
+}
+module M() domains() {
+    input k: Bool;
+    output y: UInt[8];
+    y := snapshots();
+}
+// STEP in=(k false) out=(y 123)
