@@ -82,6 +82,8 @@ The cost model:
   A block is a statement.
 - A `comptime for` charges its statement once, and the sum of the sizes of its two bounds for the range.
   Each iteration then charges the size of its loop value before it binds it, and its body block charges once.
+- An array comprehension (F90) charges as a `comptime for` with the same header.
+  Each pass charges 1 for its element in the place of the body block, and the join charges as the join of an array literal.
 - A call charges its expression node.
   The body block of the callee charges as a statement.
 - A type expression charges as an expression.
@@ -218,6 +220,7 @@ Each charge is known before its work, by the principle above:
   Each argument of a call, of an instance, of a type family, and of a struct use waits.
   The callee of a call that evaluates its callee waits too (section 5.6).
   Each element of a literal, the base of an index, and the lower bound of a `comptime for` wait too.
+  So do the lower bound and the value of each pass of an array comprehension (F90).
   The place of a `mut` actual or of an assignment target does not wait, because `S008` keeps its root unchanged in its window.
 - **Held roots.**
   A waiting result **holds** a local when it refers to a static value in that local.

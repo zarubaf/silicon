@@ -138,6 +138,7 @@ These rules apply to the text of sections H2 to H15:
 | F87 | Can a number literal group its digits? | Yes. A number literal can have one `_` between two digits of its radix, as in `0xFFFF_F000` and `1_000`. A `_` that no digit of the radix follows ends the number. Thus `1__0`, `1_`, `0xFF_`, `0x_FF`, and `0b1_2` keep their tokens and their `S001` of today. A separator does not change the value or the bound below 2^65536. The AST, the dump, and `Print` hold no separator. No code, no text, and no token kind is new. This departs from the v0.1 grammar (sections 1 and 10.3). |
 | F88 | Can the `else` arm of an `if` expression be the next `if`? | Yes. `if (a) { x } else if (b) { y } else { z }` gives the AST of `if (a) { x } else { if (b) { y } else { z } }`, so the dump, the fuel, and the core text are equal. The last `else` is not optional. A token after `else` that is not `{` and not `if` is `S001` `` expected `{` or `if` ``. The `else` of a `comptime if` stays a block, and its `S001` text names the block. Each parser reads a chain in a loop. No code is new. This departs from the v0.1 grammar (sections 1, 6.2, and 10.3). |
 | F89 | Can a `match` arm list patterns? | Yes. `A \| B => x` lists the patterns `A` and `B` with a `\|` between two. A list is part of the arm, so the AST of a pattern does not change, and an arm with one pattern keeps its dump. In a list of two or more patterns, `_` and a binder are `S001`, at the end of the list. Each pattern runs the arm checks of today, in list order, so a value twice is `S021`. The select of the arm is the `or` chain of the compares of its patterns, and the arm evaluates once. No code is new. This departs from the v0.1 grammar (sections 1, 5.4, 5.6, 6.2, 7.4, 10.3, and 11.1). |
+| F90 | Can an expression build an array from an expression for each index? | Yes. The array comprehension `[comptime for i in lo..hi { e }]` has the header of a `comptime for` statement and one expression as its body. It is the array literal of the values of its passes, in pass order, so the core IR of the values does not change. No pass gives `[]`, which waits for its type. A `for` after a `[` is `S001` with its own text. No code is new. This departs from the v0.1 grammar (sections 1, 5.1, 5.2, 5.4, 6.2, 10.3, and 11.1). |
 
 `doc/adr/0011-lean-reference-elaborator.md` gives the reasons for F1 to F3, F8, and F13.
 `doc/adr/0012-front-end-layer-order.md` gives the reasons for F11 and F12.
@@ -170,6 +171,7 @@ Issue #520 gives the reasons for F64 and F67.
 [ADR 0050](../adr/0050-literals-take-the-type-of-their-use-and-a-call-gives-a-width.md) gives the reasons for F87.
 [ADR 0053](../adr/0053-an-else-arm-can-be-the-next-if.md) gives the reasons for F88.
 [ADR 0054](../adr/0054-a-match-arm-can-list-patterns.md) gives the reasons for F89.
+[ADR 0055](../adr/0055-an-array-comprehension-builds-an-array-from-an-expression-for-each-index.md) gives the reasons for F90.
 
 ## H12. Slices
 
