@@ -5127,5 +5127,17 @@ def gen1 : String := "struct G(comptime N: Nat): UInt[8] { a[N:0]: UInt[N + 1] }
   "the bit 0 of `S` has no field; name it in a field, or write `_[0]` for a reserved bit"
 #guard (top layMod "M()" 180).startsWith "total 180"
 #guard (top layMod "M()" 179).startsWith "S015"
+/-!
+A bound of reserved bits resolves as a bound of a field, so an undeclared name is `S003`. A generic
+word runs the end check at its specialization. Each element of an array of layout records takes
+the `W` bits of its layout, the element 0 low.
+-/
+#guard lerr "UInt[8] { a[7:4]: UInt[4], _[3:Q] }" == "S003 1:42"
+def genW : String := "struct G(comptime N: Nat): UInt[N] { a[N - 1:1]: UInt[N - 1] }\n"
+#guard out genW "data_bits(G[4])" == "S021 1:28"
+#guard msg genW "data_bits(G[4])" ==
+  "the bit 0 of `G` has no field; name it in a field, or write `_[0]` for a reserved bit"
+#guard out nestL "reinterpret(UInt[8], [In { x: 1, y: true }, In { x: 2, y: false }])" ==
+  "(uint 8 133)"
 
 end Silicon.Source.Test.Eval
