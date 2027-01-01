@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+// A member of the package `rocket`. Each section names its upstream file of Rocket Chip
+// (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
+
+// `StoreGen`: a port of src/main/scala/rocket/AMOALU.scala (Apache-2.0 AND BSD-3-Clause).
+
+// The data of a store in each byte lane: the Chisel `StoreGen(size, 0, data, 4).data`.
+fn store_data(size: hellacache::Size, x: hellacache::Data) -> hellacache::Data {
+    let byte = x[7:0];
+    let half = x[15:0];
+    return match (size) {
+        0 => byte ## byte ## byte ## byte,
+        1 => half ## half,
+        _ => x,
+    };
+}
