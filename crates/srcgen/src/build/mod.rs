@@ -679,6 +679,9 @@ struct Builder {
     match_level: u32,
     /// Whether the builder draws many lists of patterns (`typed_lists`).
     many_lists: bool,
+    /// A test builds the program of a tape with no list.
+    #[cfg(test)]
+    lists_off: bool,
     consts: Vec<(String, STy, SExpr)>,
     fns: Vec<ComptimeFn>,
     structs: Vec<StructDef>,
@@ -836,6 +839,8 @@ impl Builder {
             binders: 0,
             match_level: 0,
             many_lists: false,
+            #[cfg(test)]
+            lists_off: false,
             consts: Vec::new(),
             fns: Vec::new(),
             structs: Vec::new(),
