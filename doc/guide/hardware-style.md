@@ -224,6 +224,25 @@ Before: `(word.pc & UPPER_PARCEL) != 0`, with `const UPPER_PARCEL: UInt[32] = 2;
 
 Give each variant of a code its upstream value as its tag. The tag is then the one place of the encoding, and a table that produces the code names the variant. Select on a function with a `match` over the variants.
 
+The variants with one result share one arm with a list of patterns. [`lib/rocket/hellacache.si`](../../lib/rocket/hellacache.si) selects the nine AMO commands in one list, on several lines with each `|` at the start of a line:
+
+```text
+fn is_amo(cmd: MemoryCommand) -> Bool {
+    return match (cmd) {
+        MemoryCommand::XaSwap
+            | MemoryCommand::XaAdd
+            | MemoryCommand::XaXor
+            | MemoryCommand::XaOr
+            | MemoryCommand::XaAnd
+            | MemoryCommand::XaMin
+            | MemoryCommand::XaMax
+            | MemoryCommand::XaMinu
+            | MemoryCommand::XaMaxu => true,
+        _ => false,
+    };
+}
+```
+
 Write each variant in PascalCase. Write an abbreviation in a variant as one word, also when upstream writes it in capitals. The constant `M_XSC` of Rocket Chip is the variant `Xsc`, and `IMM_SB` is `Sb`:
 
 ```text
