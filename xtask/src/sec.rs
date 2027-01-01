@@ -1336,12 +1336,6 @@ fn guard(
             subjects.insert(name.clone(), digest);
         }
     }
-    let below = |dir: &Path| {
-        let files = repo.files.iter().map(|f| f.path.clone());
-        files.filter(|f| f.starts_with(dir)).collect::<Vec<_>>()
-    };
-    let mut pinned = below(set);
-    pinned.retain(|f| *f != set.join(external::MANIFEST));
     if let Some(chain) = chain {
         match &chained {
             Some(key) => problems.extend(chain_problems(repo, chain, key, &built)?),
@@ -1351,7 +1345,6 @@ fn guard(
                 chain.pair
             )),
         }
-        pinned.extend(below(&chain.proof));
     }
     for (name, key) in edited {
         if !built.contains_key(&key) && chained.as_ref() != Some(&key) {
@@ -1362,7 +1355,7 @@ fn guard(
         }
     }
     let mut files = Vec::new();
-    for path in pinned {
+    for path in pinned(repo, set, chain.map(|c| c.proof.as_path())) {
         let bytes = std::fs::read(repo.root.join(&path))
             .with_context(|| format!("cannot read {}", path.display()))?;
         files.push((path, bytes));
@@ -1373,6 +1366,22 @@ fn guard(
         result,
     };
     Ok((found, problems))
+}
+
+/// The files that the record of the external set `set` of `repo` pins, in
+/// their order: each file of the set but its manifest, then each file of the
+/// directory `proof` of its chain, each group in the order of the paths.
+fn pinned(repo: &Repo, set: &Path, proof: Option<&Path>) -> Vec<PathBuf> {
+    let below = |dir: &Path| {
+        let files = repo.files.iter().map(|f| f.path.clone());
+        files.filter(|f| f.starts_with(dir)).collect::<Vec<_>>()
+    };
+    let mut pinned = below(set);
+    pinned.retain(|f| *f != set.join(external::MANIFEST));
+    if let Some(proof) = proof {
+        pinned.extend(below(proof));
+    }
+    pinned
 }
 
 /// The problems of the chain `chain`, whose pair has the subject `key`. Its
@@ -1859,6 +1868,36 @@ mod tests {
                 "the pair `mutant` of tests/sec/x: the edit of `a.si`: its `find` occurs 0 times, not once"
             ]
         );
+    }
+
+    #[test]
+    fn the_record_pins_the_files_of_the_set_and_of_the_proof() {
+        let files = [
+            "tests/sec/r/map.txt",
+            "tests/sec/r/pair.toml",
+            "tests/sec/x/a/map.txt",
+            "tests/sec/x/a/pair.toml",
+            "tests/sec/x/b/pair.toml",
+            "tests/sec/x/reference.toml",
+            "tests/sec/y/pair.toml",
+        ];
+        let files = files.map(|path| crate::repo::TrackedFile {
+            path: PathBuf::from(path),
+            is_symlink: false,
+            is_executable: false,
+        });
+        let repo = Repo::from_parts(PathBuf::from("/"), files.to_vec());
+        let set = Path::new("tests/sec/x");
+        let found = pinned(&repo, set, Some(Path::new("tests/sec/r")));
+        let expected = [
+            "tests/sec/x/a/map.txt",
+            "tests/sec/x/a/pair.toml",
+            "tests/sec/x/b/pair.toml",
+            "tests/sec/r/map.txt",
+            "tests/sec/r/pair.toml",
+        ];
+        assert_eq!(found, expected.map(PathBuf::from));
+        assert_eq!(pinned(&repo, set, None), expected[..3].iter().map(PathBuf::from).collect::<Vec<_>>());
     }
 
     #[test]
