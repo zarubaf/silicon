@@ -589,7 +589,7 @@ The scoreboard `sboard` holds the registers of the late writes. The decode stage
 | `Rocket` takes an external interrupt in WFI and returns with MRET. It replays a load and a store after a nack. It enters and leaves debug mode on a halt request | The vectors of [`core_trap.si`](../../tests/source/lib/rocket/core_trap.si), as above | CI |
 | The outputs of `Rocket` that the reference does not have. `no_resp` is correct for a load into x6 and into x0, a store with an offset, and an AMO. `keep_clock_enabled` is false while the front end holds a load invalid and while WFI stalls it. It comes from the decode stage. `dprv` is machine mode. This CSR file has no MPRV, so no vector separates `dprv` from `prv`. The status of `ptw` separates MIE from SIE, and the four custom CSRs have their values. The other new outputs of the data cache port are 0 | The vectors of [`core_ports.si`](../../tests/source/lib/rocket/core_ports.si), as above | CI |
 | `Rocket` with a guest page fault of the data cache, a release of the data cache, or a data cache with its clock off | Nothing. The pairs tie `dmem_back.s2_xcpt.gf_ld`, `gf_st`, `perf.release`, and `clock_enabled` to the values of the flat form, and the vectors give the same values | None |
-| The frozen form of `rocket_flat.si`, with the children of the package, is equal to the reference `Rocket` of `TinyRocketConfig`. So is the package `Rocket` | `just sec-chipyard`: the pairs `frozen` and `library` of `tests/sec/chipyard/` pass by `abc pdr` only, each child flat. In the runs of 2026-12-31 and 2027-01-01, `frozen` took 240 to 279 s, and `library` took 256 to 297 s. The time depends on the host, and it is near the engine limit of 300 s. `smtbmc yices` gives no proof in the time limit ([issue #978](https://github.com/zarubaf/silicon/issues/978)). The bits with no line are 158/0. The 7 mutant pairs of the core fail | With the reference only. The manifest `tests/sec/chipyard/reference.toml` holds the record of the last run. In CI, the guard fails when a subject, a map, or a pair file differs from that run ([issue #984](https://github.com/zarubaf/silicon/issues/984), [issue #1019](https://github.com/zarubaf/silicon/issues/1019)) |
+| The frozen form of `rocket_flat.si`, with the children of the package, is equal to the reference `Rocket` of `TinyRocketConfig`. So is the package `Rocket` | `just sec-chipyard`: the pairs `frozen` and `library` of `tests/sec/chipyard/` pass by `abc pdr` only. The children `ibuf`, `csr`, `bpu`, `alu`, and `div` are stand-ins by their own proofs: the pairs `ibuf`, `csr_core`, `breakpoint`, `alu`, and `muldiv` of the set. In the runs of 2027-01-01, on two host types, `frozen` took 22 to 42 s, and `library` took 20 to 38 s. With each child flat, they took up to 345 s, and `library` gave `UNKNOWN` on the slowest host type. `smtbmc yices` also proves both pairs with the stand-ins ([issue #978](https://github.com/zarubaf/silicon/issues/978)). The bits with no line are 142/0. The 7 mutant pairs of the core fail | With the reference only. The manifest `tests/sec/chipyard/reference.toml` holds the record of the last run. In CI, the guard fails when a subject, a map, or a pair file differs from that run ([issue #984](https://github.com/zarubaf/silicon/issues/984), [issue #1019](https://github.com/zarubaf/silicon/issues/1019)) |
 | The completion on its cubes, and `decode` elsewhere | The vectors of [`decode_completed.si`](../../tests/source/lib/rocket/decode_completed.si) in both front ends and in Verilator | CI |
 
 The first proof against the reference ran on the core text of commit `7871d8d4` (#832). The run at `cd354335` covers each change of the core between these two commits.
@@ -600,17 +600,17 @@ A change of `lib/rocket/` links to the reference through `rocket_records` and th
 
 | Child | Its own proof against its module of the reference | In context: `frozen` and `library` |
 | -- | -- | -- |
-| `CSRFile` | The pair `csr` of `just sec-chipyard`, with the two clocks tied | Yes, flat |
-| `IBuf` | The pair `ibuf` of `just sec-chipyard` | Yes, flat |
+| `CSRFile` | The pair `csr` of `just sec-chipyard`, with the two clocks tied. The pair `csr_core` with the inputs that the core gives it | Yes, a stand-in by `csr_core` |
+| `IBuf` | The pair `ibuf` of `just sec-chipyard` | Yes, a stand-in by `ibuf` |
 | `RVCExpander` | The pair `rvc` of `just sec-chipyard` | Yes, inside `ibuf` |
-| `MulDiv` | The pair `muldiv` of `just sec-chipyard` | Yes, flat |
-| `RocketALU` | The pair `alu` of `just sec-chipyard` | Yes, flat |
-| `BreakpointUnit` | The pair `breakpoint` of `just sec-chipyard` | Yes, flat |
+| `MulDiv` | The pair `muldiv` of `just sec-chipyard` | Yes, a stand-in by `muldiv` |
+| `RocketALU` | The pair `alu` of `just sec-chipyard` | Yes, a stand-in by `alu` |
+| `BreakpointUnit` | The pair `breakpoint` of `just sec-chipyard` | Yes, a stand-in by `breakpoint` |
 | The decode and `decode_completed` | None: the reference has no module of the decode. Its logic is inside `Rocket`, and `Rocket` has no child for it. In scratch, Yosys `sat` at `0cb3a489` and `82ae595f`. `decode_records` ties the package to the flat form | Yes, inside the core |
 | `PMPChecker` | The pair `pmp` of `just sec-chipyard`, against `PMPChecker_s2` | No: the core has no `PMPChecker` |
 | `HellaCacheArbiter` | The pair `arbiter` of `just sec-chipyard` | No: the core has `LLWBArbiter` |
 
-"In context" covers only the inputs that the core drives into the child, not the full interface of the child. Each child with a module of its own in the reference has a pair and a mutant pair in `tests/sec/chipyard/` ([issue #997](https://github.com/zarubaf/silicon/issues/997)). The decode has no such module, so only `frozen` and `library` cover it against the reference. The guard of the set builds the subject of each of these pairs. Thus a change of `pmp.si`, `arbiter.si`, or the module `RVCExpander` trips it too.
+"In context" covers only the inputs that the core drives into the child, not the full interface of the child. A stand-in takes the claim of its proof. The parent proves each input pin of the child and each tie of the proof. The proof makes the output pins equal. Each child with a module of its own in the reference has a pair and a mutant pair in `tests/sec/chipyard/` ([issue #997](https://github.com/zarubaf/silicon/issues/997)). The decode has no such module, so only `frozen` and `library` cover it against the reference. The guard of the set builds the subject of each of these pairs. Thus a change of `pmp.si`, `arbiter.si`, or the module `RVCExpander` trips it too.
 
 ## Tests
 
@@ -630,5 +630,4 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of the three fi
 - The time of `smtbmc yices` on the pairs of `Rocket` changes much for small changes of the structure ([issue #978](https://github.com/zarubaf/silicon/issues/978)).
 - The `TODO` lines of `core.si` name the gaps of the language that make its text longer: #785, #924, #936, and #954.
 - The vectors of `ibuf.si` and `arbiter.si` keep the flat names, and a wrapper maps them to the records.
-- In a proof against the reference, `csr` cannot be a stand-in of `Rocket` yet. The reference `CSRFile` has two clocks, and the port has one. 17 inputs and 123 outputs of the port have no partner in the reference (#801).
 - CI runs no pair of `Rocket` with the reference (#673). It checks only the guard of `tests/sec/chipyard/` and the edits of its mutants. After a change of `core.si`, the recorded lines of `library` and of the mutants of the core can be stale. Then the claim for the package `Rocket` rests on the chain through `rocket_records`. The vectors of the core check the end state of a program, not the cycle of each instruction.
