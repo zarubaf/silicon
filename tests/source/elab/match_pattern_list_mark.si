@@ -1,0 +1,13 @@
+// The scrutinee of a list gets its mark by the number of its compares, one for each pattern that is not
+// `_` (ADR 0054). Two compares read `s +% 1`, so it binds once to a temporary, and the select of the
+// arm is the `or` of the compares of the temporary.
+// TOP M()
+// CHECK: (let y$0t (bits 3) (add s (const 3 1)))
+// CHECK-NEXT: (let y$1t (bits 1) (or (icmp eq y$0t (const 3 0)) (icmp eq y$0t (const 3 1))))
+module M() domains() {
+    input s: UInt[3];
+    input a: UInt[8];
+    input b: UInt[8];
+    output y: UInt[8];
+    y := match (s +% 1) { 0 | 1 => a, _ => b };
+}
