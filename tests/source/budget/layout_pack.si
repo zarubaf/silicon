@@ -1,0 +1,16 @@
+// The exact fuel of a hardware pack and unpack of a layout record (ADR 0057). The reserved range is
+// one `const` node of the pack, which charges 1 (cost spec, `reinterpret` of hardware data). The
+// total succeeds, and one unit less gives `S015`, in both front ends; the Lean guard of `layMod`
+// pins the same 180.
+// FUEL 180
+// TOP M()
+struct S: UInt[8] { a[7:4]: UInt[4], _[3:1], b[0]: Bool }
+module M() {
+  input x: UInt[4];
+  input y: Bool;
+  input z: UInt[8];
+  output w: UInt[8];
+  output v: S;
+  w := reinterpret(UInt[8], S { a: x, b: y });
+  v := reinterpret(S, z);
+}

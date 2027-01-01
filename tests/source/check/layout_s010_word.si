@@ -1,0 +1,10 @@
+// S010 "Layout word type" (ADR 0057) at the word type.
+// TOP M()
+// expected-error S010 @+2
+// expected-message: the word type of `S` is `SInt[8]`; a layout record has a word type `UInt[W]`
+struct S: SInt[8] { a[7:0]: UInt[8] }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}

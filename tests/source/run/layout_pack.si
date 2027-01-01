@@ -1,0 +1,25 @@
+// A layout record (ADR 0057): the pack `w` puts each field at its range and the reserved bits at
+// 0, as the concatenation `h` of the parts in declaration order. The unpack `u` reads each field at
+// its range. `unpack(pack(s)) = s` (`rs`), and `pack(unpack(z))` is `z` with each reserved bit at 0
+// (`rt`). Each vector also holds the word as a literal.
+// TOP M()
+struct S: UInt[8] { a[7:4]: UInt[4], _[3:1], b[0]: Bool }
+module M() domains() {
+    input x: UInt[4];
+    input y: Bool;
+    input z: UInt[8];
+    output w: UInt[8];
+    output h: UInt[8];
+    output u: S;
+    output rt: UInt[8];
+    output rs: S;
+    w := reinterpret(UInt[8], S { a: x, b: y });
+    h := x ## UInt[3](0) ## y;
+    u := reinterpret(S, z);
+    rt := reinterpret(UInt[8], reinterpret(S, z));
+    rs := reinterpret(S, reinterpret(UInt[8], S { a: x, b: y }));
+}
+// STEP in=(x 0 y false z 0) out=(h 0 rs.a 0 rs.b false rt 0 u.a 0 u.b false w 0)
+// STEP in=(x 5 y true z 255) out=(h 81 rs.a 5 rs.b true rt 241 u.a 15 u.b true w 81)
+// STEP in=(x 15 y false z 90) out=(h 240 rs.a 15 rs.b false rt 80 u.a 5 u.b false w 240)
+// STEP in=(x 9 y true z 129) out=(h 145 rs.a 9 rs.b true rt 129 u.a 8 u.b true w 145)

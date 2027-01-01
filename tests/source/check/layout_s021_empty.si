@@ -1,0 +1,10 @@
+// S021 "Layout bit of no field" (ADR 0057) of a layout with no member.
+// TOP M()
+// expected-error S021 @+2
+// expected-message: the bit 7 of `S` has no field; name it in a field, or write `_[7]` for a reserved bit
+struct S: UInt[8] {}
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}

@@ -1,0 +1,10 @@
+// S003: a bound resolves in the scope of the struct, so an undeclared name is `S003` at the name.
+// TOP M()
+// expected-error S003 @+2
+// expected-message: `Q` is not declared
+struct S: UInt[8] { a[Q:0]: UInt[8] }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}

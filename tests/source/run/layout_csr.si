@@ -1,0 +1,60 @@
+// The RV32 `mstatus` and `mip` words of the privileged specification as layout records (ADR 0057),
+// from the high bit down. The unpack reads each field at its range, also the enum field `mpp`,
+// and the pack of the unpack is the word with each reserved bit at 0. The vectors hold the words
+// as literals; `0x1888` has MIE, MPIE, and MPP = 3.
+// TOP M()
+enum Priv: UInt[2] { U = 0, S = 1, M = 3 }
+struct MSTATUS: UInt[32] {
+    sd[31]: Bool,
+    _[30:23],
+    tsr[22]: Bool,
+    tw[21]: Bool,
+    tvm[20]: Bool,
+    mxr[19]: Bool,
+    sum[18]: Bool,
+    mprv[17]: Bool,
+    xs[16:15]: UInt[2],
+    fs[14:13]: UInt[2],
+    mpp[12:11]: Priv,
+    vs[10:9]: UInt[2],
+    spp[8]: Bool,
+    mpie[7]: Bool,
+    ube[6]: Bool,
+    spie[5]: Bool,
+    _[4],
+    mie[3]: Bool,
+    _[2],
+    sie[1]: Bool,
+    _[0],
+}
+struct MIP: UInt[32] {
+    _[31:12],
+    meip[11]: Bool,
+    _[10],
+    seip[9]: Bool,
+    _[8],
+    mtip[7]: Bool,
+    _[6],
+    stip[5]: Bool,
+    _[4],
+    msip[3]: Bool,
+    _[2],
+    ssip[1]: Bool,
+    _[0],
+}
+module M() domains() {
+    input z: UInt[32];
+    output s: MSTATUS;
+    output i: MIP;
+    output m: UInt[32];
+    output p: UInt[32];
+    s := reinterpret(MSTATUS, z);
+    i := reinterpret(MIP, z);
+    m := reinterpret(UInt[32], reinterpret(MSTATUS, z));
+    p := reinterpret(UInt[32], reinterpret(MIP, z));
+}
+// STEP in=(z 0) out=(i.meip false i.seip false i.mtip false i.stip false i.msip false i.ssip false m 0 p 0 s.sd false s.tsr false s.tw false s.tvm false s.mxr false s.sum false s.mprv false s.xs 0 s.fs 0 s.mpp.tag 0 s.vs 0 s.spp false s.mpie false s.ube false s.spie false s.mie false s.sie false)
+// STEP in=(z 4294967295) out=(i.meip true i.seip true i.mtip true i.stip true i.msip true i.ssip true m 2155872234 p 2730 s.sd true s.tsr true s.tw true s.tvm true s.mxr true s.sum true s.mprv true s.xs 3 s.fs 3 s.mpp.tag 3 s.vs 3 s.spp true s.mpie true s.ube true s.spie true s.mie true s.sie true)
+// STEP in=(z 6280) out=(i.meip true i.seip false i.mtip true i.stip false i.msip true i.ssip false m 6280 p 2184 s.sd false s.tsr false s.tw false s.tvm false s.mxr false s.sum false s.mprv false s.xs 0 s.fs 0 s.mpp.tag 3 s.vs 0 s.spp false s.mpie true s.ube false s.spie false s.mie true s.sie false)
+// STEP in=(z 2147883008) out=(i.meip true i.seip false i.mtip false i.stip false i.msip false i.ssip false m 2147883008 p 2048 s.sd true s.tsr false s.tw false s.tvm false s.mxr false s.sum true s.mprv true s.xs 0 s.fs 0 s.mpp.tag 3 s.vs 0 s.spp false s.mpie false s.ube false s.spie false s.mie false s.sie false)
+// STEP in=(z 2779096485) out=(i.meip false i.seip false i.mtip true i.stip true i.msip false i.ssip false m 2149950880 p 160 s.sd true s.tsr false s.tw true s.tvm false s.mxr false s.sum true s.mprv false s.xs 3 s.fs 1 s.mpp.tag 0 s.vs 2 s.spp true s.mpie true s.ube false s.spie true s.mie false s.sie false)

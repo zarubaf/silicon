@@ -1,0 +1,10 @@
+// S010 "Layout field type" (ADR 0057) at the type of the field.
+// TOP M()
+// expected-error S010 @+2
+// expected-message: a field of a layout record needs a hardware data type, not `Int`; give the field a type of `8` bits
+struct S: UInt[8] { a[7:0]: Int }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}

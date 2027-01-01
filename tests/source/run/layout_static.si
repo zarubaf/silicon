@@ -1,0 +1,25 @@
+// A static unpack of a layout record reads each field at its range (ADR 0057). The `SInt` field
+// `d` keeps its sign, and the enum field `p` keeps its code, also the code 2 that no variant
+// declares, as `reinterpret(Priv, b)` does. `A` is `0xB9`: `d` is -5, `p` has the code 2, and `f`
+// is true. `B` is `0xF6`: `d` is -1, `p` is `S`, the reserved bit 1 is 1, and `f` is false, so its
+// pack `e` is `0xF4`. The unpack `u` of the input reads the same fields in hardware.
+// TOP M()
+enum Priv: UInt[2] { U = 0, S = 1, M = 3 }
+struct L: UInt[8] { d[7:4]: SInt[4], p[3:2]: Priv, _[1], f[0]: Bool }
+const A: L = reinterpret(L, UInt[8](0xB9));
+const B: L = reinterpret(L, UInt[8](0xF6));
+module M() domains() {
+    input z: UInt[8];
+    output a: L;
+    output b: L;
+    output c: UInt[8];
+    output e: UInt[8];
+    output u: L;
+    a := A;
+    b := B;
+    c := reinterpret(UInt[8], A);
+    e := reinterpret(UInt[8], B);
+    u := reinterpret(L, z);
+}
+// STEP in=(z 185) out=(a.d -5 a.p.tag 2 a.f true b.d -1 b.p.tag 1 b.f false c 185 e 244 u.d -5 u.p.tag 2 u.f true)
+// STEP in=(z 246) out=(a.d -5 a.p.tag 2 a.f true b.d -1 b.p.tag 1 b.f false c 185 e 244 u.d -1 u.p.tag 1 u.f false)

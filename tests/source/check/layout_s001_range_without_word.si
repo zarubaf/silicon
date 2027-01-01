@@ -1,0 +1,10 @@
+// S001 "Range without a word type" (ADR 0057) at the name of the member.
+// TOP M()
+// expected-error S001 @+2
+// expected-message: the field `b` states its bits, but the struct `S` has no word type; write `struct S: UInt[W]`
+struct S { a: Bool, b[0]: Bool }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}
