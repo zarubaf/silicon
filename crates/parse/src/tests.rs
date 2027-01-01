@@ -1926,7 +1926,8 @@ fn struct_and_alias_items_keep_their_positions() {
                 pos: p,
                 name,
                 params,
-                fields,
+                word: None,
+                members,
             },
             Item::Alias {
                 pos: q,
@@ -1943,8 +1944,8 @@ fn struct_and_alias_items_keep_their_positions() {
         (pos(1, 1), pos(1, 8), pos(1, 10))
     );
     assert_eq!(
-        (params[0].name.pos, fields[0].name.pos),
-        (pos(1, 19), pos(2, 3))
+        (params[0].name.pos, members[0].field().map(|f| f.name.pos)),
+        (pos(1, 19), Some(pos(2, 3)))
     );
     assert_eq!((*q, alias.pos), (pos(4, 1), pos(4, 6)));
     let none = parse("struct P {} struct Q() {}");

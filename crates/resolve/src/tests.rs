@@ -3,7 +3,8 @@ use crate::{
     Code, Decl, Failed, Kind, Prelude, Resolved, Target, VariantRef, Workspace, resolve_files,
 };
 use parse::ast::{
-    Expr, FnParam, Ident, Item, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt, TypeExpr,
+    Expr, FnParam, Ident, Item, Member, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt,
+    TypeExpr,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -57,12 +58,12 @@ impl Ids {
                 Item::Struct {
                     name,
                     params,
-                    fields,
+                    members,
                     ..
                 } => {
                     ids.ident(name);
                     ids.params(params);
-                    for field in fields {
+                    for field in members.iter().filter_map(Member::field) {
                         ids.ident(&field.name);
                         ids.ty(&field.ty);
                     }
@@ -1668,9 +1669,13 @@ fn response_item(r: &Resolved) -> Option<&Item> {
 /// The targets of the names of the prelude struct item, by their node ids: the name, the
 /// parameter `T`, its type, the type of `data`, and the type of `valid`.
 fn response_targets(r: &Resolved) -> [Option<Target>; 4] {
-    let Some(Item::Struct { params, fields, .. }) = response_item(r) else {
+    let Some(Item::Struct {
+        params, members, ..
+    }) = response_item(r)
+    else {
         panic!("the first prelude item is the prelude struct");
     };
+    let fields: Vec<_> = members.iter().filter_map(Member::field).collect();
     let ty = |t: &TypeExpr| match t {
         TypeExpr::Name { id, .. } => r.target(*id),
         _ => panic!("a type name"),
@@ -1710,9 +1715,10 @@ fn the_field_types_of_the_prelude_structs_never_go_through_the_item_scope() {
     };
     let info = r.target(info.id);
     assert_ne!(info, r.item("FieldInfo").map(Target::Decl));
-    let Item::Struct { fields, .. } = item("TypeInfo") else {
+    let Item::Struct { members, .. } = item("TypeInfo") else {
         panic!("a struct");
     };
+    let fields: Vec<_> = members.iter().filter_map(Member::field).collect();
     assert_eq!(fields.len(), 6);
     let TypeExpr::Name { id, .. } = &fields[0].ty else {
         panic!("a type name");
