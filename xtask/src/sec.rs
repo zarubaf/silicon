@@ -1209,21 +1209,16 @@ pub fn run(repo: &Repo, external: Option<PathBuf>) -> Result<Vec<String>> {
     for set in &sets {
         let (_, found) = set_pairs(repo, set);
         problems.extend(found);
-        let manifest = read_manifest(repo, set)?;
-        let digest = guard(repo, &silicon, work.path(), set, &manifest.record)?;
+        let record = read_record(repo, set)?;
+        let digest = guard(repo, &silicon, work.path(), set, &record)?;
         println!(
             "sec: the guard of {}: the subject of `{}` has the SHA-256 {digest}",
             set.display(),
-            manifest.record.pair
+            record.pair
         );
         let listed = repo.read(&paths::external_inventory(set))?;
         let listed: Vec<String> = listed.lines().map(str::to_owned).collect();
-        problems.extend(external::stale(
-            set,
-            &manifest.record,
-            &digest,
-            &summary(&listed),
-        ));
+        problems.extend(external::stale(set, &record, &digest, &summary(&listed)));
     }
     Ok(problems)
 }
@@ -1259,6 +1254,13 @@ fn read_manifest(repo: &Repo, set: &Path) -> Result<external::Manifest> {
     let path = set.join(external::MANIFEST);
     external::manifest(&repo.read(&path)?)
         .with_context(|| format!("the manifest {}", path.display()))
+}
+
+/// The record of the last run of the external set `set` of `repo`.
+fn read_record(repo: &Repo, set: &Path) -> Result<external::Record> {
+    let path = set.join(external::MANIFEST);
+    external::record(&repo.read(&path)?)
+        .with_context(|| format!("the record of the last run in {}", path.display()))
 }
 
 /// The digest of the Verilog of the subject of the guard pair of the record
@@ -1333,7 +1335,8 @@ fn run_external(repo: &Repo, set: &Path) -> Result<Vec<String>> {
         inventory.display()
     );
     let problems = audit(&repo.read(&inventory)?, &lines);
-    let digest = guard(repo, &silicon, work.path(), set, &manifest.record)?;
+    let record = read_record(repo, set)?;
+    let digest = guard(repo, &silicon, work.path(), set, &record)?;
     // The record of the run, for the table `run` of the manifest.
     let head = crate::repo::git(&repo.root, &["rev-parse", "HEAD"])?;
     let changed = crate::repo::git(
@@ -1347,7 +1350,7 @@ fn run_external(repo: &Repo, set: &Path) -> Result<Vec<String>> {
         set.join(external::MANIFEST).display(),
         String::from_utf8_lossy(&date).trim(),
         String::from_utf8_lossy(&head).trim(),
-        manifest.record.pair,
+        record.pair,
     );
     Ok(problems)
 }
