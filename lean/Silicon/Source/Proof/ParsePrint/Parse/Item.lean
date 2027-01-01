@@ -555,89 +555,97 @@ theorem Runs.externItem (p : Pos) (n : Ident) (ds : Option (List Ident)) (kp : P
     exact Runs.idx (by omega) (Runs.externTail p n (some ds) kp k b hb hx ctx _ f R start id hid
       (some ds') (by simp [hds']) w5 (by omega) (by omega))
 
-/-! `fields` reads the fields of a struct after its `{`, up to its `}`. -/
-theorem Runs.fields (fs : List StructField)
-    (hp : fs.all (fun f => validName f.name.name && f.ty.printable) = true) :
-    ∀ (ctx : Ctx) (i f : Nat) (R : List Kind) (acc : List StructField),
-    Win ctx.input i (fs.flatMap StructField.toks ++ .symbol "}" :: R) →
-    4 * (fs.flatMap StructField.toks).length + 1 ≤ f →
-    (fs.flatMap StructField.toks).length ≤ ctx.depth →
-    Runs (fields f acc) ctx i (i + (fs.flatMap StructField.toks).length + 1)
-      (fun r => ∃ ms, r = acc.reverse ++ ms ∧
-        ms.map StructField.erase = fs.map StructField.erase) := by
-  induction fs with
+/-! `members` reads the members of a struct after its `{`, up to its `}`. -/
+theorem Runs.members (ms : List Member) (hp : ms.all Member.printable = true) :
+    ∀ (ctx : Ctx) (i f : Nat) (R : List Kind) (acc : List Member),
+    Win ctx.input i (ms.flatMap Member.toks ++ .symbol "}" :: R) →
+    4 * (ms.flatMap Member.toks).length + 1 ≤ f →
+    (ms.flatMap Member.toks).length ≤ ctx.depth →
+    Runs (members f acc) ctx i (i + (ms.flatMap Member.toks).length + 1)
+      (fun r => ∃ ns, r = acc.reverse ++ ns ∧ ns.map Member.erase = ms.map Member.erase) := by
+  induction ms with
   | nil =>
     intro ctx i f R acc hw hf _
     simp only [List.flatMap_nil, List.nil_append, List.length_nil] at hw hf ⊢
     obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
-    rw [Parse.fields]
+    rw [Parse.members]
     refine Runs.bind (Runs.acceptSym_true hw.head) fun b hb => ?_
     subst b
     exact Runs.pure ⟨[], by simp, rfl⟩
   | cons x xs ih =>
     intro ctx i f R acc hw hf hd
     simp only [List.all_cons, Bool.and_eq_true] at hp
-    obtain ⟨⟨hn, hty⟩, hxs⟩ := hp
-    have e : (x :: xs).flatMap StructField.toks ++ .symbol "}" :: R = .ident x.name.name ::
-        .symbol ":" :: (x.ty.toks ++ .symbol "," ::
-        (xs.flatMap StructField.toks ++ .symbol "}" :: R)) := by
-      simp [StructField.toks]
-    have hT : ((x :: xs).flatMap StructField.toks).length =
-        x.ty.toks.length + (xs.flatMap StructField.toks).length + 3 := by
-      simp [StructField.toks]; omega
+    obtain ⟨hx, hxs⟩ := hp
+    cases x with
+    | reserved => simp [Member.printable] at hx
+    | field g =>
+    obtain ⟨n, r, t⟩ := g
+    simp only [Member.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at hx
+    obtain ⟨⟨hn, hr⟩, hty⟩ := hx
+    subst hr
+    have e : (Member.field ⟨n, none, t⟩ :: xs).flatMap Member.toks ++ .symbol "}" :: R =
+        .ident n.name :: .symbol ":" :: (t.toks ++ .symbol "," ::
+        (xs.flatMap Member.toks ++ .symbol "}" :: R)) := by
+      simp [Member.toks, StructField.toks]
+    have hT : ((Member.field ⟨n, none, t⟩ :: xs).flatMap Member.toks).length =
+        t.toks.length + (xs.flatMap Member.toks).length + 3 := by
+      simp [Member.toks, StructField.toks]; omega
     rw [e] at hw
     rw [hT] at hf hd ⊢
     obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
-    rw [Parse.fields]
+    rw [Parse.members]
     refine Runs.bind (Runs.acceptSym_false (by rw [hw.head]; simp)) fun b hb => ?_
     subst b
     reduce_checks
     refine Runs.bind (Runs.ident hw.head) fun id hid => ?_
-    refine Runs.bind (Runs.typeAnnotation x.ty hty ctx _ f _ _ hw.tail (by decide) (by omega)
+    refine Runs.bind (Runs.typeAnnotation t hty ctx _ f _ _ hw.tail (by decide) (by omega)
       (by omega)) fun ty' hty' => ?_
     have w := hw.tail.tail.drop
     refine Runs.bind (Runs.acceptSym_false (by rw [w.head]; decide)) fun b hb => ?_
     subst b
     reduce_checks
     refine Runs.listComma_bind w.head ?_
-    refine Runs.idx (by omega) (Runs.mono (ih hxs ctx _ f R (⟨id, ty'⟩ :: acc) w.tail
-      (by omega) (by omega)) ?_)
-    rintro r ⟨ms, rfl, hms⟩
-    refine ⟨⟨id, ty'⟩ :: ms, by simp, ?_⟩
-    simp [hms, StructField.erase, Ident.erase_of_name (b := x.name) hid, hty']
+    refine Runs.idx (by omega) (Runs.mono (ih hxs ctx _ f R (.field ⟨id, none, ty'⟩ :: acc)
+      w.tail (by omega) (by omega)) ?_)
+    rintro r ⟨ns, rfl, hns⟩
+    refine ⟨.field ⟨id, none, ty'⟩ :: ns, by simp, ?_⟩
+    simp [hns, Member.erase, StructField.erase, Ident.erase_of_name (b := n) hid, hty']
 
-theorem Runs.structItem (p : Pos) (n : Ident) (ps : List Param) (fs : List StructField)
-    (hp : (Item.struct p n ps fs).printable = true) (ctx : Ctx) (i f : Nat) (R : List Kind)
-    (start : Pos) (hw : Win ctx.input i ((Item.struct p n ps fs).toks ++ R))
-    (hf : 4 * (Item.struct p n ps fs).toks.length + 5 ≤ f)
-    (hd : (Item.struct p n ps fs).toks.length ≤ ctx.depth) :
-    Runs (structItem f start) ctx i (i + (Item.struct p n ps fs).toks.length)
-      (fun it => it.erase = (Item.struct p n ps fs).erase) := by
-  simp only [Item.printable, Bool.and_eq_true] at hp
-  obtain ⟨⟨hn, hps⟩, hfs⟩ := hp
+theorem Runs.structItem (p : Pos) (n : Ident) (ps : List Param) (w : Option TypeExpr)
+    (ms : List Member)
+    (hp : (Item.struct p n ps w ms).printable = true) (ctx : Ctx) (i f : Nat) (R : List Kind)
+    (start : Pos) (hw : Win ctx.input i ((Item.struct p n ps w ms).toks ++ R))
+    (hf : 4 * (Item.struct p n ps w ms).toks.length + 5 ≤ f)
+    (hd : (Item.struct p n ps w ms).toks.length ≤ ctx.depth) :
+    Runs (structItem f start) ctx i (i + (Item.struct p n ps w ms).toks.length)
+      (fun it => it.erase = (Item.struct p n ps w ms).erase) := by
+  simp only [Item.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at hp
+  obtain ⟨⟨⟨hn, hps⟩, hw0⟩, hms⟩ := hp
+  subst hw0
   unfold Parse.structItem
-  have body : ∀ (j : Nat) (ms : List Param), ms.map Param.erase = ps.map Param.erase →
-      Win ctx.input j (.symbol "{" :: (fs.flatMap StructField.toks ++ .symbol "}" :: R)) →
+  have body : ∀ (j : Nat) (qs : List Param), qs.map Param.erase = ps.map Param.erase →
+      Win ctx.input j (.symbol "{" :: (ms.flatMap Member.toks ++ .symbol "}" :: R)) →
       i ≤ j →
-      j + (fs.flatMap StructField.toks).length + 2 = i + (Item.struct p n ps fs).toks.length →
+      j + (ms.flatMap Member.toks).length + 2 = i + (Item.struct p n ps none ms).toks.length →
       ∀ id : Ident, id.name = n.name →
-      Runs (Parse.sym "{" >>= fun _ => Parse.fields f [] >>= fun fs' =>
-          (Pure.pure (Item.struct start id ms fs') : P Item)) ctx j
-        (i + (Item.struct p n ps fs).toks.length)
-        (fun it => it.erase = (Item.struct p n ps fs).erase) := by
-    intro j ms hms w hij hj id hid
+      Runs (Parse.sym "{" >>= fun _ => Parse.members f [] >>= fun ms' =>
+          (Pure.pure (Item.struct start id qs none ms') : P Item)) ctx j
+        (i + (Item.struct p n ps none ms).toks.length)
+        (fun it => it.erase = (Item.struct p n ps none ms).erase) := by
+    intro j qs hqs w hij hj id hid
     refine Runs.sym_bind w.head ?_
-    refine Runs.bind (Runs.fields fs hfs ctx _ f R [] w.tail (by omega) (by omega))
-      fun fs' hfs' => ?_
-    obtain ⟨ms', rfl, hms'⟩ := hfs'
+    refine Runs.bind (Runs.members ms hms ctx _ f R [] w.tail (by omega) (by omega))
+      fun ms' hms' => ?_
+    obtain ⟨ns, rfl, hns⟩ := hms'
     refine Runs.idx (by omega) (Runs.pure ?_)
-    simp [Item.erase, Ident.erase_of_name (b := n) hid, hms, hms']
+    simp [Item.erase, Ident.erase_of_name (b := n) hid, hqs, hns]
   cases ps with
   | nil =>
-    have e : (Item.struct p n [] fs).toks ++ R = .keyword "struct" :: .ident n.name ::
-        .symbol "{" :: (fs.flatMap StructField.toks ++ .symbol "}" :: R) := by
+    have e : (Item.struct p n [] none ms).toks ++ R = .keyword "struct" :: .ident n.name ::
+        .symbol "{" :: (ms.flatMap Member.toks ++ .symbol "}" :: R) := by
       simp [Item.toks]
-    have hT : (Item.struct p n [] fs).toks.length = (fs.flatMap StructField.toks).length + 4 := by
+    have hT : (Item.struct p n [] none ms).toks.length =
+        (ms.flatMap Member.toks).length + 4 := by
       simp [Item.toks]
     rw [e] at hw
     refine Runs.kw_bind hw.head ?_
@@ -646,16 +654,16 @@ theorem Runs.structItem (p : Pos) (n : Ident) (ps : List Param) (fs : List Struc
     refine Runs.bind (Runs.acceptSym_false (by rw [w.head]; decide)) fun b hb => ?_
     subst b
     reduce_checks
-    refine Runs.bind (Runs.pure (Q := (· = [])) rfl) fun ms hms => ?_
-    subst ms
+    refine Runs.bind (Runs.pure (Q := (· = [])) rfl) fun qs hqs => ?_
+    subst qs
     exact body _ [] rfl w (by omega) (by rw [hT]; omega) id hid
   | cons q qs =>
-    have e : (Item.struct p n (q :: qs) fs).toks ++ R = .keyword "struct" :: .ident n.name ::
+    have e : (Item.struct p n (q :: qs) none ms).toks ++ R = .keyword "struct" :: .ident n.name ::
         .symbol "(" :: (argToks ((q :: qs).map Param.toks) ++ .symbol ")" ::
-        .symbol "{" :: (fs.flatMap StructField.toks ++ .symbol "}" :: R)) := by
+        .symbol "{" :: (ms.flatMap Member.toks ++ .symbol "}" :: R)) := by
       simp [Item.toks]
-    have hT : (Item.struct p n (q :: qs) fs).toks.length =
-        (argToks ((q :: qs).map Param.toks)).length + (fs.flatMap StructField.toks).length +
+    have hT : (Item.struct p n (q :: qs) none ms).toks.length =
+        (argToks ((q :: qs).map Param.toks)).length + (ms.flatMap Member.toks).length +
           6 := by
       simp [Item.toks]; omega
     rw [e] at hw
@@ -668,8 +676,8 @@ theorem Runs.structItem (p : Pos) (n : Ident) (ps : List Param) (fs : List Struc
     reduce_checks
     refine Runs.bind (Runs.params true (q :: qs) ctx _ f _ [] hps w.tail (by omega) (by omega))
       fun ps' hps' => ?_
-    obtain ⟨ms, rfl, hms⟩ := hps'
-    exact body _ _ (by simpa using hms) w.tail.drop.tail (by omega) (by rw [hT]; omega) id hid
+    obtain ⟨rs, rfl, hrs⟩ := hps'
+    exact body _ _ (by simpa using hrs) w.tail.drop.tail (by omega) (by rw [hT]; omega) id hid
 
 /-! `payload` reads the payload types of a variant after its `(`, up to its `)`. -/
 theorem Runs.payload (ts : List TypeExpr) : ∀ (ctx : Ctx) (i f : Nat) (R : List Kind)
@@ -869,11 +877,11 @@ theorem Runs.declItem (it : Item) (hpl : it.plain = true) (hp : it.printable = t
     refine Runs.peek_bind ?_
     simp only [hk]
     exact Runs.enumItem p n ty vs hp ctx i f R _ hw hf hd
-  | struct p n ps fs =>
+  | struct p n ps w ms =>
     have hk : (tokenAt ctx.input i).kind = .keyword "struct" := hw.head' (by simp [Item.toks])
     refine Runs.peek_bind ?_
     simp only [hk]
-    exact Runs.structItem p n ps fs hp ctx i f R _ hw hf hd
+    exact Runs.structItem p n ps w ms hp ctx i f R _ hw hf hd
   | alias p n ty =>
     simp only [Item.printable, Bool.and_eq_true] at hp
     have e : (Item.alias p n ty).toks ++ R = .keyword "type" :: .ident n.name ::

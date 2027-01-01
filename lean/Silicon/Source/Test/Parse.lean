@@ -816,7 +816,7 @@ struct without parentheses and a struct with `()` have no parameters. A `,` can 
 #guard dump "fn f() -> T { type A = T; }" ==
   "(fn false \"f\" () (name \"T\") ((alias \"A\" (name \"T\"))))\n"
 #guard match parseSource defaultSyntaxDepth "struct P(comptime W: Nat) {\n  a: T,\n}" with
-  | .ok [.struct p n [q] [f]] =>
+  | .ok [.struct p n [q] none [.field f]] =>
     p == Pos.root 1 1 && n.pos == Pos.root 1 8 && q.pos == Pos.root 1 10 &&
       q.name.pos == Pos.root 1 19 && f.name.pos == Pos.root 2 3
   | _ => false
@@ -1214,9 +1214,9 @@ def tupT (ts : List TypeExpr) : TypeExpr := .tuple p ts
 #guard constRoundtrip (.arrayType p (.array p (uint (n 8)) (n 2)) (bin .add (v "N") (n 1)))
 #guard constRoundtrip (.call p (.arrayType p (tupT [t "T", .unit p]) (n 4)) [])
 #guard constRoundtrip (.array p [.arrayType p (.index p (tupT [t "T"]) [n 1]) (n 0)])
-#guard roundtrip [.struct p (nm "P") [⟨p, .comptime, nm "W", t "Nat"⟩]
-    [⟨nm "a", uint (v "W")⟩, ⟨nm "b", .array p (t "Bool") (n 2)⟩],
-  .struct p (nm "Q") [] [], .alias p (nm "A") (tupT [t "T"]),
+#guard roundtrip [.struct p (nm "P") [⟨p, .comptime, nm "W", t "Nat"⟩] none
+    [.field ⟨nm "a", none, uint (v "W")⟩, .field ⟨nm "b", none, .array p (t "Bool") (n 2)⟩],
+  .struct p (nm "Q") [] none [], .alias p (nm "A") (tupT [t "T"]),
   .fn p false (nm "f") [] (t "T") [.alias p (nm "B") (.array p (t "A") (n 3))]]
 #guard fnRoundtrip [.assign p (.index p (v "a") [n 0]) (n 1),
   .connect p (.select p (.field p (v "u") (nm "d")) p 1) (v "x"),

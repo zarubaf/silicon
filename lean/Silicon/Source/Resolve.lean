@@ -1855,9 +1855,9 @@ def item : Source.Item → M Item
     return .fn p c n ps r (← bodyStmts b)
   | .module p n ps ds a b => moduleItem p n ps ds b none a
   | .extern p n ds kp k b => moduleItem p n [] ds b (some { pos := kp, key := k }) none
-  | .struct p n ps fs => body do
+  | .struct p n ps _ ms => body do
     let ps ← ps.mapM param
-    return .struct p n ps (← fields fs) false
+    return .struct p n ps (← fields (Member.fields ms)) false
   | .alias p n t => return .alias p n (← typeExpr t)
   | .enum p n t vs => do
     let t ← typeExpr t

@@ -169,7 +169,14 @@ def Stmt.erase : Stmt → Stmt
 
 def Param.erase (p : Param) : Param := ⟨Pos.zero, p.mode, p.name.erase, p.ty.erase⟩
 
-def StructField.erase (f : StructField) : StructField := ⟨f.name.erase, f.ty.erase⟩
+def BitRange.erase (r : BitRange) : BitRange := ⟨r.hi.erase, r.lo.map Expr.erase⟩
+
+def StructField.erase (f : StructField) : StructField :=
+  ⟨f.name.erase, f.range.map BitRange.erase, f.ty.erase⟩
+
+def Member.erase : Member → Member
+  | .field f => .field f.erase
+  | .reserved _ r => .reserved Pos.zero r.erase
 
 def Variant.erase (v : Variant) : Variant :=
   ⟨v.name.erase, v.payload.map TypeExpr.erase, v.tag.erase⟩
@@ -187,7 +194,8 @@ def Item.erase : Item → Item
       (a.map Attachment.erase) (b.map Stmt.erase)
   | .extern _ n ds _ k b =>
     .extern Pos.zero n.erase (ds.map (·.map Ident.erase)) Pos.zero k (b.map Stmt.erase)
-  | .struct _ n ps fs => .struct Pos.zero n.erase (ps.map Param.erase) (fs.map StructField.erase)
+  | .struct _ n ps w ms =>
+    .struct Pos.zero n.erase (ps.map Param.erase) (w.map TypeExpr.erase) (ms.map Member.erase)
   | .alias _ n ty => .alias Pos.zero n.erase ty.erase
   | .enum _ n ty vs => .enum Pos.zero n.erase ty.erase (vs.map Variant.erase)
   | .«import» _ d n => .«import» Pos.zero d.erase n.erase
@@ -410,6 +418,11 @@ def Attachment.printable (a : Attachment) : Bool :=
     a.proofQuals.length ≤ 2 && a.proofQuals.all (validName ·.name) && validName a.proof.name &&
     Expr.printableAll a.proofArgs
 
+/-! A member that the parser can give: a field without a bit range. -/
+def Member.printable : Member → Bool
+  | .field f => validName f.name.name && f.range.isNone && f.ty.printable
+  | .reserved .. => false
+
 def Item.printable : Item → Bool
   | .const _ n ty v => validName n.name && ty.printable && v.printable
   | .fn _ _ n ps r b => validName n.name && ps.all (Param.printable false) && r.printable
@@ -420,8 +433,8 @@ def Item.printable : Item → Bool
   | .extern _ n ds _ k b => validName n.name
       && ds.all (fun ds => ds.all (validName ·.name))
       && k.toList.all printableChar && Stmt.printableAll b && (Parse.externPorts b).isNone
-  | .struct _ n ps fs => validName n.name && ps.all (Param.printable true)
-      && fs.all (fun f => validName f.name.name && f.ty.printable)
+  | .struct _ n ps w ms => validName n.name && ps.all (Param.printable true) && w.isNone
+      && ms.all Member.printable
   | .alias _ n ty => validName n.name && ty.printable
   | .enum _ n ty vs => validName n.name && ty.printable && vs.all Variant.printable
   | .«import» _ d n => validName d.name && validName n.name
@@ -596,8 +609,14 @@ private theorem erase_erase_all :
 @[simp] theorem Param.erase_erase (p : Param) : p.erase.erase = p.erase := by
   simp [Param.erase]
 
+@[simp] theorem BitRange.erase_erase (r : BitRange) : r.erase.erase = r.erase := by
+  simp [BitRange.erase, Option.map_map, Function.comp_def]
+
 @[simp] theorem StructField.erase_erase (f : StructField) : f.erase.erase = f.erase := by
-  simp [StructField.erase]
+  simp [StructField.erase, Option.map_map, Function.comp_def]
+
+@[simp] theorem Member.erase_erase (m : Member) : m.erase.erase = m.erase := by
+  cases m <;> simp [Member.erase]
 
 @[simp] theorem Variant.erase_erase (v : Variant) : v.erase.erase = v.erase := by
   simp [Variant.erase, List.map_map, Function.comp_def]
@@ -829,8 +848,17 @@ theorem Stmt.print_erase (s : Stmt) : ∀ d, s.erase.print d = s.print d := by
 theorem Param.print_erase (p : Param) : p.erase.print = p.print := by
   simp only [Param.erase, Param.print, TypeExpr.print_erase, Ident.erase_name]
 
+theorem BitRange.print_erase (r : BitRange) : r.erase.print = r.print := by
+  obtain ⟨h, l⟩ := r
+  cases l <;> simp [BitRange.erase, BitRange.print, Expr.print_erase]
+
 theorem StructField.print_erase (f : StructField) : f.erase.print = f.print := by
-  simp only [StructField.erase, StructField.print, TypeExpr.print_erase, Ident.erase_name]
+  obtain ⟨n, r, t⟩ := f
+  cases r <;> simp [StructField.erase, StructField.print, TypeExpr.print_erase, Ident.erase_name,
+    BitRange.print_erase]
+
+theorem Member.print_erase (m : Member) : m.erase.print = m.print := by
+  cases m <;> simp [Member.erase, Member.print, StructField.print_erase, BitRange.print_erase]
 
 theorem Variant.print_erase (v : Variant) : v.erase.print = v.print := by
   simp [Variant.erase, Variant.print, Expr.print_erase, TypeExpr.print_erase, List.map_map,
@@ -849,9 +877,12 @@ theorem Item.print_erase (i : Item) : i.erase.print = i.print := by
     cases ds <;> simp [Item.erase, Item.print, List.map_map, Function.comp_def, Stmt.body_erase,
       Stmt.print_erase]
   | pub _ i ih => simp [Item.erase, Item.print, ih]
+  | struct _ _ _ w _ =>
+    cases w <;> simp [Item.erase, Item.print, TypeExpr.print_erase, Param.print_erase,
+      Member.print_erase, List.map_map, Function.comp_def]
   | _ =>
     simp [Item.erase, Item.print, Expr.print_erase, TypeExpr.print_erase,
-      Param.print_erase, StructField.print_erase, Variant.print_erase, List.map_map,
+      Param.print_erase, Variant.print_erase, List.map_map,
       Function.comp_def, Stmt.body_erase, Stmt.print_erase]
 
 theorem Print.print_erase (items : List Item) :
@@ -1102,6 +1133,13 @@ mutual
       cases hs : Parse.externPort s <;> cases hs' : Parse.externPort s.erase <;> simp_all
 end
 
+@[simp] theorem Member.printable_erase (m : Member) : m.erase.printable = m.printable := by
+  cases m with
+  | field f =>
+    obtain ⟨n, r, t⟩ := f
+    cases r <;> simp [Member.erase, Member.printable, StructField.erase]
+  | reserved => simp [Member.erase, Member.printable]
+
 @[simp] theorem Item.printable_erase (i : Item) : i.erase.printable = i.printable := by
   induction i with
   | module _ _ _ ds a _ =>
@@ -1112,8 +1150,7 @@ end
       Function.comp_def, Stmt.externPorts_erase b]
   | pub _ i ih => simp [Item.erase, Item.printable, ih]
   | _ =>
-    simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map, Function.comp_def,
-      StructField.erase]
+    simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map, Function.comp_def]
 
 theorem ParsePrint.printable_erase (items : List Item) :
     ParsePrint.Printable (items.map Item.erase) ↔ ParsePrint.Printable items := by

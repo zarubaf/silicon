@@ -11,7 +11,11 @@ The Rust front end copies the dump byte for byte, so these rules fix each byte:
   no fields prints as `(<constructor>)`, for example `(unit)`. Thus `(` is followed by a name,
   except in an empty list.
 - The structure `Param` prints as `(param <mode> <name> <ty>)`. The structure `StructField`
-  prints as `(structfield <name> <ty>)`. The structure `Variant` prints as
+  prints as `(structfield <name> <ty>)`, and with a bit range as `(structfield <name> <range>
+  <ty>)` (ADR 0057). A `BitRange` prints as `(bitrange <hi> <lo>)`, with `lo` an `Option`. A
+  `Member` prints as its field, or as `(reserved <range>)`. A `struct` prints as
+  `(struct <name> <params> <members>)`, and with a word type as `(struct <name> <params> <word>
+  <members>)`. The structure `Variant` prints as
   `(variant <name> <payload> <tag>)`. A `FnParam` prints as `(fnparam <mutable> <ty>)`. An
   `Arm` with one pattern prints as `(arm <pat> <value>)`, and an `Arm` with another number of
   patterns as `(arm (<pat> ...) <value>)` (ADR 0054).
@@ -287,8 +291,19 @@ def ParamMode.name : ParamMode → String
 def Param.dumpTo (acc : String) (p : Param) : String :=
   p.ty.dumpTo (acc ++ "(param " ++ p.mode.name ++ " " ++ ident p.name ++ " ") ++ ")"
 
+def BitRange.dumpTo (acc : String) (r : BitRange) : String :=
+  optionTo Expr.dumpTo (r.hi.dumpTo (acc ++ "(bitrange ") ++ " ") r.lo ++ ")"
+
 def StructField.dumpTo (acc : String) (f : StructField) : String :=
-  f.ty.dumpTo (acc ++ "(structfield " ++ ident f.name ++ " ") ++ ")"
+  let acc := acc ++ "(structfield " ++ ident f.name ++ " "
+  let acc := match f.range with
+    | none => acc
+    | some r => r.dumpTo acc ++ " "
+  f.ty.dumpTo acc ++ ")"
+
+def Member.dumpTo (acc : String) : Member → String
+  | .field f => f.dumpTo acc
+  | .reserved _ r => r.dumpTo (acc ++ "(reserved ") ++ ")"
 
 def Variant.dumpTo (acc : String) (v : Variant) : String :=
   let acc := listTo TypeExpr.dumpTo (acc ++ "(variant " ++ ident v.name ++ " ") v.payload
@@ -315,9 +330,12 @@ def Item.dumpTo (acc : String) : Item → String
     let acc := optionTo (listTo fun acc i => acc ++ ident i) (acc ++ "(extern " ++ ident n ++ " ")
       ds
     Stmt.dumpsTo (acc ++ " " ++ quote k ++ " (") b ++ "))"
-  | .struct _ n ps fs =>
+  | .struct _ n ps w ms =>
     let acc := listTo Param.dumpTo (acc ++ "(struct " ++ ident n ++ " ") ps ++ " "
-    listTo StructField.dumpTo acc fs ++ ")"
+    let acc := match w with
+      | none => acc
+      | some w => w.dumpTo acc ++ " "
+    listTo Member.dumpTo acc ms ++ ")"
   | .alias _ n ty => ty.dumpTo (acc ++ "(alias " ++ ident n ++ " ") ++ ")"
   | .enum _ n ty vs =>
     listTo Variant.dumpTo (ty.dumpTo (acc ++ "(enum " ++ ident n ++ " ") ++ " ") vs ++ ")"
@@ -629,7 +647,16 @@ def ParamMode.mark : ParamMode → String
 
 def Param.print (p : Param) : String := p.mode.mark ++ p.name.name ++ ": " ++ p.ty.print
 
-def StructField.print (f : StructField) : String := f.name.name ++ ": " ++ f.ty.print
+/-! The text of a bit range of a layout record: `[hi:lo]`, or `[i]` for one bit. -/
+def BitRange.print (r : BitRange) : String :=
+  "[" ++ r.hi.print 0 ++ ((r.lo.map fun l => ":" ++ l.print 0).getD "") ++ "]"
+
+def StructField.print (f : StructField) : String :=
+  f.name.name ++ ((f.range.map BitRange.print).getD "") ++ ": " ++ f.ty.print
+
+def Member.print : Member → String
+  | .field f => f.print
+  | .reserved _ r => "_" ++ r.print
 
 def Variant.print (v : Variant) : String :=
   let payload :=
@@ -664,11 +691,12 @@ def Item.print : Item → String
       | some ds => " domains(" ++ args (ds.map (·.name)) ++ ")"
     "extern module " ++ n.name ++ "()" ++ domains ++ " = " ++ quote k ++ " " ++ Stmt.body 0 b
       ++ "\n"
-  | .struct _ n ps fs =>
+  | .struct _ n ps w ms =>
     let params := if ps.isEmpty then "" else "(" ++ args (ps.map Param.print) ++ ")"
-    let fields := if fs.isEmpty then "{}"
-      else "{\n" ++ String.join (fs.map fun f => indent 1 ++ f.print ++ ",\n") ++ "}"
-    "struct " ++ n.name ++ params ++ " " ++ fields ++ "\n"
+    let word := (w.map fun w => ": " ++ w.print).getD ""
+    let fields := if ms.isEmpty then "{}"
+      else "{\n" ++ String.join (ms.map fun m => indent 1 ++ m.print ++ ",\n") ++ "}"
+    "struct " ++ n.name ++ params ++ word ++ " " ++ fields ++ "\n"
   | .alias _ n ty => "type " ++ n.name ++ " = " ++ ty.print ++ ";\n"
   | .enum _ n ty vs =>
     let variants := if vs.isEmpty then "{}"

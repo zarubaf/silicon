@@ -336,11 +336,37 @@ structure Param where
   ty : TypeExpr
   deriving Repr, BEq, Inhabited
 
-/-! A field of a struct: `name: ty`. -/
+/-!
+The bit range of a part of a layout record (ADR 0057): `[hi:lo]`, or `[i]` with no `lo` for the
+one bit `i`.
+-/
+structure BitRange where
+  hi : Expr
+  lo : Option Expr
+  deriving Repr, BEq, Inhabited
+
+/-!
+A field of a struct: `name: ty`. A field of a layout record states its bit range:
+`name[hi:lo]: ty` (ADR 0057).
+-/
 structure StructField where
   name : Ident
+  range : Option BitRange
   ty : TypeExpr
   deriving Repr, BEq, Inhabited
+
+/-!
+A member of a struct in declaration order: a field, or the reserved bits `_[hi:lo]` of a layout
+record (ADR 0057). Reserved bits have the position of their `_`, no name, and no type.
+-/
+inductive Member where
+  | field (f : StructField)
+  | reserved (pos : Pos) (range : BitRange)
+  deriving Repr, BEq, Inhabited
+
+/-! The fields of the members `ms`, in declaration order. -/
+def Member.fields (ms : List Member) : List StructField :=
+  ms.filterMap fun | .field f => some f | .reserved .. => none
 
 /-!
 A variant of an enum: `name(payload) = tag`. A variant without payload types has an empty
@@ -369,7 +395,8 @@ structure Attachment where
   deriving Repr, BEq, Inhabited
 
 /-!
-A top-level item. A `struct` without parameters has an empty list of parameters. An `alias` is
+A top-level item. A `struct` without parameters has an empty list of parameters. A `struct` with
+the word type `word` after its `:` is a layout record (ADR 0057). An `alias` is
 the item `type N = T;`. The `domains` of a module are `none` without a `domains` clause, which
 means the one default domain `clock`. An empty list means no domain: a combinational module.
 An `enum` has its tag type and its variants. An
@@ -386,7 +413,8 @@ inductive Item where
       (attach : Option Attachment) (body : List Stmt)
   | extern (pos : Pos) (name : Ident) (domains : Option (List Ident)) (keyPos : Pos) (key : String)
       (body : List Stmt)
-  | struct (pos : Pos) (name : Ident) (params : List Param) (fields : List StructField)
+  | struct (pos : Pos) (name : Ident) (params : List Param) (word : Option TypeExpr)
+      (members : List Member)
   | alias (pos : Pos) (name : Ident) (ty : TypeExpr)
   | enum (pos : Pos) (name : Ident) (tag : TypeExpr) (variants : List Variant)
   | «import» (pos : Pos) (dep name : Ident)

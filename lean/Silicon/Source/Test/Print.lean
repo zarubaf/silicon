@@ -190,10 +190,10 @@ def inc : Item :=
 
 /-! A struct with parameters and fields, a struct without either, and a type alias. -/
 def packet : Item :=
-  .struct p (nm "P") [⟨p, .comptime, nm "W", t "Nat"⟩]
-    [⟨nm "a", .index p (t "UInt") [v "W"]⟩, ⟨nm "b", t "Bool"⟩]
+  .struct p (nm "P") [⟨p, .comptime, nm "W", t "Nat"⟩] none
+    [.field ⟨nm "a", none, .index p (t "UInt") [v "W"]⟩, .field ⟨nm "b", none, t "Bool"⟩]
 
-def empty : Item := .struct p (nm "E") [] []
+def empty : Item := .struct p (nm "E") [] none []
 
 def bits : Item := .alias p (nm "B") (.array p (t "Bool") (n 4))
 
