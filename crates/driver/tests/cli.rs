@@ -721,6 +721,28 @@ fn a_long_comprehension_is_bounded_by_the_fuel() -> Test {
     Ok(())
 }
 
+/// ADR 0055: each fuel below the cost of a comprehension stops it at the same charge in both
+/// front ends, so the charges of a pass come in the order of Lean. The fuel 16 stops at the
+/// element charge of the second pass, at the `[`, before its body evaluates.
+#[test]
+fn each_fuel_stops_a_comprehension_at_the_charge_of_lean() -> Test {
+    let path = file("compr-sweep.si", b"\n")?;
+    let expr = "[comptime for i in 0..3 { i + 7 }]";
+    for fuel in 1..72 {
+        let out = agree("eval", &[expr, "--fuel", &fuel.to_string()], &path)?;
+        assert_eq!(out.status.code(), Some(1), "fuel {fuel}");
+    }
+    let out = agree("eval", &[expr, "--fuel", "16"], &path)?;
+    assert!(
+        text(&out).starts_with("error[S015]: 1:1: the fuel cannot pay 1 unit(s); 0 remain"),
+        "{}",
+        text(&out)
+    );
+    let out = agree("eval", &[expr, "--fuel", "72"], &path)?;
+    assert_eq!(out.status.code(), Some(0));
+    Ok(())
+}
+
 /// ADR 0055, section 3: a comprehension is the array literal of the values of its passes. Each
 /// pair has a comprehension and the literal of the same values. Both front ends give one core
 /// text for both, and `build` writes the same core file and Verilog file for both.
