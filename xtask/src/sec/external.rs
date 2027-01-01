@@ -602,4 +602,24 @@ mod tests {
         let tie = theirs.replace("tie subject c 0", "tie subject c 1");
         assert!(other_ports(&chain, ours, &tie).is_some());
     }
+
+    #[test]
+    fn the_maps_of_a_chain_claim_the_same_constants() {
+        let chain = Chain {
+            pair: "library".to_owned(),
+            proof: PathBuf::from("tests/sec/records"),
+        };
+        let ours = "port io_a a\nconstant subject b 0\ndrop subject c\n";
+        let theirs = "constant  subject b 0\nport a_flat a\ndrop subject c\n";
+        assert_eq!(other_ports(&chain, ours, theirs), None);
+        let other = theirs.replace("subject b 0", "subject b 1");
+        assert_eq!(
+            other_ports(&chain, ours, &other).as_deref(),
+            Some(
+                "the maps of the pair `library` and of the proof tests/sec/records of the chain give other ports of the subject: the line `constant subject b 0` has no partner in the other map"
+            )
+        );
+        let unclaimed = "port a_flat a\ndrop subject c\n";
+        assert!(other_ports(&chain, ours, unclaimed).is_some());
+    }
 }
