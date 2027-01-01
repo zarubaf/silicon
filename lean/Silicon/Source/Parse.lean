@@ -1442,16 +1442,16 @@ def moduleItem (f : Nat) (start : Pos) : P Item := do
   let a ← attachment f
   return .module start n ps ds a (← block f)
 
-/-! The fields of a struct after its `{`, up to `}`. A `,` can end the list. -/
-def fields : Nat → List StructField → P (List StructField)
+/-! The members of a struct after its `{`, up to `}`: its fields. A `,` can end the list. -/
+def members : Nat → List Member → P (List Member)
   | 0, _ => exhausted
   | f + 1, acc => do
     if ← acceptSym "}" then return acc.reverse
     let n ← ident
-    let acc := ⟨n, ← typeAnnotation f⟩ :: acc
+    let acc := .field ⟨n, none, ← typeAnnotation f⟩ :: acc
     if ← acceptSym "}" then return acc.reverse
     listComma "}"
-    fields f acc
+    members f acc
 
 /-! A struct. Without parentheses and with `()`, it has no parameters. -/
 def structItem (f : Nat) (start : Pos) : P Item := do
@@ -1459,7 +1459,7 @@ def structItem (f : Nat) (start : Pos) : P Item := do
   let n ← ident
   let ps ← if ← acceptSym "(" then params f true [] else pure []
   sym "{"
-  return .struct start n ps (← fields f [])
+  return .struct start n ps none (← members f [])
 
 /-! The payload types of a variant after its `(`, up to `)`. A `,` can end the list. -/
 def payload : Nat → List TypeExpr → P (List TypeExpr)

@@ -1256,20 +1256,31 @@ theorem Param.lexes {D : Nat} {static : Bool} (p : Param) (h : p.printable stati
   have := hc.append (Lexes.decl (D := D) h.1.2 h.2) (Starts.any _)
   simpa using this
 
-/-! The fields of a struct, each on its own line and with a `,` at its end. -/
-theorem Lexes.fields {D : Nat} (fs : List StructField)
-    (h : fs.all (fun f => validName f.name.name && f.ty.printable) = true) :
-    Lexes D .any (String.join (fs.map fun f => Print.indent 1 ++ f.print ++ ",\n")).toList
-      (fs.flatMap StructField.toks) := by
+/-! A member of a struct on its own line, with a `,` at its end. -/
+theorem Lexes.member {D : Nat} (m : Member) (h : m.printable = true) :
+    Lexes D .any (Print.indent 1 ++ m.print ++ ",\n").toList m.toks := by
   have g : Lexes D .any ",\n".toList [.symbol ","] := Lexes.glue (by decide)
-  induction fs with
+  cases m with
+  | reserved => simp [Member.printable] at h
+  | field f =>
+    obtain ⟨n, r, t⟩ := f
+    simp only [Member.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨⟨hn, hr⟩, ht⟩ := h
+    subst hr
+    have := (Lexes.indent (D := D) 1).append ((Lexes.decl (D := D) hn ht).append g
+      (Starts.glue ",\n" (by decide) _)) (Starts.any _)
+    simpa [Member.print, Member.toks, StructField.print, StructField.toks] using this
+
+/-! The members of a struct, each on its own line and with a `,` at its end. -/
+theorem Lexes.members {D : Nat} (ms : List Member) (h : ms.all Member.printable = true) :
+    Lexes D .any (String.join (ms.map fun m => Print.indent 1 ++ m.print ++ ",\n")).toList
+      (ms.flatMap Member.toks) := by
+  induction ms with
   | nil => exact Lexes.nil
   | cons x xs ih =>
     simp only [List.all_cons, Bool.and_eq_true] at h
-    have hx := (Lexes.indent (D := D) 1).append ((Lexes.decl (D := D) h.1.1 h.1.2).append g
-      (Starts.glue ",\n" (by decide) _)) (Starts.any _)
-    have := hx.append (ih h.2) (Starts.any _)
-    simpa [StructField.print, StructField.toks] using this
+    have := (Lexes.member (D := D) x h.1).append (ih h.2) (Starts.any _)
+    simpa using this
 
 /-! A variant of an enum on its own line, with a `,` at its end. -/
 theorem Lexes.variant {D : Nat} (v : Variant) (h : v.printable = true) :
@@ -1385,21 +1396,22 @@ theorem Item.lexes {D : Nat} (i : Item) (h : i.printable = true) :
       semi (Starts.glue ";\n" (by decide) _)) (Starts.any _)) (Starts.glue " = " (by decide) _))
       (Starts.any _)
     simpa using this
-  | struct p n ps fs =>
-    simp only [Item.printable, Bool.and_eq_true] at h
-    obtain ⟨⟨hn, hp⟩, hfs⟩ := h
+  | struct p n ps w ms =>
+    simp only [Item.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨⟨⟨hn, hp⟩, hw⟩, hfs⟩ := h
+    subst hw
     rw [Item.print, Item.toks]
     have g : Lexes D .any "struct ".toList [.keyword "struct"] := Lexes.glue (by decide)
-    have hb : Lexes D .any (if fs.isEmpty then "{}"
-        else "{\n" ++ String.join (fs.map fun f => Print.indent 1 ++ f.print ++ ",\n") ++
+    have hb : Lexes D .any (if ms.isEmpty then "{}"
+        else "{\n" ++ String.join (ms.map fun m => Print.indent 1 ++ m.print ++ ",\n") ++
           "}").toList
-        (.symbol "{" :: fs.flatMap StructField.toks ++ [.symbol "}"]) := by
-      cases fs with
+        (.symbol "{" :: ms.flatMap Member.toks ++ [.symbol "}"]) := by
+      cases ms with
       | nil => exact Lexes.glue (by decide)
       | cons x xs =>
         have g1 : Lexes D .any "{\n".toList [.symbol "{"] := Lexes.glue (by decide)
         have g2 : Lexes D .any "}".toList [.symbol "}"] := Lexes.glue (by decide)
-        have := g1.append ((Lexes.fields (x :: xs) hfs).append g2 (Starts.any _)) (Starts.any _)
+        have := g1.append ((Lexes.members (x :: xs) hfs).append g2 (Starts.any _)) (Starts.any _)
         simpa using this
     have tail := sp.append (hb.append nl (Starts.any _)) (Starts.any _)
     cases ps with

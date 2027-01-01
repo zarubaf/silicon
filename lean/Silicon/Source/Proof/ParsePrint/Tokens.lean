@@ -237,8 +237,19 @@ def ParamMode.toks : ParamMode → List Kind
 def Param.toks (p : Param) : List Kind :=
   p.mode.toks ++ [.ident p.name.name, .symbol ":"] ++ p.ty.toks
 
+/-! The kinds of `r.print`: `[hi:lo]`, or `[i]`. -/
+def BitRange.toks (r : BitRange) : List Kind :=
+  .symbol "[" :: r.hi.toks 0 ++ ((r.lo.map fun l => .symbol ":" :: l.toks 0).getD []) ++
+    [.symbol "]"]
+
 def StructField.toks (f : StructField) : List Kind :=
-  [.ident f.name.name, .symbol ":"] ++ f.ty.toks ++ [.symbol ","]
+  .ident f.name.name :: ((f.range.map BitRange.toks).getD []) ++ .symbol ":" :: f.ty.toks ++
+    [.symbol ","]
+
+/-! The kinds of a member on its own line, with the `,` at its end. -/
+def Member.toks : Member → List Kind
+  | .field f => f.toks
+  | .reserved _ r => .ident "_" :: r.toks ++ [.symbol ","]
 
 /-! The kinds of the payload types of a variant. A variant without them has no parentheses. -/
 def Variant.payloadToks (ps : List TypeExpr) : List Kind :=
@@ -283,11 +294,12 @@ def Item.toks : Item → List Kind
           ++ [.symbol ")"]
     [.keyword "extern", .keyword "module", .ident n.name, .symbol "(", .symbol ")"] ++ domains
       ++ .symbol "=" :: .string k :: Stmt.bodyToks b
-  | .struct _ n ps fs =>
+  | .struct _ n ps w ms =>
     let params :=
       if ps.isEmpty then [] else .symbol "(" :: argToks (ps.map Param.toks) ++ [.symbol ")"]
-    [.keyword "struct", .ident n.name] ++ params ++ .symbol "{" :: fs.flatMap StructField.toks
-      ++ [.symbol "}"]
+    let word := (w.map fun w => .symbol ":" :: w.toks).getD []
+    [.keyword "struct", .ident n.name] ++ params ++ word ++ .symbol "{" ::
+      ms.flatMap Member.toks ++ [.symbol "}"]
   | .alias _ n ty => [.keyword "type", .ident n.name, .symbol "="] ++ ty.toks ++ [.symbol ";"]
   | .enum _ n ty vs =>
     [.keyword "enum", .ident n.name, .symbol ":"] ++ ty.toks ++ .symbol "{" ::

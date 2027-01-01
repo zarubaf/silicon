@@ -101,14 +101,15 @@ example : Printable [.const p (nm "X")
 example : ¬ Printable [.const p (nm "X") (.tuple p []) (v "x")] := by decide
 
 /-! A struct with parameters and fields, a struct without them, and a `type` item and statement. -/
-example : Printable [.struct p (nm "P") [⟨p, .comptime, nm "W", t "Nat"⟩]
-    [⟨nm "a", .index p (t "UInt") [v "W"]⟩, ⟨nm "b", t "Bool"⟩], .struct p (nm "E") [] [],
+example : Printable [.struct p (nm "P") [⟨p, .comptime, nm "W", t "Nat"⟩] none
+    [.field ⟨nm "a", none, .index p (t "UInt") [v "W"]⟩, .field ⟨nm "b", none, t "Bool"⟩],
+    .struct p (nm "E") [] none [],
     .alias p (nm "T") (t "U"), .fn p false (nm "f") [] (t "T") [.alias p (nm "L") (t "T")]] := by
   decide +kernel
 
 /-! A struct parameter without `comptime`, and a keyword as a field name. -/
-example : ¬ Printable [.struct p (nm "P") [⟨p, .none, nm "W", t "Nat"⟩] []] := by decide
-example : ¬ Printable [.struct p (nm "P") [] [⟨nm "in", t "T"⟩]] := by decide
+example : ¬ Printable [.struct p (nm "P") [⟨p, .none, nm "W", t "Nat"⟩] none []] := by decide
+example : ¬ Printable [.struct p (nm "P") [] none [.field ⟨nm "in", none, t "T"⟩]] := by decide
 
 /-! Array types in expressions: in an array, as the base of an index, and in a type argument. -/
 example : Printable [.const p (nm "X") (t "Type")
@@ -174,7 +175,7 @@ example : Printable [.fn p false (nm "f") [] (t "T") [.wire p (nm "w") (t "T") n
 example : Printable [.fn p false (nm "f") [⟨p, .mut, nm "x", t "T"⟩, ⟨p, .none, nm "y", t "T"⟩]
     (t "T") []] := by decide +kernel
 example : ¬ Printable [.module p (nm "M") [⟨p, .mut, nm "W", t "Nat"⟩] none none []] := by decide
-example : ¬ Printable [.struct p (nm "P") [⟨p, .mut, nm "W", t "Nat"⟩] []] := by decide
+example : ¬ Printable [.struct p (nm "P") [⟨p, .mut, nm "W", t "Nat"⟩] none []] := by decide
 
 /-!
 Receiver calls: on a name, a field, a sum, and a call result, then an index and a call of the
