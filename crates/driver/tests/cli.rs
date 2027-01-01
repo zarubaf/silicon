@@ -1823,6 +1823,79 @@ fn build(path: &Path, top: &str, args: &[&str], checker: Option<&str>) -> std::i
     spawn(&mut command, "")
 }
 
+/// The leaves that the reset branches of the `always_ff` blocks of `sv` assign, and the leaves
+/// that the other branches and blocks assign. A reset branch runs from `if (clock$0rst)` to its
+/// `else`.
+fn reset_leaves(sv: &str) -> (Vec<String>, Vec<String>) {
+    let (mut reset, mut other) = (Vec::new(), Vec::new());
+    let mut in_reset = false;
+    for line in sv.lines().map(str::trim) {
+        if line.starts_with("if (clock$0rst)") {
+            in_reset = true;
+        } else if line.starts_with("else") || line.starts_with("end //") {
+            in_reset = false;
+        }
+        if let Some((leaf, _)) = line.split_once(" <= ") {
+            let leaf = leaf.trim_start_matches("reg$$").to_owned();
+            let branch = if in_reset { &mut reset } else { &mut other };
+            branch.push(leaf);
+        }
+    }
+    reset.sort();
+    other.sort();
+    other.dedup();
+    (reset, other)
+}
+
+/// The emitted `SystemVerilog` of a register with holes in its reset value (ADR 0056): the reset
+/// branch assigns each leaf that no hole covers, and no leaf below a hole. Each leaf takes its next
+/// value outside the reset branch. The designs hold one hole, holes in all fields but one, a nested
+/// record, an array field and a tuple field, and a comprehension.
+#[test]
+fn build_resets_only_the_leaves_without_a_hole() -> Test {
+    let head = "struct E { l: Bool, a: UInt[2] }\nstruct P { a: UInt[4], b: Bool, c: UInt[3] }\n\
+                struct I { u: UInt[2], v: Bool }\nstruct O { i: I, w: UInt[3] }\n\
+                struct A { xs: [UInt[2]; 2], t: (Bool, UInt[2]) }\n";
+    let designs: [(&str, &str, &[&str], &[&str]); 5] = [
+        ("E", "E { l: false, a: _ }", &["r$l"], &["r$a"]),
+        ("P", "P { c: 5, .._ }", &["r$c"], &["r$a", "r$b"]),
+        (
+            "O",
+            "O { i: I { u: 1, v: _ }, w: _ }",
+            &["r$i$u"],
+            &["r$i$v", "r$w"],
+        ),
+        (
+            "A",
+            "A { xs: [_, 1], t: (_, 2) }",
+            &["r$t$1e", "r$xs$1e"],
+            &["r$t$0e", "r$xs$0e"],
+        ),
+        (
+            "[E; 2]",
+            "[comptime for i in 0..2 { E { l: true, .._ } }]",
+            &["r$0e$l", "r$1e$l"],
+            &["r$0e$a", "r$1e$a"],
+        ),
+    ];
+    for (k, (ty, value, reset, free)) in designs.into_iter().enumerate() {
+        let src = format!(
+            "{head}module M() {{\n    input x: {ty};\n    output y: {ty};\n    \
+             reg r: {ty} = {value};\n    r := x;\n    y := r;\n}}\n"
+        );
+        let (dir, path) = build_folder(&format!("holes-{k}"), &src)?;
+        let out = build(&path, "M()", &[], None)?;
+        assert_eq!(out.status.code(), Some(0), "{ty}: {}", text(&out));
+        let sv = std::fs::read_to_string(dir.join("x.sv"))?;
+        let (resets, others) = reset_leaves(&sv);
+        assert_eq!(resets, reset, "{ty}: {sv}");
+        let mut all: Vec<&str> = reset.iter().chain(free).copied().collect();
+        all.sort_unstable();
+        assert_eq!(others, all, "{ty}: {sv}");
+    }
+    Ok(())
+}
+
 #[test]
 fn build_validates_and_writes_the_artifacts() -> Test {
     let (dir, path) = build_folder("validated", COUNTER_SI)?;
