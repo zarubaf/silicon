@@ -1,0 +1,11 @@
+# The `IntXbar_i3_o1` of the Chipyard reference against the `IntXbar` of the package. The input
+# `auto_anon_in_i_j` is the line `j` of the source `i`, and `auto_anon_out_k` is the line `k` of
+# the vector.
+port auto_anon_in_0_0 sources$0f$0e
+port auto_anon_in_1_0 sources$1f$0e
+port auto_anon_in_1_1 sources$1f$1e
+port auto_anon_in_2_0 sources$2f$0e
+port auto_anon_out_0 out$0e
+port auto_anon_out_1 out$1e
+port auto_anon_out_2 out$2e
+port auto_anon_out_3 out$3e

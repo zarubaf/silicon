@@ -1,0 +1,13 @@
+# The `PMAChecker` of the Chipyard reference against the `PMAChecker` of the package.
+port io_paddr paddr
+port io_resp_r resp$r
+port io_resp_w resp$w
+port io_resp_pp resp$pp
+port io_resp_al resp$al
+port io_resp_aa resp$aa
+port io_resp_x resp$x
+port io_resp_eff resp$eff
+# No manager of the configuration caches, so the reference has no output `io_resp_cacheable`:
+# `firtool` removed the constant 0. The line claims the value in each step. No output of the
+# reference is left out.
+constant subject resp$cacheable 0

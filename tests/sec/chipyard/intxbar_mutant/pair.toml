@@ -1,0 +1,18 @@
+# A mutant of the `IntXbar` of the package, against the Chipyard reference. It must fail. The lines
+# of each source come in the opposite order, so the two lines of the CLINT swap.
+# A change of the text of `find` in `interrupts.si` breaks the edit, and the pair is then an error.
+map = "../intxbar/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "IntXbar_i3_o1"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "IntXbar"
+
+[[subject.edit]]
+file = "interrupts.si"
+find = 'cat[first + j] = sources[i][j];'
+replace = 'cat[first + j] = sources[i][NUMS[i] - 1 - j];'

@@ -1,0 +1,13 @@
+# The `AMOALU` of the Chipyard reference against the `AMOALU(32)` of the package. A code pairs with
+# the tag of its enum.
+port io_cmd cmd$tag
+port io_lhs lhs
+port io_rhs rhs
+port io_out_unmasked out_unmasked
+# The data cache of the reference has a scratchpad, so it reads only `out_unmasked` and merges the
+# bytes of the mask itself. `firtool` thus removed the input `io_mask` and the output `io_out`.
+# The line gives `mask` a free value in each cycle, so the claim holds for each value of it.
+free subject mask
+# The reference has no output for `out`, the merge with the mask. No output of the reference is
+# left out.
+drop subject out

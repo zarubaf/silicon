@@ -1,0 +1,12 @@
+# The `PMAChecker` of the package against the `PMAChecker` of the Chipyard reference, for each
+# address. The module has no register, so neither side has a clock.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "PMAChecker"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "PMAChecker"

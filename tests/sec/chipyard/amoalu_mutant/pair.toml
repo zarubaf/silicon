@@ -1,0 +1,18 @@
+# A mutant of the `AMOALU(32)` of the package, against the Chipyard reference. It must fail.
+# AMOMAXU compares as signed values, and AMOMAX as unsigned values.
+# A change of the text of `find` in `amoalu.si` breaks the edit, and the pair is then an error.
+map = "../amoalu/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "AMOALU"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "AMOALU(32)"
+
+[[subject.edit]]
+file = "amoalu.si"
+find = 'hellacache::MemoryCommand::XaMin | hellacache::MemoryCommand::XaMax => true'
+replace = 'hellacache::MemoryCommand::XaMin | hellacache::MemoryCommand::XaMaxu => true'

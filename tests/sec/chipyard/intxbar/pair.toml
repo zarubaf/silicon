@@ -1,0 +1,12 @@
+# The `IntXbar` of the package against the `IntXbar_i3_o1` of the Chipyard reference, for each
+# input. The module has no register, so neither side has a clock.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "IntXbar_i3_o1"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "IntXbar"

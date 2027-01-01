@@ -1,0 +1,18 @@
+# A mutant of the `PMAChecker` of the package, against the Chipyard reference. It must fail.
+# The region of the UART is 8 KiB, not 4 KiB, so the 4 KiB after it become legal.
+# A change of the text of `find` in `config.si` breaks the edit, and the pair is then an error.
+map = "../pma/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "PMAChecker"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "PMAChecker"
+
+[[subject.edit]]
+file = "config.si"
+find = 'pma::PMARegion(0x1002_0000, 0x1000, PMA_DEVICE)'
+replace = 'pma::PMARegion(0x1002_0000, 0x2000, PMA_DEVICE)'
