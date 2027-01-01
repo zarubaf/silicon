@@ -93,3 +93,14 @@ comptime fn address_map() -> List[pma::PMARegion] {
 }
 pub const ADDRESS_MAP: List[pma::PMARegion] = address_map();
 
+// The interrupts into the tile, in the order of the inputs of its `IntXbar`: the number of lines
+// of each source. The debug module gives one, the CLINT two (the software and the timer
+// interrupt), and the PLIC one (the external interrupt of machine mode).
+comptime fn tile_interrupts() -> List[Nat] {
+    let mut nums = list(Nat);
+    nums.push(1);
+    nums.push(2);
+    nums.push(1);
+    return nums;
+}
+pub const TILE_INTERRUPTS: List[Nat] = tile_interrupts();

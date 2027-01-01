@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+// A member of the package `rocket`. Each section names its upstream file of Rocket Chip
+// (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
+
+// `IntXbar`: a port of src/main/scala/interrupts/Xbar.scala (Apache-2.0).
+
+// The number of lines of all the sources.
+comptime fn lines_of(NUMS: List[Nat]) -> Nat {
+    let mut total = 0;
+    comptime for i in 0..NUMS.len() {
+        total = total + NUMS[i];
+    }
+    return total;
+}
+
+// The crossbar of interrupts: one vector of the lines of each source. The source `i` has `NUMS[i]`
+// lines, the `num` of its port that diplomacy gives upstream. The lines of the source 0 come first,
+// at the low indices, and each source follows the one before it. The module has no logic, only
+// wires.
+pub module IntXbar(comptime NUMS: List[Nat]) domains() {
+    // `out` upstream: the vector of all the lines.
+    output out: [Bool; lines_of(NUMS)];
+    let mut cat = [Bool; lines_of(NUMS)]();
+    let mut first = 0;
+    comptime for i in 0..NUMS.len() {
+        // `in` upstream, a keyword here: the lines of the source `i`.
+        input sources[i]: [Bool; NUMS[i]];
+        comptime for j in 0..NUMS[i] {
+            cat[first + j] = sources[i][j];
+        }
+        first = first + NUMS[i];
+    }
+
+    out := cat;
+}
