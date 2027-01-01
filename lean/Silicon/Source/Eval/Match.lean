@@ -14,8 +14,8 @@ These rules settle open points of the front-end spec:
   of the type (`matchArms`). A static scrutinee then selects one arm by the map. Its binders
   get a static unpack of the payload (`bindArm`). Then only that arm evaluates. A hardware
   enum with a static tag is a hardware scrutinee.
-- A hardware scrutinee marks its selector leaf, the scalar or the `tag`, when two or more arms
-  are not `_`. It marks a hardware `payload` leaf when the binders of all arms have two or more
+- A hardware scrutinee marks its selector leaf, the scalar or the `tag`, when two or more
+  patterns are not `_`. It marks a hardware `payload` leaf when the binders of all arms have two or more
   leaves. Then each arm evaluates in source order under the guard `arm`, its binders first. A
   binder is a hardware unpack of the payload with one `extract` for each leaf. It gets a core
   name as a `let` does. The arms join as the elements of an array literal (`matchHw`). The
@@ -394,7 +394,7 @@ values. `spots` holds the positions of the arms. The steps are these.
    `(icmp eq sel k)`, or the `or` chain of the compares of a list. A select has `u = L + 1`
    uses with an arm `_`, else `L`, with `L` the leaf count of the joined type. At `u >= 2` it
    then gets a mark (`shared`).
-5. The select of `_` is one node `rest` over the selects, charged `1 + n` before it exists.
+5. The select of `_` is one node `rest` over the `k` arm selects, charged `1 + k` before it exists.
    Then it gets a mark at `L >= 2`.
 6. The walk over the arms (`armWalk`), with one `onehot` node for each leaf (`onehotLeaf`). A
    root of a scalar type gets no walk charge.
