@@ -1114,7 +1114,8 @@ The map pairs each word of the memory with its slot and the flag of a full queue
 > Fifth, the check of a cycle reads the paths of both texts.
 > The map of a proof can name the proofs of its own children, at each depth.
 > The run of a proof runs the proofs of its map first.
-> The tool refuses a proof of a pair whose run waits for that proof, because then the proofs are a cycle.
+> The tool refuses a proof on a cycle of the maps, because such a proof would rest on itself.
+> It also refuses a `child` line whose instance is inside the instance of another `child` line.
 > It also refuses a proof with a reset that acts on 0 on one side only.
 > The result line names each stand-in of a proof with the pair of the proof and a short digest of its record.
 > It also gives the claim of the proof: its mode, its number of power-on pairs, its bits with no line, and its key `after_reset`.
@@ -1156,7 +1157,9 @@ A run keeps the result of each pair, so a proof that two parents name runs once 
 The result line of a proof holds the digest of each proof of its map.
 Thus the digest of a proof names the records of the whole tree below it.
 A proof that names itself, directly or through other proofs, would make the runs recursive with no end.
-The tool keeps the pairs whose runs wait for a proof, and it refuses a proof of such a pair before its run (`nest_self`, `nest_ring_a`).
+Before the run of a proof, the tool follows the proofs that the maps name.
+It refuses a proof on a cycle (`nest_self`, `nest_ring_a`, `nest_e_a`).
+The check reads only the maps, so each member of a cycle gets the same refusal in each order of the runs.
 Such a proof could never pass, because a text cannot hold itself.
 
 #### The claim of a proof
@@ -1262,7 +1265,8 @@ Each obligation of this section holds at each level:
   The parent asserts each tie of `Q`, and the run of `Q` asserts each tie of a proof of its map (`nest_tie_p`).
   A constant of `Q` holds in each real trace by the claim of `Q`.
 - **The reset.**
-  Each level checks that the first clock pin of its child is its own first clock.
+  For each child whose proof has a reset, each level checks that the first clock pin of the child is its own first clock.
+  A proof with no reset has no assumption on its inputs, so the alignment of its cycle 0 does not matter.
   Thus cycle 0 of each level is cycle 0 of the top, and each level proves the reset of its children there (`nest_reset_late`, `nest_reset_top`).
 
 #### The parts of the rule
@@ -1362,6 +1366,11 @@ The pairs `nest_g`, `nest_q`, `nest_loop_g`, `nest_loop_q`, `nest_loop_m`, `nest
 `nest_fail_g`, `nest_tie_q`, and `nest_reset_q` fail with a counterexample.
 `nest_fail_q` and `nest_slow_q` fail with no engine, and `nest_slow_g` gives `UNKNOWN`.
 Each pair `nest_*` gave the same verdict in both modes.
+The review of the rule added more pairs of the family `nest_*`.
+They cover a tie through a tie of a child (`nest_b_*`) and a leaf of the same name with another body (`nest_c1`).
+They cover a parameter set at the top only (`nest_c2_t1`).
+They cover a line that names a path inside a stand-in (`nest_a3`, `nest_c3`), and latches and false paths at depth (`nest_d*`).
+They cover a ring of three proofs (`nest_e_*`), the key `after_reset` at depth (`nest_w_*`), and a gated reset of a grandchild (`nest_r1_*`).
 
 #### Evidence
 
