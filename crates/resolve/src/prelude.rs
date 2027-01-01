@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The prelude of slices 1 to 4. The prelude structs are items, built here already resolved.
 
-use parse::ast::{Expr, Ident, Item, NodeId, Param, ParamMode, Pos, StructField, TypeExpr};
+use parse::ast::{Expr, Ident, Item, Member, NodeId, Param, ParamMode, Pos, StructField, TypeExpr};
 
 /// A name of the prelude: the scalar types and functions of slice 1, `Unit` and `len` of the
 /// containers of slice 2, `Type` and `data_bits` of the types as values, and `String`, `List`,
@@ -352,9 +352,12 @@ impl Builder {
         let fields = s
             .fields
             .iter()
-            .map(|&(f, ty)| StructField {
-                name: self.ident(f),
-                ty: self.field_ty(ty, s),
+            .map(|&(f, ty)| {
+                Member::Field(Box::new(StructField {
+                    name: self.ident(f),
+                    range: None,
+                    ty: self.field_ty(ty, s),
+                }))
             })
             .collect();
         Built {
@@ -364,7 +367,8 @@ impl Builder {
                 pos: Self::POS,
                 name,
                 params,
-                fields,
+                word: None,
+                members: fields,
             },
             uses: std::mem::take(&mut self.uses),
         }

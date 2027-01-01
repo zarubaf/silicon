@@ -19,7 +19,7 @@ use crate::types::{EnumStatus, Meta, Ty, TyId, TyParam, Types, Variant};
 use crate::value::Value;
 use crate::{Code, Error};
 use parse::ast::{
-    Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, NodeId, Param, ParamMode, Pos, StructField,
+    Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, Member, NodeId, Param, ParamMode, Pos,
     TypeExpr, Variant as VariantItem,
 };
 use resolve::{DeclId, Prelude, Target};
@@ -792,7 +792,7 @@ impl Evaluator<'_> {
         let Some(Item::Struct {
             name,
             params,
-            fields,
+            members,
             ..
         }) = file.ast().get(i)
         else {
@@ -809,7 +809,7 @@ impl Evaluator<'_> {
             self.store.park(o);
         }
         let args = self.store.resume(base);
-        self.spec_of(pos, (i, name, params, fields), args)
+        self.spec_of(pos, (i, name, params, members), args)
     }
 
     /// The use at `pos` of the struct item `i`, with the name, the parameters, and the fields of
@@ -818,7 +818,7 @@ impl Evaluator<'_> {
     pub(super) fn spec_of(
         &mut self,
         pos: Pos,
-        (i, name, params, fields): (usize, &Ident, &[Param], &[StructField]),
+        (i, name, params, members): (usize, &Ident, &[Param], &[Member]),
         args: Vec<Out>,
     ) -> Res<TyId> {
         let file = self.file;
@@ -851,7 +851,7 @@ impl Evaluator<'_> {
         let work = self.nested(pos, |ev| {
             ev.in_frame(None, |ev| {
                 ev.in_item(i, ROOT, |ev| {
-                    ev.specialize(pos, name, i, params, fields, args)
+                    ev.specialize(pos, name, i, params, members, args)
                 })
             })
         });
@@ -873,14 +873,14 @@ impl Evaluator<'_> {
         name: &Ident,
         i: usize,
         params: &[Param],
-        fields: &[StructField],
+        members: &[Member],
         args: Vec<Out>,
     ) -> Res<TyId> {
         self.binding.push(i);
         let bound = self.bind_params(pos, "a comptime parameter", params, args)?;
         self.binding.pop();
         let keys: Vec<Out> = bound.into_iter().map(|(_, o)| o).collect();
-        self.first_or_later_use(pos, name, i, &keys, fields)
+        self.first_or_later_use(pos, name, i, &keys, members)
     }
 
     /// A use at `pos` of the enum item `i` (sections 5.4 and 5.6). A later use reads the done
@@ -1174,7 +1174,7 @@ impl Evaluator<'_> {
         name: &Ident,
         i: usize,
         keys: &[Out],
-        fields: &[StructField],
+        members: &[Member],
     ) -> Res<TyId> {
         let values: Vec<&Value> = keys.iter().map(|o| self.store.value(o)).collect();
         let sizes = values
@@ -1203,8 +1203,8 @@ impl Evaluator<'_> {
             args,
             prelude,
         );
-        let mut types = Vec::with_capacity(fields.len());
-        for f in fields {
+        let mut types = Vec::with_capacity(members.len());
+        for f in members.iter().filter_map(Member::field) {
             let t = self.type_expr(&f.ty)?;
             if self.holds_domain(&[t]) {
                 return self.domain_inside(type_pos(&f.ty), &Ty::Struct(s));

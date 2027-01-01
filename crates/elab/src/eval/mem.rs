@@ -121,7 +121,7 @@ impl Evaluator<'_> {
             Item::Struct {
                 name,
                 params,
-                fields,
+                members,
                 ..
             },
         )) = i.and_then(|i| file.ast().get(i).map(|item| (i, item)))
@@ -133,7 +133,7 @@ impl Evaluator<'_> {
             );
         };
         let arg = Out::Made(Val::Static(Value::Type(word)));
-        let ty = self.spec_of(pos, (i, name, params, fields), vec![arg])?;
+        let ty = self.spec_of(pos, (i, name, params, members), vec![arg])?;
         self.bounded(pos, self.tys.zero_depth(ty))?;
         self.fuel
             .pay_int(&self.tys.meta(ty).zero_size)

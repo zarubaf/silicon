@@ -17,7 +17,7 @@ use crate::int::Int;
 use crate::names::Sym;
 use parse::NestedStack;
 use parse::ast::{
-    Arm, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, NodeId, Pattern, PortForm, Pos,
+    Arm, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, Member, NodeId, Pattern, PortForm, Pos,
     RecordEntry, Stmt, TypeExpr,
 };
 use resolve::{DeclId, Kind, Resolved, ResolvedExpr, Target};
@@ -283,13 +283,15 @@ impl Walk<'_> {
                     self.expr(x, 1);
                 }
             }
-            Item::Struct { params, fields, .. } => {
+            Item::Struct {
+                params, members, ..
+            } => {
                 for p in params {
                     self.binder(&p.name);
                     self.ty(&p.ty, 1);
                 }
                 let mut numbers = BTreeMap::new();
-                for (k, f) in fields.iter().enumerate() {
+                for (k, f) in members.iter().filter_map(Member::field).enumerate() {
                     let s = self.intern(&f.name.name);
                     field_order.push(s);
                     numbers.entry(s).or_insert(k);
