@@ -1,0 +1,14 @@
+# A ring of three proofs: `nest_e_a`, `nest_e_b`, and `nest_e_c`.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "np"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "np"
+clock = "clock"
+reset = "reset"

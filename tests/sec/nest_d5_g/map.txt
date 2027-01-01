@@ -1,0 +1,3 @@
+shared r r
+drop subject d
+constant subject k 0

@@ -1,0 +1,14 @@
+# The top over `nest_c2_p` with the default of `K`: a proof of depth 4.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nt"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s3.sv"
+top = "nt"
+clock = "clock"
+reset = "reset"

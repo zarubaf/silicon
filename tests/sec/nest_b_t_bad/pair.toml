@@ -1,0 +1,14 @@
+# The top drives the tie `k` of the child with 1: it fails on the tie of the child proof.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "ztk"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "ztk_bad"
+clock = "clock"
+reset = "reset"

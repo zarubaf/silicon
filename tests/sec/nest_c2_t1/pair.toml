@@ -1,0 +1,14 @@
+# The top sets `K = 1` only at the instance of the second level: refused by the text.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nt"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s3.sv"
+top = "nt_k1"
+clock = "clock"
+reset = "reset"

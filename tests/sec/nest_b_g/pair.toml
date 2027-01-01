@@ -1,0 +1,14 @@
+# A leaf with a tie of the subject input `k`.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zk"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zk"
+clock = "clock"
+reset = "reset"

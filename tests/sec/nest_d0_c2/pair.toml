@@ -1,0 +1,10 @@
+# The second level over the identity leaf.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zcid2"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zcid2"

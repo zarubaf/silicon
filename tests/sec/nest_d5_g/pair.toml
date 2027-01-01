@@ -1,0 +1,14 @@
+# A leaf whose subject has a dropped output and a constant output, each with a path from the input.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zdo"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zdo"
+clock = "clock"
+reset = "reset"

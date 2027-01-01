@@ -1,0 +1,14 @@
+# The first level over `nest_a2_g`.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_rv_r.sv"
+top = "zc_nr"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_rv_s.sv"
+top = "zc_nr"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,14 @@
+# The second proof of the ring of `nest_e_a`.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest_r.sv"
+top = "nq"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_s.sv"
+top = "nq"
+clock = "clock"
+reset = "reset"
