@@ -53,3 +53,38 @@ const DEBUG_ENTRY: XWord = 0x800;
 const DEBUG_EXCEPTION: XWord = 0x808;
 // The value of `mtvec` at reset, `mtvecInit`.
 const MTVEC_INIT: XWord = 0;
+
+// The managers that the tile reaches, the managers of `PMAChecker` upstream: the address map of
+// `TinyRocketConfig` in the order of the bases. The memory map that Chipyard writes for the
+// configuration (the file `memmap.json` of its generated files) gives each region and its
+// permissions to read, write, execute, cache, and do atomics. `eff` follows from the kind of the
+// manager: an access to the registers of a device has side effects. No manager caches.
+const ADDRESS_REGIONS: Nat = 10;
+// The classes of the managers. A device has registers. A memory holds data, and a fetch from it is
+// legal. A ROM takes no write.
+const PMA_DEVICE: pma::PMAProperties = pma::PMAProperties {
+    cacheable: false, r: true, w: true, pp: true, al: true, aa: true, x: false, eff: true,
+};
+const PMA_MEMORY: pma::PMAProperties = pma::PMAProperties { x: true, eff: false, ..PMA_DEVICE };
+const PMA_ROM: pma::PMAProperties = pma::PMAProperties { w: false, pp: false, al: false, aa: false, ..PMA_MEMORY };
+const ADDRESS_MAP: [pma::PMARegion; ADDRESS_REGIONS] = [
+    // The debug module. The core fetches the code of debug mode from its ROM.
+    pma::PMARegion(0x0, 0x1000, pma::PMAProperties { x: true, ..PMA_DEVICE }),
+    // The register of the boot address.
+    pma::PMARegion(0x1000, 0x1000, PMA_DEVICE),
+    // The error device, which denies each access. It takes each kind of access as a memory does.
+    pma::PMARegion(0x3000, 0x1000, PMA_MEMORY),
+    // The boot ROM.
+    pma::PMARegion(0x1_0000, 0x1_0000, PMA_ROM),
+    // The clock gater and the reset setter of the tile.
+    pma::PMARegion(0x10_0000, 0x1000, PMA_DEVICE),
+    pma::PMARegion(0x11_0000, 0x1000, PMA_DEVICE),
+    // The CLINT: the timer and the software interrupts.
+    pma::PMARegion(0x200_0000, 0x1_0000, PMA_DEVICE),
+    // The PLIC: the external interrupts.
+    pma::PMARegion(0xC00_0000, 0x400_0000, PMA_DEVICE),
+    // The UART.
+    pma::PMARegion(0x1002_0000, 0x1000, PMA_DEVICE),
+    // The scratchpad of the tile (DTIM), the data array of the data cache.
+    pma::PMARegion(0x8000_0000, 0x4000, PMA_MEMORY),
+];

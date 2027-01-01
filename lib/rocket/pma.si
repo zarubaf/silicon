@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+// A member of the package `rocket`. Each section names its upstream file of Rocket Chip
+// (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
+import base as b;
+
+// `PMAChecker`: a port of src/main/scala/rocket/PMA.scala (Apache-2.0 AND BSD-3-Clause).
+
+// The physical memory attributes (PMAs) of an address, the bundle `resp` upstream: the manager may
+// cache it, and it supports a read, a full write, a partial write, a logical AMO, and an
+// arithmetic AMO. `x` tells that the core may fetch there, and `eff` that an access has side
+// effects.
+pub struct PMAProperties {
+    cacheable: Bool,
+    r: Bool,
+    w: Bool,
+    pp: Bool,
+    al: Bool,
+    aa: Bool,
+    x: Bool,
+    eff: Bool,
+}
+
+// A manager of the address map: `size` bytes from `base`, with the properties of each of its
+// addresses. `size` is a power of two, and `base` is a multiple of `size`, as the address set of
+// one manager upstream.
+pub struct PMARegion {
+    base: Nat,
+    size: Nat,
+    props: PMAProperties,
+}
+
+comptime fn aligned(r: PMARegion) -> Bool {
+    return b::is_power_of_two(r.size) && r.base % r.size == 0 && r.base + r.size <= (1 << config::PADDR_BITS);
+}
+// Two aligned regions overlap when the larger one holds the base of the smaller one.
+comptime fn overlap(x: PMARegion, y: PMARegion) -> Bool {
+    return if (x.size >= y.size) { y.base / x.size == x.base / x.size } else { x.base / y.size == y.base / y.size };
+}
+comptime fn disjoint(comptime N: Nat, map: [PMARegion; N]) -> Bool {
+    let mut ok = true;
+    comptime for i in 0..N {
+        comptime for j in i + 1..N {
+            ok = ok && !overlap(map[i], map[j]);
+        }
+    }
+    return ok;
+}
+
+// `paddr` is in the region `r`: the address bits above the offset in the region are equal.
+fn hit(comptime r: PMARegion, paddr: config::PAddr) -> Bool {
+    let k = b::log2_ceil(r.size);
+    return (paddr >> k) == (r.base >> k);
+}
+
+// The PMA checker of the TLBs: the properties of the manager whose region holds `paddr`, and none
+// for an address that no manager holds (`legal_address` upstream). The address map is the one of
+// the configuration, `config::ADDRESS_MAP`. Its regions do not overlap, so the properties are the
+// OR of those of each region that holds the address.
+pub module PMAChecker() domains() {
+    input paddr: config::PAddr;
+    output resp: PMAProperties;
+    let N = config::ADDRESS_REGIONS;
+    comptime for i in 0..N {
+        static_assert(aligned(config::ADDRESS_MAP[i]), "PMAChecker: region " + str(i) + " is unaligned or too large");
+    }
+    static_assert(disjoint(config::ADDRESS_MAP), "PMAChecker needs regions that do not overlap");
+
+    let mut hits = [Bool; N]();
+    let mut props = [PMAProperties; N]();
+    comptime for i in 0..N {
+        hits[i] = hit(config::ADDRESS_MAP[i], paddr);
+        props[i] = config::ADDRESS_MAP[i].props;
+    }
+
+    resp := b::onehot_select(props, hits);
+}
