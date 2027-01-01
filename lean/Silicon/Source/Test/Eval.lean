@@ -4927,7 +4927,8 @@ def freeLine (leaf : String) (w : Nat) : String := s!"    (reg r{leaf} (bits {w}
 -- A part that the register type does not have is `S010` at the `_`.
 def holeErr (col : String) : String := s!"S010 7:{col} {Silicon.Source.Eval.holePartText}"
 #guard coreOf (holeReg "UInt[8]" "[_, 1]") == holeErr "21"
-#guard coreOf (holeReg "E" "E { l: false, b: _ }") == holeErr "31"
+#guard coreOf (holeReg "E" "E { l: false, b: _ }") ==
+  "S010 7:28 `E` has no field `b`; select a field that `E` declares"
 #guard coreOf (holeReg "(Bool, UInt[2])" "(false, 1, _)") == holeErr "39"
 -- `let _ = e;` evaluates `e`, so the register of a helper exists, and it makes no core `let`.
 def discardMod (body : String) : String :=
