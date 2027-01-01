@@ -378,6 +378,26 @@ fn child_lines<'a>(
     lines
 }
 
+/// The faults of the instance paths `paths` of the `child` lines: a path
+/// inside the instance of another line, on either side. The stand-in of
+/// that line holds the instance, so no second stand-in can replace it. A
+/// proof of the outer child covers it (the design, section 4.15).
+fn inside_faults(paths: &[[&str; 2]]) -> Vec<String> {
+    let mut faults = Vec::new();
+    for inner in paths {
+        for outer in paths {
+            let within = |i: usize| inner[i].starts_with(&format!("{}.", outer[i]));
+            if let Some(side) = (0..2).find(|i| within(*i)) {
+                faults.push(format!(
+                    "{}: the child `{}` is inside the stand-in `{}`",
+                    SIDES[side], inner[side], outer[side]
+                ));
+            }
+        }
+    }
+    faults
+}
+
 /// The stand-ins of the `child` lines `lines` on the two read sides `sides`,
 /// and their faults. Takes the pins of the stand-ins out of the ports of
 /// each side. The check of a cycle reads the paths of the modules of both
@@ -532,7 +552,8 @@ struct Read {
 /// `clocks` names the clocks of each side: the clocks of the pair file, and
 /// then the inputs of the `same-clock` lines. Returns each side that has no
 /// fault, the faults, and the causes of the steps. With no cause, the engine
-/// has one step in each cycle.
+/// has one step in each cycle. A stand-in inside another stand-in is a
+/// fault, and then no side is read ([`inside_faults`]).
 fn read_sides(
     pair: &Pair,
     children: &[[&str; 2]],
@@ -540,6 +561,11 @@ fn read_sides(
     silicon: &Path,
     dir: &Path,
 ) -> Result<(Vec<Read>, Vec<String>, Vec<String>)> {
+    // The reading cannot remove an instance inside a removed instance.
+    let inside = inside_faults(children);
+    if !inside.is_empty() {
+        return Ok((Vec::new(), inside, Vec::new()));
+    }
     let mut sides = Vec::new();
     let mut clocked = BTreeSet::new();
     let mut faults = Vec::new();
@@ -980,9 +1006,6 @@ struct Runs<'a> {
     names: BTreeMap<String, Vec<PathBuf>>,
     /// The result line of each pair, and its proof or why it has none.
     done: BTreeMap<PathBuf, (String, Result<proof::Proof, String>)>,
-    /// The directories of the pairs that run now, the first one outermost:
-    /// each one waits for the proof of a child of its map.
-    active: Vec<PathBuf>,
     /// The manifest of the external set of the run and the file of its
     /// joined reference, with `--external` ([`external`]).
     reference: Option<(PathBuf, PathBuf)>,
@@ -1003,7 +1026,6 @@ impl<'a> Runs<'a> {
             sec,
             names: BTreeMap::new(),
             done: BTreeMap::new(),
-            active: Vec::new(),
             reference,
         }
     }
@@ -1025,7 +1047,6 @@ impl<'a> Runs<'a> {
             );
             (line, Err(String::new()))
         } else {
-            self.active.push(dir.to_owned());
             let found = dir.strip_prefix(&self.sec).map_err(anyhow::Error::from);
             let found = found.and_then(|below| {
                 let pair = pair(dir, &std::fs::read_to_string(dir.join("pair.toml"))?)?;
@@ -1033,7 +1054,6 @@ impl<'a> Runs<'a> {
                 let pair = prepared(pair, self.reference.as_ref(), &work)?;
                 compare(&name, &pair, self, &work)
             });
-            self.active.pop();
             found.unwrap_or_else(|e| (format!("ERROR {name}: {e:#}"), Err(String::new())))
         };
         self.done.insert(dir.to_owned(), done.clone());
@@ -1042,14 +1062,15 @@ impl<'a> Runs<'a> {
 
     /// The proof of the pair of the directory `dir`, or why it is no proof.
     /// The map of a proof can name the proofs of its own children, and their
-    /// runs come first (the design, section 4.15). A proof of a pair that
-    /// runs now is a cycle of the proofs, and the tool refuses it before its
-    /// run, so each run ends.
+    /// runs come first (the design, section 4.15). A proof on a cycle of the
+    /// maps is no proof, and the tool refuses it before its run, so each run
+    /// ends. The check reads only the maps, so each member of a cycle gets
+    /// the same refusal in each order of the runs.
     fn proof(&mut self, dir: &Path) -> Result<proof::Proof, String> {
         let name = dir.file_name().unwrap_or_default().to_string_lossy();
-        if let Some(at) = self.active.iter().position(|d| d == dir) {
-            let chain = self.active[at..].iter().chain([&self.active[at]]);
-            let shown: Vec<String> = chain
+        if let Some(cycle) = proof_cycle(dir) {
+            let shown: Vec<String> = cycle
+                .iter()
                 .map(|d| format!("`{}`", d.file_name().unwrap_or_default().to_string_lossy()))
                 .collect();
             return Err(format!(
@@ -1070,6 +1091,45 @@ impl<'a> Runs<'a> {
             if why.is_empty() { gives } else { why }
         })
     }
+}
+
+/// The directories of the proofs that the map of the pair of the directory
+/// `dir` names. A pair file or a map that the tool cannot read names none:
+/// its run then names none either.
+fn named_proofs(dir: &Path) -> Vec<PathBuf> {
+    let text = std::fs::read_to_string(dir.join("pair.toml")).unwrap_or_default();
+    let Ok(found) = pair(dir, &text) else {
+        return Vec::new();
+    };
+    let map = found.map.and_then(|f| std::fs::read_to_string(f).ok());
+    let map = map
+        .and_then(|text| map::parse(&text).ok())
+        .unwrap_or_default();
+    let names = map.pairs.into_iter().filter_map(|p| p.proof);
+    names.map(|name| dir.with_file_name(name)).collect()
+}
+
+/// A cycle of the proofs through the pair of the directory `dir`: the
+/// directories from `dir` along the maps back to `dir`.
+fn proof_cycle(dir: &Path) -> Option<Vec<PathBuf>> {
+    fn search(at: &Path, path: &mut Vec<PathBuf>, seen: &mut BTreeSet<PathBuf>) -> bool {
+        for next in named_proofs(at) {
+            if next == path[0] {
+                path.push(next);
+                return true;
+            }
+            if seen.insert(next.clone()) {
+                path.push(next.clone());
+                if search(&next, path, seen) {
+                    return true;
+                }
+                path.pop();
+            }
+        }
+        false
+    }
+    let mut path = vec![dir.to_owned()];
+    search(dir, &mut path, &mut BTreeSet::new()).then_some(path)
 }
 
 /// The count of the result lines `lines` and of each class. An `EXEMPT` line
@@ -2072,22 +2132,92 @@ mod tests {
     }
 
     #[test]
-    fn a_proof_of_a_pair_that_runs_now_is_a_cycle_and_no_proof() {
-        let (root, sec) = tree(&["a", "b"]);
+    fn a_proof_on_a_cycle_of_the_maps_is_no_proof() {
+        let (root, sec) = tree(&["a", "b", "x"]);
         let work = root.path().join("work");
         let mut runs = Runs::new(Path::new("silicon"), &work, sec.clone(), None);
-        runs.active = vec![sec.join("a")];
+        // The pair `dir` names the proof `proof` of its child.
+        let names = |dir: &str, proof: &str| {
+            let side = "file = \"a.sv\"\ntop = \"m\"\n";
+            let text = format!("map = \"map.txt\"\n[reference]\n{side}[subject]\n{side}");
+            std::fs::write(sec.join(dir).join("pair.toml"), text).unwrap();
+            std::fs::write(
+                sec.join(dir).join("map.txt"),
+                format!("child u u {proof}\n"),
+            )
+            .unwrap();
+        };
+        names("a", "a");
         assert_eq!(
             runs.proof(&sec.join("a")).err().as_deref(),
             Some("the proofs `a`, `a` are a cycle: no proof can rest on itself")
         );
-        runs.active = vec![sec.join("x"), sec.join("a"), sec.join("b")];
+        names("a", "b");
+        names("b", "a");
+        names("x", "a");
         assert_eq!(
             runs.proof(&sec.join("a")).err().as_deref(),
             Some("the proofs `a`, `b`, `a` are a cycle: no proof can rest on itself")
         );
+        assert_eq!(
+            runs.proof(&sec.join("b")).err().as_deref(),
+            Some("the proofs `b`, `a`, `b` are a cycle: no proof can rest on itself")
+        );
+        // `x` names a proof on the cycle, and it is on no cycle itself.
+        assert_eq!(proof_cycle(&sec.join("x")), None);
         // The check comes before the run: no result of `a` exists.
         assert!(runs.done.is_empty());
+    }
+
+    #[test]
+    fn a_child_inside_another_stand_in_is_a_fault() {
+        let paths = [["p", "p"], ["p.q.g", "p.q.g"], ["pq", "m.pq"]];
+        assert_eq!(
+            inside_faults(&paths),
+            ["reference: the child `p.q.g` is inside the stand-in `p`"]
+        );
+        assert_eq!(
+            inside_faults(&[["u", "m"], ["v", "m.v"]]),
+            ["subject: the child `m.v` is inside the stand-in `m`"]
+        );
+        assert_eq!(inside_faults(&[["m.u", "m.u"], ["m.v", "m.v"]]), [""; 0]);
+    }
+
+    #[test]
+    fn the_result_of_a_pair_is_the_result_of_its_directory() {
+        let (root, sec) = tree(&["p", "q"]);
+        let work = root.path().join("work");
+        let mut runs = Runs::new(Path::new("silicon"), &work, sec.clone(), None);
+        let text = "attribute \\keep_hierarchy 1\nmodule \\m\nend\n";
+        let top = child::kept(text, "\\m").unwrap();
+        let proof = proof::Proof {
+            name: "p".to_owned(),
+            line: "PASS p: a proof".to_owned(),
+            tops: [top.clone(), top],
+            mode: "one step in each cycle".to_owned(),
+            pairs: 0,
+            pins: Vec::new(),
+            reset: None,
+            first: None,
+            late: Vec::new(),
+            unpaired: [0, 0],
+            solos: Default::default(),
+            proofs: Vec::new(),
+        };
+        runs.done
+            .insert(sec.join("p"), ("PASS p: a proof".to_owned(), Ok(proof)));
+        runs.done.insert(
+            sec.join("q"),
+            ("FAIL q: no engine: why".to_owned(), Err(String::new())),
+        );
+        // Each parent that names a proof reads the one result of its directory.
+        assert_eq!(runs.proof(&sec.join("p")).unwrap().name, "p");
+        assert_eq!(runs.proof(&sec.join("p")).unwrap().name, "p");
+        assert_eq!(
+            runs.proof(&sec.join("q")).err().as_deref(),
+            Some("the proof `q` gives `FAIL`, not `PASS`")
+        );
+        assert_eq!(runs.done.len(), 2);
     }
 
     #[test]
