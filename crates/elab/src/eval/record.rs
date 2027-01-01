@@ -7,6 +7,7 @@
 //! exists, and `data_bits` reads the width from the metadata, so neither walks the field types.
 
 use super::container::Piece;
+use super::hole::HolePart;
 use super::typed::Field;
 use super::{Evaluator, Names, Opnd, Out, Res, at, fail, need};
 use crate::Code;
@@ -235,7 +236,7 @@ impl Evaluator<'_> {
     /// The zero `T()` of the type `t` at `pos` (section 5.6). A type that is not hardware data
     /// is `S010`. The zero checks its depth and charges its size from the metadata before it
     /// exists.
-    fn zero(&mut self, pos: Pos, t: TyId) -> Res<Value> {
+    pub(super) fn zero(&mut self, pos: Pos, t: TyId) -> Res<Value> {
         if !self.tys.meta(t).data {
             return fail(
                 Code::S010,
@@ -305,12 +306,17 @@ impl Evaluator<'_> {
     /// struct". It waits while the entry values and then the base evaluate. Their copies charge,
     /// then each entry finds its field (`S010` "No field"), is the only entry of it (`S007`), and
     /// gets its typed use. Then the base gets its typed use at the type of the literal.
+    ///
+    /// At the part `hole` of a reset value, each entry value and the base are at their parts
+    /// (`entry_parts`), and the base keeps only its holes of the fields without an entry
+    /// (`base_holes`, F92).
     pub(super) fn record_literal(
         &mut self,
         pos: Pos,
         head: &Expr,
         fields: &[RecordEntry],
         base: Option<&Expr>,
+        hole: Option<&HolePart>,
     ) -> Res<Option<Out>> {
         let callee = self.eval(head)?;
         let callee = need(head, callee)?;
@@ -335,14 +341,28 @@ impl Evaluator<'_> {
             );
         };
         let types = copy_list(parts.types);
+        let mut holes = self.entry_parts(hole, ty, fields).into_iter();
+        let start = self.holes.len();
+        let mut split = start;
         let at = self.store.park(callee);
-        let mut args = self.args(fields.iter().map(|f| &f.value).chain(base))?;
+        let first = self.store.parked_len();
+        for (k, x) in fields.iter().map(|f| &f.value).chain(base).enumerate() {
+            self.hole = holes.next().flatten();
+            let out = self.eval(x)?;
+            let out = need(x, out)?;
+            self.store.park(out);
+            if k < fields.len() {
+                split = self.holes.len();
+            }
+        }
+        let mut args = self.store.resume(first);
         self.store.resume_one(at);
         let mut sizes = 0u128;
         for a in &args {
             sizes += self.size(a);
         }
         self.charge(pos, sizes)?;
+        let has_base = base.is_some();
         let base = match base {
             Some(b) => args.pop().map(|v| (b.pos(), v)),
             None => None,
@@ -378,7 +398,11 @@ impl Evaluator<'_> {
             None => None,
         };
         let done = self.record_parts(pos, ty, pieces, base)?;
-        Ok(Some(Out::Made(self.made_pieces(pos, ty, done)?.into_val())))
+        let made = self.made_pieces(pos, ty, done)?.into_val();
+        if let (Some(h), true) = (hole, has_base) {
+            self.base_holes(&h.path, ty, fields, split);
+        }
+        Ok(Some(Out::Made(made)))
     }
 
     /// The fields of a record literal of the struct type `ty` at `pos`, in declaration order: the
