@@ -872,8 +872,10 @@ impl<'a> Walk<'a> {
         let marked = self.hardware.len();
         for (p, body) in &mut m.arms {
             (self.always, self.reach, self.arm) = (false, reach, true);
-            if let Pattern::Variant(e, _, binders) = p {
+            for e in p.enums_mut() {
                 self.rename(e);
+            }
+            if let Pattern::Variant(_, _, binders) = p {
                 self.hardware.extend(binders.iter().flatten().cloned());
             }
             self.hexpr(body);
@@ -1182,6 +1184,9 @@ impl<'a> Walk<'a> {
         if free && self.site(Kind::PatternSwap) {
             let new = match pattern {
                 Pattern::Int(..) => Pattern::Bool(true),
+                Pattern::List(ps) if matches!(ps.first(), Some(Pattern::Int(..))) => {
+                    Pattern::Bool(true)
+                }
                 _ => Pattern::Int(BigInt::ZERO, Radix::Dec),
             };
             self.hit(
@@ -1495,7 +1500,7 @@ impl<'a> Walk<'a> {
                 // so no site renames them.
                 self.lazily(|w| {
                     for (p, arm) in &mut m.arms {
-                        if let Pattern::Variant(e, ..) = p {
+                        for e in p.enums_mut() {
                             w.rename(e);
                         }
                         w.sexpr(arm);
@@ -1627,7 +1632,7 @@ impl<'a> Walk<'a> {
                     // always runs.
                     self.lazily(|w| {
                         for (p, arm) in &mut m.arms {
-                            if let Pattern::Variant(e, ..) = p {
+                            for e in p.enums_mut() {
                                 w.rename(e);
                             }
                             w.hexpr(arm);
