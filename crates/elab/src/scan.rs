@@ -540,8 +540,18 @@ impl Walk<'_> {
         calls
     }
 
+    /// Walks an array comprehension (F90): the bounds, then the binder of the body, as a
+    /// `comptime for`.
+    fn compr(&mut self, var: &Ident, [lo, hi, body]: [&Expr; 3], d: usize) -> bool {
+        let l = self.expr(lo, d);
+        let h = self.expr(hi, d);
+        self.binder(var);
+        self.expr(body, d) || l || h
+    }
+
     /// Walks the expression, and tells whether it holds a call, a receiver call, or a type
     /// expression.
+    #[allow(clippy::too_many_lines)] // One arm for each kind of expression.
     fn expr(&mut self, e: &Expr, depth: usize) -> bool {
         self.reach(depth);
         #[cfg(test)]
@@ -626,6 +636,9 @@ impl Walk<'_> {
             Expr::Record {
                 head, fields, base, ..
             } => self.record(head, fields, base.as_deref(), d),
+            Expr::Compr {
+                var, lo, hi, body, ..
+            } => self.compr(var, [&**lo, &**hi, &**body], d),
             Expr::Match { scrut, arms, .. } => {
                 let mut calls = self.expr(scrut, d);
                 for arm in arms {
