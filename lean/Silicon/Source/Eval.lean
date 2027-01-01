@@ -727,6 +727,11 @@ mutual
       | fail .S010 h.pos (noStructText (strText (h.source.print Print.postfixLevel)))
     let some ts := (← get).specs.parts t | fail .S010 p s!"{t.text} has no specialization"
     let parts ← entryParts hp t fs
+    -- At a hole position, an entry `f: _` without a field `f` is `S010` "No field" (F92).
+    if hp.isSome then
+      for f in fs do
+        if f.value matches .hole _ then
+          let _ ← fieldBy f.name.pos ((← read).field f.name.pos) f.name.name t t.text
     let start := (← get).holes.size
     hold o
     let vs ← operands n (fs.map (·.value) ++ b.toList) (fun k => parts[k]?.join) fun _ o =>
