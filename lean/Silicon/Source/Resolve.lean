@@ -261,7 +261,9 @@ of a builtin, so each builtin has its own form (`BuiltinForm`). `typeOf` holds t
 form. A call in a type position (`call`) holds its parsed form for a message, and the resolved
 call expression of the same text (section 5.6). A `record` holds its head, its entries in
 written order, and its base (F85). The name of an entry stays a name: pass 5 finds its field. A
-`compr` holds the binder of an array comprehension, its bounds, and its body (F90).
+`compr` holds the binder of an array comprehension, its bounds, and its body (F90). A `hole` is
+the name `_` at a hole position of the reset value of a `reg` (ADR 0056, F92): it stands for a
+part without a reset. No other form holds one (`resetExpr`).
 -/
 mutual
   inductive Expr where
@@ -290,6 +292,7 @@ mutual
     | range (pos : Pos) (base hi lo : Expr)
     | record (pos : Pos) (head : Expr) (fields : List RecordEntry) (base : Option Expr)
     | compr (pos : Pos) (var : Binder) (lo hi : Expr) (body : Expr)
+    | hole (pos : Pos)
 
   inductive BuiltinForm where
     | typeOf (pos : Pos) (place : Expr)
@@ -345,7 +348,7 @@ def Expr.pos : Expr → Pos
   | .num p _ | .bool p _ | .str p _ | .name p .. | .unary p .. | .binary p ..
   | .cond p .. | .call p .. | .index p .. | .field p .. | .unit p | .tuple p ..
   | .array p .. | .select p .. | .arrayType p .. | .method p .. | .fnType p .. | .variant p ..
-  | .«match» p .. | .range p .. | .record p .. | .compr p .. => p
+  | .«match» p .. | .range p .. | .record p .. | .compr p .. | .hole p => p
   | .builtin f => f.pos
 
 /-! The parsed form of a resolved pattern: its binders without their local numbers. -/
@@ -389,6 +392,7 @@ mutual
         | some b => some b.source
       .record p h.source (fs.map RecordEntry.source) b
     | .compr p i lo hi b => .compr p i.name lo.source hi.source b.source
+    | .hole p => .name p "_"
 
   /-- The parsed operands of a builtin form. -/
   def BuiltinForm.source : BuiltinForm → Source.BuiltinArgs
@@ -532,7 +536,7 @@ abbrev Ids := Std.TreeMap Nat Unit compare
 mutual
   def Expr.namesLocal (ps : Ids) : Expr → Bool
     | .name _ _ r => match r with | .local id => ps.contains id | _ => false
-    | .num .. | .bool .. | .str .. | .unit _ => false
+    | .num .. | .bool .. | .str .. | .unit _ | .hole _ => false
     | .unary _ _ a => a.namesLocal ps
     | .field _ a _ => a.namesLocal ps
     | .select _ a .. => a.namesLocal ps
@@ -979,6 +983,11 @@ def inScope (act : M α) : M α := do
   modify fun t => { t with env := s.env, scope := s.scope }
   return r
 
+/-! The `S003` text "`_` as a value" of section 6.2 (ADR 0056, F91). -/
+def wildText : String :=
+  "`_` is no name: `let _ = e;` discards `e`, and in a reset value `_` means no reset for a " ++
+    "part; name a value"
+
 /-! `S003` at `pos` for the name `n` that is neither declared nor in the prelude. -/
 def missing (pos : Pos) (n : String) : M Unit :=
   recordUnknown ⟨.S003, pos, s!"`{n}` is not declared"⟩
@@ -1348,8 +1357,14 @@ def pathItem (p : Pos) (h : Option Ident) (x y : Ident) : Target → M Expr
   | .prelude d => return .name p (pathName h x y) d.ref
   | _ => return .name p (pathName h x y) default
 
-/-! The name `n` at `p` in an expression. A module and an import alias are no value. -/
+/-!
+The name `n` at `p` in an expression. A module and an import alias are no value. The name `_` is
+no name, so it reads no declaration (F91).
+-/
 def nameExpr (p : Pos) (n : String) : M Expr := do
+  if n == "_" then
+    recordUnknown ⟨.S003, p, wildText⟩
+    return .name p n default
   if ← isStd n then
     wrongKind p n (aliasValueText n)
     return .name p n default
@@ -1559,6 +1574,37 @@ mutual
 end
 
 /-!
+The reset value of a `reg` (ADR 0056, F92). The name `_` at a hole position is a hole. The value
+itself is a hole position. So is each part of a form at a hole position: an entry value, a base,
+an element, and the body of a comprehension. Each other
+form resolves as an expression does, so a `_` there is `S003` "`_` as a value". The parts resolve
+in the order of `expr`.
+-/
+mutual
+  def resetExpr : Source.Expr → M Expr
+    | .name p "_" => return .hole p
+    | .record p h fs b => do
+      let h ← expr h
+      let fs ← fs.mapM resetEntry
+      match b with
+      | none => return .record p h fs none
+      | some b => return .record p h fs (some (← resetExpr b))
+    | .array p xs => return .array p (← xs.mapM resetExpr)
+    | .tuple p xs => return .tuple p (← xs.mapM resetExpr)
+    | .compr p i lo hi b => do
+      let lo ← expr lo
+      let hi ← expr hi
+      inScope do
+        let i ← declare i
+        return .compr p i lo hi (← resetExpr b)
+    | e => expr e
+
+  /-- An entry of a record literal at a hole position: its value is at a hole position. -/
+  def resetEntry : Source.RecordEntry → M RecordEntry
+    | .mk f v => return .mk f (← resetExpr v)
+end
+
+/-!
 The module item of an `instance` with the module path `qs::m`. A path of more than one part is
 `S003` at its first part when it names no module item of a package.
 -/
@@ -1620,13 +1666,15 @@ mutual
     | .local p m n ty v => do
       let ty ← ty.mapM typeExpr
       let v ← expr v
-      return .local p m (← declare n) ty v
+      -- A `let` with the binder `_` discards its value, so it binds no name (F91).
+      let b ← if n.name == "_" then pure ⟨n, ← fresh⟩ else declare n
+      return .local p m b ty v
     | .assign p t v => return .assign p (← expr t) (← expr v)
     | .connect p t v => return .connect p (← expr t) (← expr v)
     | .reg p n ty dm i => do
       let ty ← typeExpr ty
       let dm ← domainRef dm
-      let i ← i.mapM expr
+      let i ← i.mapM resetExpr
       return .reg p (← declare n) ty dm i
     | .wire p n ty dm => do
       let ty ← typeExpr ty

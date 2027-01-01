@@ -215,6 +215,75 @@ def recordLit (pos : Pos) (t : Ty) (fs : Array (String × Ty)) (es : List (Ident
     | none, none => fail .S007 pos (noValueText t.text x)
   made pos (.mkRecord t xs)
 
+/-! The `S010` text "Hole without a part" of section 6.2 (F92). -/
+def holePartText : String :=
+  "the register type has no part at this `_`; a hole stands for a field, an element, or the " ++
+    "rest of a record of the register type"
+
+/-! Runs `act` at the part `h` of a reset value (F92), or outside a hole position with `none`. -/
+def atHole (h : Option HolePart) (act : M α) : M α :=
+  withReader (fun c => { c with hole := h }) act
+
+/-! The part of no operand: an operand outside a hole position. -/
+def noPart (_ : Nat) : Option HolePart := none
+
+/-! The part of the element `k` of an array literal or a comprehension at the part `hp` (F92). -/
+def elemPart (hp : Option HolePart) (k : Nat) : Option HolePart :=
+  hp.map fun h => ⟨h.ty.bind fun | .array e _ => some e | _ => none, .elem k :: h.path⟩
+
+/-! The part of the element `k` of a tuple literal at the part `hp` (F92). -/
+def tuplePart (hp : Option HolePart) (k : Nat) : Option HolePart :=
+  hp.map fun h => ⟨h.ty.bind fun | .tuple ts => ts[k]? | _ => none, .elem k :: h.path⟩
+
+/-!
+The parts of the entries `fs` and then of the base of a record literal of the struct type `t` at
+the part `hp` (F92). An entry is at the part of its field, with the type of the field of that
+name, if `t` has one. The base is at the part of the literal.
+-/
+def entryParts (hp : Option HolePart) (t : Ty) (fs : List Resolve.RecordEntry) :
+    M (List (Option HolePart)) := do
+  let some h := hp | return []
+  let specs := (← get).specs
+  let c ← read
+  let fieldTy (f : Ident) : Option Ty := do
+    let k ← (c.field f.pos).bind fun y => (specs.members c.syms t).bind (·[y]?)
+    (← specs.parts t)[k]?.map (·.2)
+  return fs.map (fun f => some ⟨fieldTy f.name, .user f.name.name :: h.path⟩) ++
+    [some ⟨some t, h.path⟩]
+
+/-!
+A hole at `p` at the part `hp` of a reset value (F92). It is the zero `T()` of the type of its
+part, and it records the path of the part. A part that the register type does not have is
+`S010` "Hole without a part". Only a hole position has a part (`Resolve.resetExpr`).
+-/
+def hole (p : Pos) : Option HolePart → M Out
+  | some ⟨some t, q⟩ => do
+    let v ← zero p t
+    modify fun s => { s with holes := s.holes.push q }
+    return ⟨.static v, false, none⟩
+  | _ => fail .S010 p holePartText
+
+/-!
+The holes of the base of a record literal at the path `path` of a reset value (F92). `start`
+is the first hole of the base in `St.holes`. The base gives only the fields without an entry in
+`fs`, so only its holes of such a field stay. A hole of the whole base stands for each field of
+`ts` without an entry.
+-/
+def baseHoles (path : List Names.Field) (ts : Array (String × Ty))
+    (fs : List Resolve.RecordEntry)
+    (start : Nat) : M Unit := do
+  let hs := (← get).holes
+  let named : Std.HashSet String := .ofList (fs.map (·.name.name))
+  let mut kept := hs.extract 0 start
+  for q in hs.extract start hs.size do
+    match (q.take (q.length - path.length)).getLast? with
+    | none =>
+      for (x, _) in ts do
+        if !named.contains x then kept := kept.push (.user x :: path)
+    | some (.user x) => if !named.contains x then kept := kept.push q
+    | some _ => kept := kept.push q
+  modify fun s => { s with holes := kept }
+
 /-!
 The assignment at `pos` of the result `o` to a local without a type that holds `held` (section
 5.4). The local has the type of its value. A handle with a handle type thus gives the typed use
