@@ -1896,6 +1896,37 @@ fn build_resets_only_the_leaves_without_a_hole() -> Test {
     Ok(())
 }
 
+/// The emitted `SystemVerilog` of the pack of a layout record (ADR 0057): the concatenation puts
+/// each field at its range from the high bit down, and a zero constant at each reserved range. The
+/// designs hold a layout with a reserved range between two fields, and the `mstatus` fields of an
+/// enum and three flags with reserved ranges between them and below them.
+#[test]
+fn build_packs_a_layout_record_at_its_ranges() -> Test {
+    let designs: [(&str, &str, &str); 2] = [
+        (
+            "struct S: UInt[8] { a[7:4]: UInt[4], _[3:1], b[0]: Bool }\n",
+            "input x: UInt[4];\n    input y: Bool;\n    output w: UInt[8];\n    \
+             w := reinterpret(UInt[8], S { a: x, b: y });",
+            "assign w = {x, 3'h0, y};",
+        ),
+        (
+            "enum Priv: UInt[2] { U = 0, S = 1, M = 3 }\nstruct MS: UInt[16] { sd[15]: Bool, \
+             _[14:13], mpp[12:11]: Priv, _[10:8], mpie[7]: Bool, _[6:4], mie[3]: Bool, _[2:0] }\n",
+            "input s: MS;\n    output w: UInt[16];\n    w := reinterpret(UInt[16], s);",
+            "assign w = {s$sd, 2'h0, s$mpp$tag, 3'h0, s$mpie, 3'h0, s$mie, 3'h0};",
+        ),
+    ];
+    for (k, (head, body, assign)) in designs.into_iter().enumerate() {
+        let src = format!("{head}module M() {{\n    {body}\n}}\n");
+        let (dir, path) = build_folder(&format!("layout-{k}"), &src)?;
+        let out = build(&path, "M()", &[], None)?;
+        assert_eq!(out.status.code(), Some(0), "{head}: {}", text(&out));
+        let sv = std::fs::read_to_string(dir.join("x.sv"))?;
+        assert!(sv.lines().any(|l| l.trim() == assign), "{head}: {sv}");
+    }
+    Ok(())
+}
+
 #[test]
 fn build_validates_and_writes_the_artifacts() -> Test {
     let (dir, path) = build_folder("validated", COUNTER_SI)?;
