@@ -1,0 +1,112 @@
+// A register with holes in its reset value (ADR 0056, front-end spec, sections 5.6 and 7.5). A leaf below a hole has
+// no `reset` form, and each other leaf resets to its part of the value. The forms: an entry `f: _`, the base `.._`,
+// a nested record, an element of an array and of a tuple, the body of a comprehension, a comprehension with no
+// pass in a module with `N = 0`, a base literal with holes that an entry overrides, and holes that cover each leaf.
+// TOP Top()
+// CHECK-DAG: (reg one$a (bits 2) clock$0clk){{$}}
+// CHECK-DAG: (reg one$l (bits 1) clock$0clk (reset sync clock$0rst (const 1 0)))
+// CHECK-DAG: (reg most$a (bits 4) clock$0clk){{$}}
+// CHECK-DAG: (reg most$b (bits 1) clock$0clk){{$}}
+// CHECK-DAG: (reg most$c (bits 3) clock$0clk (reset sync clock$0rst (const 3 5)))
+// CHECK-DAG: (reg most$d (bits 2) clock$0clk){{$}}
+// CHECK-DAG: (reg nest$i$u (bits 2) clock$0clk (reset sync clock$0rst (const 2 1)))
+// CHECK-DAG: (reg nest$i$v (bits 1) clock$0clk){{$}}
+// CHECK-DAG: (reg nest$w (bits 3) clock$0clk){{$}}
+// CHECK-DAG: (reg nest$j$u (bits 2) clock$0clk (reset sync clock$0rst (const 2 0)))
+// CHECK-DAG: (reg nest$j$v (bits 1) clock$0clk (reset sync clock$0rst (const 1 0)))
+// CHECK-DAG: (reg elems$xs$0e (bits 2) clock$0clk (reset sync clock$0rst (const 2 1)))
+// CHECK-DAG: (reg elems$xs$1e (bits 2) clock$0clk){{$}}
+// CHECK-DAG: (reg elems$xs$2e (bits 2) clock$0clk (reset sync clock$0rst (const 2 2)))
+// CHECK-DAG: (reg elems$t$0e (bits 1) clock$0clk){{$}}
+// CHECK-DAG: (reg elems$t$1e (bits 2) clock$0clk (reset sync clock$0rst (const 2 3)))
+// CHECK-DAG: (reg over$a (bits 4) clock$0clk (reset sync clock$0rst (const 4 7)))
+// CHECK-DAG: (reg over$b (bits 4) clock$0clk){{$}}
+// CHECK-DAG: (reg over$c (bits 4) clock$0clk (reset sync clock$0rst (const 4 2)))
+// CHECK-DAG: (reg deep$a$u (bits 2) clock$0clk){{$}}
+// CHECK-DAG: (reg deep$a$v (bits 1) clock$0clk (reset sync clock$0rst (const 1 1)))
+// CHECK-DAG: (reg deep$b$u (bits 2) clock$0clk (reset sync clock$0rst (const 2 3)))
+// CHECK-DAG: (reg deep$b$v (bits 1) clock$0clk){{$}}
+// CHECK-DAG: (reg all$a (bits 2) clock$0clk){{$}}
+// CHECK-DAG: (reg all$l (bits 1) clock$0clk){{$}}
+// CHECK-DAG: (reg pmp$0e$l (bits 1) clock$0clk (reset sync clock$0rst (const 1 0)))
+// CHECK-DAG: (reg pmp$0e$a (bits 2) clock$0clk (reset sync clock$0rst (const 2 1)))
+// CHECK-DAG: (reg pmp$0e$addr (bits 4) clock$0clk){{$}}
+// CHECK-DAG: (reg pmp$1e$l (bits 1) clock$0clk (reset sync clock$0rst (const 1 0)))
+// CHECK-DAG: (reg pmp$1e$a (bits 2) clock$0clk (reset sync clock$0rst (const 2 1)))
+// CHECK-DAG: (reg pmp$1e$addr (bits 4) clock$0clk){{$}}
+// CHECK-NOT: (reg pmp$2e
+struct E {
+    l: Bool,
+    a: UInt[2],
+}
+struct P {
+    a: UInt[4],
+    b: Bool,
+    c: UInt[3],
+    d: SInt[2],
+}
+struct I {
+    u: UInt[2],
+    v: Bool,
+}
+struct O {
+    i: I,
+    w: UInt[3],
+    j: I,
+}
+struct A {
+    xs: [UInt[2]; 3],
+    t: (Bool, UInt[2]),
+}
+struct Q {
+    a: UInt[4],
+    b: UInt[4],
+    c: UInt[4],
+}
+struct D {
+    a: I,
+    b: I,
+}
+struct Entry {
+    l: Bool,
+    a: UInt[2],
+    addr: UInt[4],
+}
+module Pmp(comptime N: Nat) {
+    input x: [Entry; N];
+    output y: [Entry; N];
+    reg pmp: [Entry; N] = [comptime for i in 0..N { Entry { l: false, a: 1, .._ } }];
+    pmp := x;
+    y := pmp;
+}
+module Top() {
+    input e: E;
+    input p: P;
+    input o: O;
+    input z: A;
+    input q: Q;
+    input d: D;
+    input x: [Entry; 2];
+    output y: [Entry; 2];
+    output w: [Entry; 0];
+    reg one: E = E { l: false, a: _ };
+    reg most: P = P { c: 5, .._ };
+    reg nest: O = O { i: I { u: 1, v: _ }, w: _, j: I() };
+    reg elems: A = A { xs: [1, _, 2], t: (_, 3) };
+    reg over: Q = Q { a: 7, ..Q { a: _, b: _, c: 2 } };
+    reg deep: D = D { a: I { u: _, v: true }, ..D { a: _, b: I { u: 3, .._ } } };
+    reg all: E = E { l: _, a: _ };
+    one := e;
+    most := p;
+    nest := o;
+    elems := z;
+    over := q;
+    deep := d;
+    all := e;
+    instance two = Pmp(2);
+    instance none = Pmp(0);
+    two.x := x;
+    none.x := [];
+    y := two.y;
+    w := none.y;
+}

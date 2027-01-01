@@ -1,0 +1,9 @@
+// S010: a tuple literal of three elements at a part of a tuple type of two elements gives its third element no part
+// (ADR 0056).
+// TOP M()
+module M() {
+    input x: (Bool, UInt[2]);
+    // expected-error S010 @+1
+    reg r: (Bool, UInt[2]) = (false, 1, _);
+    r := x;
+}

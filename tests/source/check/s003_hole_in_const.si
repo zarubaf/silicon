@@ -1,0 +1,12 @@
+// S003: a `const` has no hole position (ADR 0056), so its `_` is `_` as a value.
+// TOP M()
+struct E {
+    l: Bool,
+    a: UInt[2],
+}
+// expected-error S003 @+1
+const C: E = E { l: false, a: _ };
+module M() {
+    output y: E;
+    y := C;
+}

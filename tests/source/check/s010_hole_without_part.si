@@ -1,0 +1,10 @@
+// S010: an array literal at a part of the type `UInt[8]` gives its element no part (ADR 0056), so the hole there has
+// no type.
+// TOP M()
+module M() {
+    input x: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: the register type has no part at this `_`; a hole stands for a field, an element, or the rest of a record of the register type
+    reg r: UInt[8] = [_, 1];
+    r := x;
+}

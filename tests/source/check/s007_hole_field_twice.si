@@ -1,0 +1,12 @@
+// S007: a second entry of one field stays `S007`, also with holes (ADR 0056).
+// TOP M()
+struct E {
+    l: Bool,
+    a: UInt[2],
+}
+module M() {
+    input x: E;
+    // expected-error S007 @+1
+    reg r: E = E { l: false, a: _, a: _ };
+    r := x;
+}

@@ -1,0 +1,13 @@
+// S003: a `let` has no hole position (ADR 0056), also for a value that a reset value reads later.
+// TOP M()
+struct E {
+    l: Bool,
+    a: UInt[2],
+}
+module M() {
+    input x: E;
+    // expected-error S003 @+1
+    let v = E { l: false, a: _ };
+    reg r: E = v;
+    r := x;
+}

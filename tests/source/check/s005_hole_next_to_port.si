@@ -1,0 +1,12 @@
+// S005: each part that no hole covers stays a static position (rule 5 of `S005`, ADR 0056), so a port there fails.
+// TOP M()
+struct E {
+    l: Bool,
+    a: UInt[2],
+}
+module M() {
+    input x: E;
+    // expected-error S005 @+1
+    reg r: E = E { l: x.l, a: _ };
+    r := x;
+}

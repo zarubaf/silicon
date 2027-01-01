@@ -1,4 +1,4 @@
-// S003: `= _ +% 1` reads a name `_` (ADR 0047), because a token other than `;` follows the `_`.
+// S003: `= _ +% 1` reads `_` as a value (ADR 0056), because a token other than `;` follows the `_`. An operand is no hole position.
 // TOP M()
 module M() {
     input x: UInt[8];

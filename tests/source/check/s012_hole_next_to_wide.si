@@ -1,0 +1,12 @@
+// S012: each part that no hole covers keeps the check of its constant (ADR 0056).
+// TOP M()
+struct E {
+    l: Bool,
+    a: UInt[2],
+}
+module M() {
+    input x: E;
+    // expected-error S012 @+1
+    reg r: E = E { l: _, a: 9 };
+    r := x;
+}

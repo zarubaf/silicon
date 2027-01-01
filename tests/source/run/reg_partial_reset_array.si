@@ -1,0 +1,22 @@
+// An array of records with a hole in the body of a comprehension (ADR 0056). In each entry, `l` and `a` reset, and
+// `addr` has no reset. A reset pulse clears `l` and `a` of each entry and keeps each `addr`.
+// TOP Pmp()
+struct Entry {
+    l: Bool,
+    a: UInt[2],
+    addr: UInt[4],
+}
+module Pmp() {
+    input we: Bool;
+    input d: Entry;
+    output y0: Entry;
+    output y1: Entry;
+    reg pmp: [Entry; 2] = [comptime for i in 0..2 { Entry { l: false, a: 1, .._ } }];
+    pmp := if (we) { [d, Entry { addr: d.addr +% 1, ..d }] } else { pmp };
+    y0 := pmp[0];
+    y1 := pmp[1];
+}
+// STEP in=(clock$0rst true d.l false d.a 0 d.addr 0 we false) out=(y0.l false y0.a 0 y0.addr 0 y1.l false y1.a 0 y1.addr 0)
+// STEP in=(clock$0rst false d.l true d.a 3 d.addr 5 we true) out=(y0.l false y0.a 1 y0.addr 0 y1.l false y1.a 1 y1.addr 0)
+// STEP in=(clock$0rst true d.l false d.a 0 d.addr 0 we false) out=(y0.l true y0.a 3 y0.addr 5 y1.l true y1.a 3 y1.addr 6)
+// STEP in=(clock$0rst false d.l false d.a 0 d.addr 0 we false) out=(y0.l false y0.a 1 y0.addr 5 y1.l false y1.a 1 y1.addr 6)
