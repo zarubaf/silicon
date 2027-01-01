@@ -186,6 +186,24 @@ pub(crate) fn files_digest(files: &[(PathBuf, Vec<u8>)]) -> String {
     sha256(lines.as_bytes())
 }
 
+/// The problem of the chain `chain` of the set `set` when the inventory
+/// `inventory` of the normal run does not give `PASS` for its proof. The
+/// audit of the normal run compares that inventory with the lines of the
+/// run, so a proof that fails in the run also fails the run.
+pub(crate) fn unproven(set: &Path, chain: &Chain, inventory: &str) -> Option<String> {
+    let name = chain.proof.file_name().unwrap_or_default().to_string_lossy();
+    let pass = format!("PASS {name}:");
+    if inventory.lines().any(|line| line.starts_with(&pass)) {
+        return None;
+    }
+    Some(format!(
+        "the proof `{name}` of the chain of {} does not pass in {}, so the record does not cover the subject of the pair `{}`",
+        set.join(MANIFEST).display(),
+        crate::paths::sec_inventory().display(),
+        chain.pair
+    ))
+}
+
 /// The directory of the reference files from the value `value` of the
 /// environment variable `variable`, or `None` when the variable is unset or
 /// empty: then the run skips. A value that names no directory is an error,
@@ -507,5 +525,20 @@ mod tests {
                 "the record of the last run in tests/sec/x/reference.toml gives `1 pairs`, and the inventory of the set gives `2 pairs`"
             ]
         );
+    }
+
+    #[test]
+    fn the_proof_of_a_chain_must_pass_in_the_inventory() {
+        let chain = Chain {
+            pair: "library".to_owned(),
+            proof: PathBuf::from("tests/sec/rocket_records"),
+        };
+        let set = Path::new("tests/sec/x");
+        let pass = "PASS other: a proof\nPASS rocket_records: a proof by `abc pdr`\n";
+        assert_eq!(unproven(set, &chain, pass), None);
+        let problem = "the proof `rocket_records` of the chain of tests/sec/x/reference.toml does not pass in tests/inventory/sec.txt, so the record does not cover the subject of the pair `library`";
+        let fail = "FAIL rocket_records: a counterexample\nPASS rocket_records_pdr: a proof\n";
+        assert_eq!(unproven(set, &chain, fail).as_deref(), Some(problem));
+        assert_eq!(unproven(set, &chain, "").as_deref(), Some(problem));
     }
 }

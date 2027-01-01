@@ -1338,7 +1338,11 @@ fn guard(
     }
     if let Some(chain) = chain {
         match &chained {
-            Some(key) => problems.extend(chain_problems(repo, chain, key, &built)?),
+            Some(key) => {
+                problems.extend(chain_problems(repo, chain, key, &built)?);
+                let inventory = repo.read(&paths::sec_inventory())?;
+                problems.extend(external::unproven(set, chain, &inventory));
+            }
             None => problems.push(format!(
                 "the chain of {} names the pair `{}`, and the set has no such pair with a Silicon subject",
                 set.join(external::MANIFEST).display(),
@@ -1897,7 +1901,10 @@ mod tests {
             "tests/sec/r/pair.toml",
         ];
         assert_eq!(found, expected.map(PathBuf::from));
-        assert_eq!(pinned(&repo, set, None), expected[..3].iter().map(PathBuf::from).collect::<Vec<_>>());
+        assert_eq!(
+            pinned(&repo, set, None),
+            expected[..3].iter().map(PathBuf::from).collect::<Vec<_>>()
+        );
     }
 
     #[test]
