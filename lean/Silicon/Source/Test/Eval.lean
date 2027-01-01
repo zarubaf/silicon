@@ -4804,4 +4804,74 @@ def base2 : String := rec2 ++ "\nstruct Q { a: UInt[8], b: Bool }\nconst B: P = 
 #guard out base2 "P { a: 300, ..5 }" == "S012 1:1"
 #guard out "struct E {}" "E { ..E() }" == out "struct E {}" "E()"
 
+/-!
+An array comprehension (F90) is the array literal of the values of its passes, in pass order. No
+pass gives `[]`, also for a reversed range. A fault of the bounds has the text of a `comptime for`
+statement. A fault of the join or of the typed use has the text of an array literal.
+-/
+#guard out "" "[comptime for i in 0..3 { i * i }]" == out "" "[0, 1, 4]"
+#guard out "" "[comptime for i in -2..1 { i }]" == out "" "[-2, -1, 0]"
+#guard out "" "[comptime for i in 0..2 { [comptime for j in 0..3 { i * 3 + j }] }]" ==
+  out "" "[[0, 1, 2], [3, 4, 5]]"
+#guard out "" "[comptime for i in 0..2 { if (i == 0) { 1.u(4) } else { 2 } }]" ==
+  out "" "[1.u(4), 2]"
+#guard out "" "[comptime for i in 0..2 { i }][1]" == "(int 1)"
+#guard out "" "[comptime for i in 0..0 { i }]" == "S010 1:1"
+#guard msg "" "[comptime for i in 0..0 { i }]" == msg "" "[]"
+#guard msg "" "[comptime for i in 3..1 { i }]" == msg "" "[]"
+#guard out "" "[comptime for i in 0..2 { if (i == 0) { true } else { 3 } }]" == "S010 1:1"
+#guard msg "" "[comptime for i in 0..2 { if (i == 0) { true } else { 3 } }]" ==
+  msg "" "[true, 3]"
+#guard out "" "[comptime for i in 0..true { i }]" == "S010 1:1"
+#guard msg "" "[comptime for i in 0..true { i }]" ==
+  msg "fn f() -> Int { comptime for i in 0..true { } return 0; }" "f()"
+def comprFn (n : Nat) (e : String) : String := s!"fn f() -> [UInt[8]; {n}] \{ return {e}; }"
+#guard out (comprFn 2 "[comptime for i in 0..2 { i }]") "f()" == out (comprFn 2 "[0, 1]") "f()"
+#guard out (comprFn 0 "[comptime for i in 0..0 { i }]") "f()" == out (comprFn 0 "[]") "f()"
+#guard out (comprFn 0 "[comptime for i in 2..0 { i }]") "f()" == out (comprFn 0 "[]") "f()"
+#guard out (comprFn 3 "[comptime for i in 0..2 { i }]") "f()" == "S010 1:26"
+#guard msg (comprFn 3 "[comptime for i in 0..2 { i }]") "f()" == msg (comprFn 3 "[0, 1]") "f()"
+-- The passes run in order, and the body of each pass runs once.
+#guard out ("fn g(mut l: List[Int], x: Int) -> Int { push(l, x); return x; }\n" ++
+  "fn f() -> List[Int] { let mut l = list(Int); " ++
+  "let a = [comptime for i in 0..3 { g(l, 2 * i) }]; return l; }") "f()" ==
+  "(list int ((int 0) (int 2) (int 4)))"
+/-!
+The charge: the node, the bounds, and the range as a `comptime for` charges them. Then each pass
+charges the size of its loop value and 1 for its element, before its body. The join charges as the
+literal of the same values.
+-/
+#guard exact "" "[comptime for i in 0..2 { 7 }]" 18
+#guard exact "" "[comptime for i in 0..3 { 7 }]" 23
+#guard cost "" "[comptime for i in 0..3 { 7 }]" == cost "" "[7, 7, 7]" + 6 + 3 * 2
+#guard cost (comprFn 0 "[comptime for i in 0..0 { i }]") "f()" == cost (comprFn 0 "[]") "f()" + 6
+-- The core IR is the core IR of the literal of the same values.
+def comprMod (body : String) : String :=
+  "struct R { f: UInt[4], g: Bool }\nfn keep(x: UInt[4]) -> UInt[4] {\n  reg r: UInt[4] = 0;\n" ++
+  "  r := x;\n  return read(r);\n}\nmodule M() {\n  input xs: [R; 3];\n" ++
+  "  output ys: [UInt[4]; 3];\n  output zs: [Bool; 3];\n  output w: [[Bool; 2]; 3];\n" ++
+  "  output e: [Bool; 0];\n" ++ body ++ "\n}\n"
+#guard coreOf (comprMod ("  ys := [comptime for i in 0..3 { xs[i].f }];\n" ++
+    "  zs := [comptime for i in 0..3 { xs[i].g && xs[2 - i].g }];\n" ++
+    "  w := [comptime for i in 0..3 { [comptime for j in 0..2 { xs[i + j - j].g }] }];\n" ++
+    "  e := [comptime for i in 0..0 { xs[i].g }];")) ==
+  coreOf (comprMod ("  ys := [xs[0].f, xs[1].f, xs[2].f];\n" ++
+    "  zs := [xs[0].g && xs[2].g, xs[1].g && xs[1].g, xs[2].g && xs[0].g];\n" ++
+    "  w := [[xs[0].g, xs[0].g], [xs[1].g, xs[1].g], [xs[2].g, xs[2].g]];\n" ++
+    "  e := [];"))
+/-!
+Each pass runs in the frame of its loop value, as a pass of a `comptime for` does. Thus a register
+of a helper has the name that the loop form gives it, when the call sites before it are the same.
+-/
+def keepRest : String :=
+  "  zs := [false, false, false];\n  w := [[false, false], [false, false], [false, false]];\n" ++
+  "  e := [];"
+def regLines (src : String) : List String :=
+  ((coreOf src).splitOn "\n").filter fun l => (l.dropWhile (· == ' ')).startsWith "(reg "
+#guard regLines (comprMod ("  ys := [comptime for i in 0..3 { keep(xs[i].f) }];\n" ++ keepRest)) ==
+  regLines (comprMod ("  let mut a: [UInt[4]; 3] = [0, 0, 0];\n" ++
+    "  comptime for i in 0..3 { a[i] = keep(xs[i].f); }\n  ys := a;\n" ++ keepRest))
+#guard (regLines (comprMod ("  ys := [comptime for i in 0..3 { keep(xs[i].f) }];\n" ++
+  keepRest))).length == 3
+
 end Silicon.Source.Test.Eval

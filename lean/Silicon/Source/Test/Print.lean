@@ -569,4 +569,16 @@ def bi (a : BuiltinArgs) : Expr := .builtin p a
 #guard (Stmt.ctFor p (nm "i") (.call p (v "f") [.record p (v "P") [] none]) (v "N") []).print 0 ==
   "comptime for i in f(P {}) .. N {}\n"
 
+-- The array comprehension (F90): one line, one space inside each brace, and no space around `..`.
+#guard exprText (.compr p (nm "i") (n 0) (v "N") (.field p (.index p (v "xs") [v "i"]) (nm "f"))) ==
+  "[comptime for i in 0..N { xs[i].f }]"
+#guard exprDump (.compr p (nm "i") (n 0) (v "N") (v "i")) ==
+  "(compr \"i\" (num 0) (name \"N\") (name \"i\"))"
+#guard exprText (.compr p (nm "i") (n 0) (.field p (.record p (v "P") [.mk (nm "n") (n 2)] none)
+    (nm "n")) (v "i")) == "[comptime for i in 0..(P { n: 2 }.n) { i }]"
+#guard exprText (.compr p (nm "i") (bin .sub (v "a") (n 1)) (.cond p (v "c") (n 1) (n 2))
+    (bin .add (v "i") (n 1))) == "[comptime for i in a - 1..if (c) { 1 } else { 2 } { i + 1 }]"
+#guard exprText (bin .mul (.compr p (nm "i") (n 0) (n 2) (v "i")) (n 3)) ==
+  "[comptime for i in 0..2 { i }] * 3"
+
 end Silicon.Source.Test.Print

@@ -1686,4 +1686,63 @@ opens the body. Parentheses, brackets, and the braces of an arm hold a record li
   .connect p (v "r") (.record p (v "P") [.mk (nm "n") (bin .addw (.field p (v "r") (nm "n"))
     (n 1))] (some (v "r")))]
 
+/-!
+The array comprehension of ADR 0055 (F90): a `[` with `comptime`, the header of a `comptime for`,
+one expression in braces, and `]`. The parser tests `comptime` after `[` before the flag of an
+array type. A bound reads no record literal outside brackets, as in the statement, so the `{`
+after the second bound opens the body. A `for` directly after `[` has its own `S001` text. Each
+other fault has the text of the same fault in a `comptime for` statement or in an array literal.
+-/
+#guard ex "[comptime for i in 0..N { xs[i].f }]" ==
+  "(compr \"i\" (num 0) (name \"N\") (field (index (name \"xs\") ((name \"i\"))) \"f\"))"
+#guard ex "[comptime for i in 0..N { [comptime for j in 0..M { x[i][j] }] }]" ==
+  "(compr \"i\" (num 0) (name \"N\") (compr \"j\" (num 0) (name \"M\") " ++
+    "(index (index (name \"x\") ((name \"i\"))) ((name \"j\")))))"
+#guard ex "[comptime for i in a - 1..if (c) { 2 } else { 3 } { i }][0]" ==
+  "(index (compr \"i\" (binary sub (name \"a\") (num 1)) (cond (name \"c\") (num 2) (num 3)) " ++
+    "(name \"i\")) ((num 0)))"
+#guard ex "y + [comptime for i in 0..(P { n: 2 }.n) { P { a: i } }].len()" ==
+  "(binary add (name \"y\") (method (compr \"i\" (num 0) (field (record (name \"P\") " ++
+    "((\"n\" (num 2))) none) \"n\") (record (name \"P\") ((\"a\" (name \"i\"))) none)) " ++
+    "\"len\" ()))"
+#guard ex "[comptime for i in 0..N { if (c) { i } else { 0 } }]" ==
+  "(compr \"i\" (num 0) (name \"N\") (cond (name \"c\") (name \"i\") (num 0)))"
+#guard ex "[for i in 0..2 { i }]" == "error S001 1:15"
+#guard message "const X: T = [for i in 0..2 { i }];" == Parse.comprText
+#guard Parse.comprText == "an array comprehension starts with `comptime for`; write " ++
+  "`[comptime for i in 0..N { e }]`"
+#guard ex "[comptime if (c) { 1 }]" == "error S001 1:24"
+#guard message "const X: T = [comptime if (c) { 1 }];" == "expected `for`"
+#guard ex "[comptime for 1 in 0..2 { 1 }]" == "error S001 1:28"
+#guard ex "[comptime for i 0..2 { i }]" == "error S001 1:30"
+#guard ex "[comptime for i in 0 2 { i }]" == "error S001 1:35"
+#guard ex "[comptime for i in 0..2 i ]" == "error S001 1:38"
+#guard ex "[comptime for i in 0..2 { i; }]" == "error S001 1:41"
+#guard ex "[comptime for i in 0..2 { i }, 1]" == "error S001 1:43"
+#guard ex "[comptime for i in 0..2 { }]" == "error S001 1:40"
+#guard ex "[comptime for i in 0..P { n: 2 }.n { i }]" == "error S001 1:41"
+#guard ex "(comptime for i in 0..2 { i })" == "error S001 1:15"
+#guard ex "[comptime]" == "error S001 1:23"
+/-!
+The comprehension has the height 1 plus the largest height of its bounds and its body. Its body is
+in braces inside its brackets, so the depth 2 holds it.
+-/
+#guard ex "[comptime for i in 0..1 { x }]" 1 == "error S001 1:38"
+#guard ex "[comptime for i in 0..1 { x }]" 2 == "(compr \"i\" (num 0) (num 1) (name \"x\"))"
+#guard ex "[comptime for i in 0..1 { [comptime for j in 0..1 { x }] }]" 3 == "error S001 1:64"
+/-! The printer writes each form back, with a bound in parentheses for a record literal. -/
+def compr (lo hi b : Expr) : Expr := .compr p (nm "i") lo hi b
+#guard [compr (n 0) (v "N") (.field p (.index p (v "xs") [v "i"]) (nm "f")),
+    compr (n 0) (v "N") (compr (n 0) (v "M") (.index p (v "x") [v "i"])),
+    compr (bin .sub (v "a") (n 1)) (.cond p (v "c") (n 2) (n 3)) (v "i"),
+    compr (n 0) (.field p (.record p (v "P") [.mk (nm "n") (n 2)] none) (nm "n")) (v "i"),
+    compr (.record p (v "P") [] none) (bin .concat (v "a") (.record p (v "P") [] none)) (v "i"),
+    compr (.cond p (v "c") (.record p (v "P") [] none) (n 2)) (v "N") (.record p (v "P") [] none),
+    compr (.unary p .neg (n 1)) (.«match» p (v "s") [.mk [.wild p] (n 1)])
+      (.cond p (v "c") (n 1) (n 2)),
+    .index p (compr (n 0) (n 2) (v "i")) [n 0], bin .add (compr (n 0) (n 2) (v "i")) (n 1),
+    .unary p .neg (compr (n 0) (n 2) (v "i")),
+    .method p (compr (n 0) (n 2) (v "i")) (.name (nm "f")) []]
+    |>.all constRoundtrip
+
 end Silicon.Source.Test.Parse
