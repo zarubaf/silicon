@@ -1207,18 +1207,27 @@ pub fn run(repo: &Repo, external: Option<PathBuf>) -> Result<Vec<String>> {
         &paths::sec_dir(),
     );
     for set in &sets {
-        let (_, found) = set_pairs(repo, set);
-        problems.extend(found);
+        let manifest = read_manifest(repo, set)?;
         let record = read_record(repo, set)?;
-        let digest = guard(repo, &silicon, work.path(), set, &record)?;
-        println!(
-            "sec: the guard of {}: the subject of `{}` has the SHA-256 {digest}",
-            set.display(),
-            record.pair
-        );
         let listed = repo.read(&paths::external_inventory(set))?;
         let listed: Vec<String> = listed.lines().map(str::to_owned).collect();
-        problems.extend(external::stale(set, &record, &digest, &summary(&listed)));
+        let clock = Instant::now();
+        let (found, faults) = guard(
+            repo,
+            &silicon,
+            work.path(),
+            set,
+            &manifest,
+            summary(&listed),
+        )?;
+        println!(
+            "sec: the guard of {}: {} subjects in {:.1} s",
+            set.display(),
+            found.subjects.len(),
+            clock.elapsed().as_secs_f64()
+        );
+        problems.extend(faults);
+        problems.extend(external::stale(set, &record, &found));
     }
     Ok(problems)
 }
@@ -1263,28 +1272,137 @@ fn read_record(repo: &Repo, set: &Path) -> Result<external::Record> {
         .with_context(|| format!("the record of the last run in {}", path.display()))
 }
 
-/// The digest of the Verilog of the subject of the guard pair of the record
-/// `record` of the external set `set`. `silicon build` writes it into
-/// `work`. The subject is no external reference and has no edits.
+/// What makes two Silicon sides one subject: the file, the top, and the
+/// dependency map, each path in its canonical form.
+type Subject = (PathBuf, String, Option<PathBuf>);
+
+/// The subject of the Silicon side `source`.
+fn subject(source: &Source) -> Result<Subject> {
+    let canonical = |path: &Path| {
+        std::fs::canonicalize(path).with_context(|| format!("cannot read {}", path.display()))
+    };
+    let deps = source.deps.as_deref().map(canonical).transpose()?;
+    Ok((canonical(&source.file)?, source.top.clone(), deps))
+}
+
+/// What the guard of the external set `set` of `repo` with the manifest
+/// `manifest` finds now, with the summary `result`, and the problems of the
+/// set. The guard builds the subject of each pair with no edit into `work`,
+/// once for each distinct subject, with no edit. The pair of the chain has
+/// no digest. Each pair with an edit must edit a subject that the guard
+/// builds or the subject of the chain, and the proof of the chain must
+/// compare the subject of the chain with a subject that the guard builds.
+/// The files are those of the set but its manifest, and those of the proof.
 fn guard(
     repo: &Repo,
     silicon: &Path,
     work: &Path,
     set: &Path,
-    record: &external::Record,
-) -> Result<String> {
-    let dir = repo.root.join(set).join(&record.pair);
-    let pair = pair(&dir, &std::fs::read_to_string(dir.join("pair.toml"))?)?;
-    let subject = &pair.sides[1];
-    ensure!(
-        subject.silicon && subject.edits.is_empty(),
-        "the guard pair `{}` has no Silicon subject with no edits",
-        record.pair
-    );
-    let out = work.join("guard").join(set);
-    std::fs::create_dir_all(&out)?;
-    let (file, _) = emitted(subject, silicon, &out)?;
-    Ok(external::guard_digest(&std::fs::read_to_string(file)?))
+    manifest: &external::Manifest,
+    result: String,
+) -> Result<(external::Record, Vec<String>)> {
+    let (pairs, mut problems) = set_pairs(repo, set);
+    let chain = manifest.chain.as_ref();
+    let mut built: BTreeMap<Subject, String> = BTreeMap::new();
+    let mut subjects = BTreeMap::new();
+    let mut chained = None;
+    let mut edited = Vec::new();
+    for (name, pair) in &pairs {
+        let side = &pair.sides[1];
+        if !side.silicon {
+            problems.push(format!(
+                "the pair `{name}` of {}: the subject is no Silicon side, so the guard cannot build it",
+                set.display()
+            ));
+            continue;
+        }
+        let key = subject(side)?;
+        if chain.is_some_and(|c| c.pair == *name) {
+            chained = Some(key);
+        } else if !side.edits.is_empty() {
+            edited.push((name, key));
+        } else {
+            let digest = if let Some(digest) = built.get(&key) {
+                digest.clone()
+            } else {
+                let out = work.join("guard").join(set).join(name);
+                std::fs::create_dir_all(&out)?;
+                let (file, _) = emitted(side, silicon, &out)
+                    .with_context(|| format!("the guard of the pair `{name}`"))?;
+                let digest = external::guard_digest(&std::fs::read_to_string(file)?);
+                built.insert(key, digest.clone());
+                digest
+            };
+            subjects.insert(name.clone(), digest);
+        }
+    }
+    let below = |dir: &Path| {
+        let files = repo.files.iter().map(|f| f.path.clone());
+        files.filter(|f| f.starts_with(dir)).collect::<Vec<_>>()
+    };
+    let mut pinned = below(set);
+    pinned.retain(|f| *f != set.join(external::MANIFEST));
+    if let Some(chain) = chain {
+        match &chained {
+            Some(key) => problems.extend(chain_problems(repo, chain, key, &built)?),
+            None => problems.push(format!(
+                "the chain of {} names the pair `{}`, and the set has no such pair with a Silicon subject",
+                set.join(external::MANIFEST).display(),
+                chain.pair
+            )),
+        }
+        pinned.extend(below(&chain.proof));
+    }
+    for (name, key) in edited {
+        if !built.contains_key(&key) && chained.as_ref() != Some(&key) {
+            problems.push(format!(
+                "the pair `{name}` of {}: its edits change a subject that the guard does not build",
+                set.display()
+            ));
+        }
+    }
+    let mut files = Vec::new();
+    for path in pinned {
+        let bytes = std::fs::read(repo.root.join(&path))
+            .with_context(|| format!("cannot read {}", path.display()))?;
+        files.push((path, bytes));
+    }
+    let found = external::Record {
+        subjects,
+        files: external::files_digest(&files),
+        result,
+    };
+    Ok((found, problems))
+}
+
+/// The problems of the chain `chain`, whose pair has the subject `key`. Its
+/// proof must have `key` as its subject and a subject of `built`, the
+/// subjects that the guard builds, as its reference.
+fn chain_problems(
+    repo: &Repo,
+    chain: &external::Chain,
+    key: &Subject,
+    built: &BTreeMap<Subject, String>,
+) -> Result<Vec<String>> {
+    let text = repo.read(&chain.proof.join("pair.toml"))?;
+    let proof = pair(&repo.root.join(&chain.proof), &text)
+        .with_context(|| format!("the proof {} of the chain", chain.proof.display()))?;
+    let [reference, side] = &proof.sides;
+    let mut problems = Vec::new();
+    if subject(side)? != *key {
+        problems.push(format!(
+            "the subject of the proof {} of the chain is not the subject of the pair `{}`",
+            chain.proof.display(),
+            chain.pair
+        ));
+    }
+    if !reference.silicon || !built.contains_key(&subject(reference)?) {
+        problems.push(format!(
+            "the reference of the proof {} of the chain is no subject that the guard builds",
+            chain.proof.display()
+        ));
+    }
+    Ok(problems)
 }
 
 /// Runs each pair of the external set `set` of `repo` with the reference of
@@ -1334,10 +1452,9 @@ fn run_external(repo: &Repo, set: &Path) -> Result<Vec<String>> {
         "sec: {result} in {seconds:.1} s, against {}",
         inventory.display()
     );
-    let problems = audit(&repo.read(&inventory)?, &lines);
-    let record = read_record(repo, set)?;
-    let digest = guard(repo, &silicon, work.path(), set, &record)?;
-    // The record of the run, for the table `run` of the manifest.
+    let mut problems = audit(&repo.read(&inventory)?, &lines);
+    let (found, faults) = guard(repo, &silicon, work.path(), set, &manifest, result)?;
+    problems.extend(faults);
     let head = crate::repo::git(&repo.root, &["rev-parse", "HEAD"])?;
     let changed = crate::repo::git(
         &repo.root,
@@ -1345,12 +1462,11 @@ fn run_external(repo: &Repo, set: &Path) -> Result<Vec<String>> {
     )?;
     let mark = if changed.is_empty() { "" } else { "+" };
     let date = Command::new("date").args(["-u", "+%F"]).output()?.stdout;
+    let commit = format!("{}{mark}", String::from_utf8_lossy(&head).trim());
     println!(
-        "sec: the record of this run, for the table `run` of {}:\ndate = \"{}\"\ncommit = \"{}{mark}\"\npair = \"{}\"\nsha256 = \"{digest}\"\nresult = \"{result}\"",
+        "sec: the record of this run, for the table `run` of {}:\n{}",
         set.join(external::MANIFEST).display(),
-        String::from_utf8_lossy(&date).trim(),
-        String::from_utf8_lossy(&head).trim(),
-        record.pair,
+        external::record_text(&found, String::from_utf8_lossy(&date).trim(), &commit)
     );
     Ok(problems)
 }
@@ -1742,6 +1858,42 @@ mod tests {
             [
                 "the pair `mutant` of tests/sec/x: the edit of `a.si`: its `find` occurs 0 times, not once"
             ]
+        );
+    }
+
+    #[test]
+    fn the_proof_of_a_chain_links_its_subject_to_a_built_subject() {
+        let (root, repo) = set_tree("a = 1");
+        let (pairs, _) = set_pairs(&repo, Path::new("tests/sec/x"));
+        let key = subject(&pairs[0].1.sides[1]).unwrap();
+        let chain = external::Chain {
+            pair: "mutant".to_owned(),
+            proof: PathBuf::from("tests/sec/r"),
+        };
+        let proof = |top: &str| {
+            let text = format!(
+                "[reference]\nfile = \"../../../lib/\"\ntop = \"M()\"\n\
+                 [subject]\nfile = \"../../../lib/\"\ntop = \"{top}\"\n"
+            );
+            std::fs::create_dir_all(root.path().join("tests/sec/r")).unwrap();
+            std::fs::write(root.path().join("tests/sec/r/pair.toml"), text).unwrap();
+        };
+        let built = BTreeMap::from([(key.clone(), String::new())]);
+        proof("M()");
+        assert_eq!(
+            chain_problems(&repo, &chain, &key, &built).unwrap(),
+            [""; 0]
+        );
+        proof("N()");
+        assert_eq!(
+            chain_problems(&repo, &chain, &key, &built).unwrap(),
+            [
+                "the subject of the proof tests/sec/r of the chain is not the subject of the pair `mutant`"
+            ]
+        );
+        assert_eq!(
+            chain_problems(&repo, &chain, &key, &BTreeMap::new()).unwrap()[1],
+            "the reference of the proof tests/sec/r of the chain is no subject that the guard builds"
         );
     }
 
