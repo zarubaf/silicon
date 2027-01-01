@@ -198,7 +198,7 @@ theorem Expr.head (e : Expr) :
     simp only [Expr.printable, Bool.and_eq_true] at h
     simp only [Nat.not_lt_zero, ite_false, String.append_assoc]
     exact head_append (ihr h.1.1 _)
-  | case13 | case15 =>
+  | case13 | case15 | case23 =>
     intro _; apply Expr.head_paren
     rw [Expr.print]
     exact head_of_cons (x := '[') (by simp) (by decide)
@@ -540,9 +540,25 @@ private theorem lexes_all (D : Nat) :
           · exact ih r hr (h.1.2 r hr)
           · exact hb)
       simpa [List.map_append, List.map_map, Function.comp_def] using this
-  case case23 => intro x h; cases h
-  case case24 => intro b ih x h; cases h; exact ih
-  case case25 =>
+  case case23 =>
+    intro p i lo hi b ihl ihh ihb h; apply Lexes.wrap
+    simp only [Expr.printable, Bool.and_eq_true] at h
+    rw [Expr.print, Expr.toks]
+    have g1 : Lexes D .any "[comptime for ".toList
+        [.symbol "[", .keyword "comptime", .keyword "for"] := Lexes.glue (by decide)
+    have gi : Lexes D .any " in ".toList [.keyword "in"] := Lexes.glue (by decide)
+    have gr : Lexes D .any "..".toList [.symbol ".."] := Lexes.glue (by decide)
+    have g3 : Lexes D .any " { ".toList [.symbol "{"] := Lexes.glue (by decide)
+    have g4 : Lexes D .any " }]".toList [.symbol "}", .symbol "]"] := Lexes.glue (by decide)
+    have := g1.append ((Lexes.name (D := D) h.1.1.1).append (gi.append
+      ((ihl h.1.1.2 lo.boundLevel).append (gr.append ((ihh h.1.2 hi.boundLevel).append
+      (g3.append ((ihb h.2 0).append g4 (Starts.glue " }]" (by decide) _)) (Starts.any _))
+      (Starts.glue " { " (by decide) _)) (Starts.any _)) (Starts.glue ".." (by decide) _))
+      (Starts.any _)) (Starts.glue " in " (by decide) _)) (Starts.any _)
+    simpa using Lexes.any (f := .sep) this
+  case case24 => intro x h; cases h
+  case case25 => intro b ih x h; cases h; exact ih
+  case case26 =>
     intro f v ih h
     simp only [RecordEntry.printable, Bool.and_eq_true] at h
     rw [RecordEntry.print, RecordEntry.toks]
@@ -564,7 +580,7 @@ private theorem lexes_all (D : Nat) :
     have := g1.append ((ihs h.1 0).append (g2.append (ha.append g3 (Starts.any _))
       (Starts.any _)) (Starts.glue ") {" (by decide) _)) (Starts.any _)
     simpa using Lexes.any (f := .sep) this
-  case case31 =>
+  case case32 =>
     intro qs v ih h
     simp only [Arm.printable, Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨⟨_, hq⟩, _⟩, hv⟩ := h
@@ -581,7 +597,7 @@ private theorem lexes_all (D : Nat) :
     simp only [Expr.printable, Bool.and_eq_true, FnParam.printableAll_eq, List.all_eq_true] at h
     rw [Expr.print, Expr.toks]
     simpa using hfn ps r (fun x hx => ih x hx (h.1 x hx)) (ihr h.2)
-  case case32 =>
+  case case33 =>
     intro m t iht h
     simp only [FnParam.printable] at h
     rw [FnParam.print, FnParam.toks]
@@ -589,13 +605,13 @@ private theorem lexes_all (D : Nat) :
     · simpa using iht h
     · have g : Lexes D .any "mut ".toList [.keyword "mut"] := Lexes.glue (by decide)
       simpa using g.append (iht h) (Starts.any _)
-  case case38 =>
+  case case39 =>
     intro p ps r ih ihr h
     simp only [TypeExpr.printable, Bool.and_eq_true, FnParam.printableAll_eq,
       List.all_eq_true] at h
     rw [TypeExpr.print, TypeExpr.toks]
     exact hfn ps r (fun x hx => ih x hx (h.1 x hx)) (ihr h.2)
-  case case39 =>
+  case case40 =>
     intro p a ihx h
     simp only [TypeExpr.printable, Bool.and_eq_true, BuiltinArgs.printable_eq,
       List.all_eq_true] at h
@@ -618,11 +634,11 @@ private theorem lexes_all (D : Nat) :
     have hat : Lexes D .any "@".toList [.symbol "@"] := Lexes.glue (by decide)
     have := hat.append hm (Starts.any _)
     simpa using Lexes.any (f := .sep) this
-  case case26 | case27 | case28 | case30 =>
+  case case27 | case28 | case29 | case31 =>
     intro x ih y hy
     simp only [BuiltinArgs.list, List.mem_singleton] at hy
     exact hy ▸ ih
-  case case29 =>
+  case case30 =>
     intro b k ihb ihk y hy
     simp only [BuiltinArgs.list, List.mem_cons, List.not_mem_nil, or_false] at hy
     rcases hy with rfl | rfl <;> assumption
@@ -797,17 +813,17 @@ private theorem lexes_all (D : Nat) :
     simp only [Expr.printable, Bool.and_eq_true] at h
     rw [Expr.print, Expr.toks]
     simpa using Lexes.path (D := D) hd h.1.1 h.1.2 h.2
-  case case40 =>
+  case case41 =>
     intro p hd q n h
     simp only [TypeExpr.printable, Bool.and_eq_true] at h
     rw [TypeExpr.print, TypeExpr.toks]
     simpa using Lexes.path (D := D) hd h.1.1 h.1.2 h.2
-  case case35 =>
+  case case36 =>
     intro p _
     rw [TypeExpr.print, TypeExpr.toks]
     simpa using Lexes.any (f := .sep) (Lexes.glue (D := D) (cs := "()".toList)
       (ks := [.symbol "(", .symbol ")"]) (by decide))
-  case case36 =>
+  case case37 =>
     intro p ts ih h
     simp only [TypeExpr.printable, Bool.and_eq_true, TypeExpr.printableAll_eq,
       List.all_eq_true] at h
@@ -826,7 +842,7 @@ private theorem lexes_all (D : Nat) :
       · exact Starts.lit (by decide)
     have := hop.append (ha.append hc hs) (Starts.any _)
     simpa using Lexes.any (f := .sep) this
-  case case37 =>
+  case case38 =>
     intro p t n iht ihn h
     simp only [TypeExpr.printable, Bool.and_eq_true] at h
     rw [TypeExpr.print, TypeExpr.toks]
@@ -835,12 +851,12 @@ private theorem lexes_all (D : Nat) :
     have := hb.append ((iht h.1).append (hs.append ((ihn h.2 0).append hc
       (Starts.lit (by decide))) (Starts.any _)) (Starts.glue "; " (by decide) _)) (Starts.any _)
     simpa using Lexes.any (f := .sep) this
-  case case33 =>
+  case case34 =>
     intro p n h
     simp only [TypeExpr.printable] at h
     rw [TypeExpr.print, TypeExpr.toks]
     exact Lexes.name h
-  case case34 =>
+  case case35 =>
     intro p b xs ih ihx h
     simp only [TypeExpr.printable, Bool.and_eq_true, Expr.printableAll_eq,
       List.all_eq_true] at h
@@ -856,7 +872,7 @@ private theorem lexes_all (D : Nat) :
     | _ =>
       have := (ih h.1.1).append (hb.append ha (Starts.any _)) (Starts.glue "[" (by decide) _)
       simpa using Lexes.any (f := .sep) this
-  case case41 =>
+  case case42 =>
     intro p b xs ih ihx h
     simp only [TypeExpr.printable, Bool.and_eq_true, Expr.printableAll_eq,
       List.all_eq_true] at h

@@ -307,7 +307,8 @@ theorem Expr.toks_head11 (e : Expr) : ∃ k, (e.toks 12).head? = some k ∧ PSta
     obtain ⟨k, h, hk⟩ := ihb
     exact ⟨k, by simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, h], hk⟩
   | case11 | case12 => exact ⟨.symbol "(", by simp [Expr.toks, Expr.level, postfixLevel], rfl⟩
-  | case13 | case15 => exact ⟨.symbol "[", by simp [Expr.toks, Expr.level, postfixLevel], rfl⟩
+  | case13 | case15 | case23 =>
+    exact ⟨.symbol "[", by simp [Expr.toks, Expr.level, postfixLevel], rfl⟩
   | case20 => exact ⟨.symbol "@", by simp [Expr.toks, Expr.level, postfixLevel], rfl⟩
   | case14 p b q i ihb =>
     obtain ⟨k, h, hk⟩ := ihb
@@ -359,6 +360,46 @@ theorem Expr.toks_head (e : Expr) : ∀ c, ∃ k, (e.toks c).head? = some k ∧ 
     · exact ⟨_, rfl, by simp [NotClose]⟩
     · exact ⟨.keyword "fn", by simp [Expr.toks], by simp [NotClose]⟩
   | _ => exact Expr.toks_head_post _ (by simp [Expr.level, postfixLevel])
+
+/-! The first kind of a postfix form is neither `comptime` nor `for`. -/
+theorem Expr.head_post_ct (e : Expr) (hl : e.level = 12) (c : Nat) {w : String}
+    (hw : w = "comptime" ∨ w = "for") : (e.toks c).head? ≠ some (.keyword w) := by
+  obtain ⟨k, hk, hpk⟩ := Expr.toks_head11 e
+  rw [Expr.toks_paren] at hk ⊢
+  split
+  · simp
+  · simp only [hl, Nat.lt_irrefl, ite_false] at hk
+    rw [hk]
+    intro he
+    simp only [Option.some.injEq] at he
+    subst he
+    rcases hw with rfl | rfl <;> simp [PStart] at hpk
+
+/-!
+The first kind of an expression is neither `comptime` nor `for`. Thus the kind after the `[` of an
+array or of an array type starts no comprehension (F90).
+-/
+theorem Expr.toks_head_ct (e : Expr) {w : String} (hw : w = "comptime" ∨ w = "for") :
+    ∀ c, (e.toks c).head? ≠ some (.keyword w) := by
+  induction e using Expr.ind with
+  | case5 p op a _ =>
+    intro c; rw [Expr.toks_paren]; split
+    · simp
+    · simp [Expr.toks]
+  | case6 p op l r ihl _ =>
+    intro c; rw [Expr.toks_paren]; split
+    · simp
+    · have := ihl (if op.associative then op.level else op.level + 1)
+      simp only [Expr.toks, Nat.not_lt_zero, ite_false]
+      rw [List.head?_append]
+      obtain ⟨k, hk, -⟩ := Expr.toks_head l (if op.associative then op.level else op.level + 1)
+      rw [hk] at this ⊢
+      simpa using this
+  | case7 | case17 | case19 =>
+    intro c; rw [Expr.toks_paren]; split
+    · simp
+    · rcases hw with rfl | rfl <;> simp [Expr.toks]
+  | _ => exact fun c => Expr.head_post_ct _ (by simp [Expr.level, postfixLevel]) c hw
 
 
 end Silicon.Source.ParsePrint

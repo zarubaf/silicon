@@ -1425,6 +1425,12 @@ theorem record_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (h : Re
   rw [record.eq_def k, record.eq_def m]
   follows [he, operands_f he, need_f, hold_f, release_f, recordLit_f]
 
+theorem compr_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (i : Binder)
+    (lo hi b : Resolve.Expr) : Follows m (compr k p i lo hi b) (compr m p i lo hi b) := by
+  rw [compr.eq_def k, compr.eq_def m]
+  follows [he, need_f, int_f, hold_f, release_f, range_f, iteration_f, argElement_f, arrayJoin_f,
+    Follows.forInArray]
+
 theorem actuals_f (he : ∀ e, Follows m (eval k e) (eval m e)) (xs : List Resolve.Expr)
     (muts : List Bool) : Follows m (actuals k xs muts) (actuals m xs muts) := by
   rw [actuals.eq_def k, actuals.eq_def m]

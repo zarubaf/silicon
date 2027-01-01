@@ -56,6 +56,7 @@ mutual
       scanExpr h
       for f in fs do scanEntry f
       if let some b := b then scanExpr b
+    | .compr _ i lo hi b => do scanExpr lo; scanExpr hi; scanBinder i; scanExpr b
     | .num .. | .bool .. | .str .. | .name .. | .unit _ => pure ()
 
   /-- An entry of a record literal: the name of its field, then its value (F85). -/

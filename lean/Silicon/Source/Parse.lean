@@ -23,7 +23,9 @@ if it gets to it. `S004` is at these tokens:
 Two constructs need a look ahead. At `(`, the parser looks for `)` as the next token, or for
 a `,` directly in the bracket: these give `()` or a tuple, else the bracket groups. At `[` in an
 expression, it looks for a `;` directly in the bracket: this is an array type `[T; N]`. Both
-scans count brackets of the three kinds as one depth.
+scans count brackets of the three kinds as one depth. Before that scan, the token after the `[`
+decides two cases (F90): `comptime` starts an array comprehension, and `for` is `S001`
+"Comprehension without `comptime`" (`comprText`).
 
 A unary `-` needs a look ahead too (section 1, F84). A `-` directly before a number literal whose
 postfix is a call of `u` or `s` is `S001` "Minus before a width call" at the `-`. The parser
@@ -314,6 +316,10 @@ def ctElse : P Unit := do
   let t ← peek
   if isKw "if" t || isKw "comptime" t then
     throw ⟨.S001, t.pos, ctElseIfText⟩
+
+/-! The `S001` text "Comprehension without `comptime`" of section 6.2 (F90). -/
+def comprText : String :=
+  "an array comprehension starts with `comptime for`; write `[comptime for i in 0..N { e }]`"
 
 /-! The `S001` text "Register without a reset value" of section 6.2. -/
 def regResetText : String :=
@@ -908,7 +914,13 @@ mutual
         sym ")"
         return (e, false)
       | .symbol "[" =>
-        if ← arrayTypeAhead then
+        let u ← peekAt 1
+        if isKw "comptime" u then
+          bump
+          bump
+          comprehension f t.pos
+        else if isKw "for" u then throw ⟨.S001, u.pos, comprText⟩
+        else if ← arrayTypeAhead then
           bump
           let (ty, h) ← typeExpr f
           sym ";"
@@ -926,8 +938,29 @@ mutual
       | _ => unexpected t "an expression"
 
   /--
-  A bound of a `comptime for` header: an expression that reads no record literal outside brackets
-  (F85). An `if` or a `match` ends at its `}`, and it reads each of its parts in brackets.
+  An array comprehension after its `[comptime` at `p` (ADR 0055, F90): `for`, the binder, `in`, the
+  two bounds with `..` between them, the body in braces, and `]`. The bounds read as the bounds
+  of a `comptime for` statement (`boundNode`), so the `{` after the second bound opens the body.
+  -/
+  def comprehension : Nat → Pos → P (Node × Bool)
+    | 0, _ => exhausted
+    | f + 1, p => do
+      kw "for"
+      let i ← ident
+      kw "in"
+      let lo ← boundNode f
+      sym ".."
+      let hi ← boundNode f
+      sym "{"
+      let b ← expr f
+      sym "}"
+      sym "]"
+      return (⟨.compr p i lo.expr hi.expr b.expr, height [lo.height, hi.height, b.height]⟩, false)
+
+  /--
+  A bound of a `comptime for` header or of an array comprehension: an expression that reads no
+  record literal outside brackets (F85). An `if` or a `match` ends at its `}`, and it reads each of
+  its parts in brackets.
   -/
   def boundNode : Nat → P Node
     | 0 => exhausted
