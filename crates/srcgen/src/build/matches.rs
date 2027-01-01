@@ -203,7 +203,7 @@ impl Builder {
     }
 
     fn int_match(&mut self, kind: Kind, d: u32, r: Reach<'_>) -> SExpr {
-        let scrutinee = self.sexpr(Kind::Int, d, r);
+        let mut scrutinee = self.sexpr(Kind::Int, d, r);
         let mut values: Vec<i64> = (-4..=9).collect();
         for i in (1..values.len()).rev() {
             let j = self.tape.index(i + 1);
@@ -216,6 +216,25 @@ impl Builder {
             .map(|v| (self.int_pattern(v), self.sexpr(kind, d, r)))
             .collect();
         let mut arms = self.join_lists(arms, crate::program::sexpr);
+        // The value then reaches each pattern of a list, not only the first.
+        let listed: Vec<&BigInt> = arms
+            .iter()
+            .flat_map(|(p, _)| match p {
+                Pattern::List(ps) => ps.as_slice(),
+                _ => &[],
+            })
+            .filter_map(|p| match p {
+                Pattern::Int(n, _) => Some(n),
+                _ => None,
+            })
+            .collect();
+        if !listed.is_empty() {
+            // Choice 0 keeps the scrutinee; choice k takes pattern k of the lists.
+            let k = self.isolated(Lane::List, |b| b.tape.index(listed.len() + 1));
+            if let Some(n) = k.checked_sub(1).and_then(|k| listed.get(k)) {
+                scrutinee = SExpr::Int((*n).clone(), Radix::Dec);
+            }
+        }
         // An integer has no last value, so `_` is always there.
         arms.push((Pattern::Wild, self.sexpr(kind, d, r)));
         SExpr::Match(matched(scrutinee, arms))
