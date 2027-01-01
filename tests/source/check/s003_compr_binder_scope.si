@@ -1,0 +1,9 @@
+// S003: the binder of a comprehension is a name of its body only (ADR 0055).
+// TOP M()
+module M() domains() {
+    output y: [UInt[4]; 2];
+    output z: UInt[4];
+    y := [comptime for i in 0..2 { i }];
+    // expected-error S003 @+1
+    z := i;
+}

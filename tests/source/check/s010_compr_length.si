@@ -1,0 +1,9 @@
+// S010: a comprehension of three passes at the type `[UInt[4]; 2]` is a literal of another length (ADR 0055).
+// TOP M()
+module M() domains() {
+    input x: [UInt[4]; 3];
+    output y: [UInt[4]; 2];
+    // expected-error S010 @+2
+    // expected-message: expected [UInt[4]; 2], but the value is hardware [UInt[4]; 3]
+    y := [comptime for i in 0..3 { x[i] }];
+}

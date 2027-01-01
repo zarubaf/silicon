@@ -1,0 +1,4 @@
+// S001: a comprehension starts with `comptime for`, so a `for` after a `[` has its own text (ADR 0055).
+// expected-error S001 @+2
+// expected-message: an array comprehension starts with `comptime for`; write `[comptime for i in 0..N { e }]`
+const X: T = [for i in 0..N { xs[i] }];

@@ -1,0 +1,9 @@
+// A comprehension of N passes, each a comprehension of N passes (ADR 0055): N * N values of static integers. Each
+// inner comprehension joins before the next outer pass, so the work stays linear in the fuel.
+// SCALE compr_nest 8 16 32 64 128
+// TOP M()
+const A: [[Int; {N}]; {N}] = [comptime for i in 0..{N} { [comptime for j in 0..{N} { i * j }] }];
+module M() {
+    output y: UInt[32];
+    y := A[{N} - 1][{N} - 1];
+}

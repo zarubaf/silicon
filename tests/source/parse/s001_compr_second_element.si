@@ -1,0 +1,4 @@
+// S001: a comprehension has one body, and `]` follows its `}` (ADR 0055).
+// expected-error S001 @+2
+// expected-message: expected `]`
+const X: T = [comptime for i in 0..2 { i }, 1];

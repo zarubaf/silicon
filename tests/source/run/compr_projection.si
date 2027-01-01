@@ -1,0 +1,13 @@
+// An array comprehension takes one field of each element of an array of records (ADR 0055). The vectors are
+// those of the twin file `compr_projection_literal.si`, which writes the literal of the same values.
+// TOP M()
+struct Req { data: UInt[4], valid: Bool, }
+module M() domains() {
+    input r: [Req; 3];
+    output d: [UInt[4]; 3];
+    output v: [Bool; 3];
+    d := [comptime for i in 0..3 { r[i].data }];
+    v := [comptime for i in 0..3 { r[i].valid }];
+}
+// STEP in=(r.0.data 1 r.0.valid true r.1.data 2 r.1.valid false r.2.data 3 r.2.valid true) out=(d.0 1 d.1 2 d.2 3 v.0 true v.1 false v.2 true)
+// STEP in=(r.0.data 15 r.0.valid false r.1.data 0 r.1.valid true r.2.data 7 r.2.valid false) out=(d.0 15 d.1 0 d.2 7 v.0 false v.1 true v.2 false)

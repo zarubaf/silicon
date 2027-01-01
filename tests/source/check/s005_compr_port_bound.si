@@ -1,0 +1,8 @@
+// S005: a bound of a comprehension is a static position, as a bound of a `comptime for` is (ADR 0055).
+// TOP M()
+module M() domains() {
+    input n: UInt[2];
+    output y: [UInt[4]; 2];
+    // expected-error S005 @+1
+    y := [comptime for i in 0..n { 1 }];
+}

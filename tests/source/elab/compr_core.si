@@ -1,0 +1,17 @@
+// An array comprehension adds no core construct (ADR 0055, section 3). It is the literal of the values of its
+// passes, so each output leaf reads the input leaf of its pass, and no pass adds a `let`.
+// TOP M()
+struct Req { data: UInt[4], valid: Bool, }
+module M() domains() {
+    input r: [Req; 3];
+    output d: [UInt[4]; 3];
+    output v: [Bool; 2];
+    d := [comptime for i in 0..3 { r[2 - i].data }];
+    v := [comptime for i in 1..3 { r[i].valid && r[i - 1].valid }];
+}
+// CHECK-NOT: (let
+// CHECK: (assign d$0e r$2e$data)
+// CHECK-NEXT: (assign d$1e r$1e$data)
+// CHECK-NEXT: (assign d$2e r$0e$data)
+// CHECK-NEXT: (assign v$0e (and r$1e$valid r$0e$valid))
+// CHECK-NEXT: (assign v$1e (and r$2e$valid r$1e$valid))

@@ -1,0 +1,22 @@
+// The loop form of `compr_renumber.si` (ADR 0055): the zero `[UInt[4]; 2]()` is the call node 0 of the body, so the
+// calls of `keep` are the call frames `keep$1c` and `keep$2c`.
+// TOP M()
+fn keep(x: UInt[4]) -> UInt[4] {
+    reg r: UInt[4] = 0;
+    r := x;
+    return read(r);
+}
+module M() {
+    input x: [UInt[4]; 2];
+    output y: [UInt[4]; 2];
+    output z: UInt[4];
+    let mut a = [UInt[4]; 2]();
+    comptime for i in 0..2 {
+        a[i] = keep(x[i]);
+    }
+    y := a;
+    z := keep(x[0]);
+}
+// CHECK: (reg i$0$keep$1c$r (bits 4)
+// CHECK-NEXT: (reg i$1$keep$1c$r (bits 4)
+// CHECK-NEXT: (reg keep$2c$r (bits 4)

@@ -1,0 +1,9 @@
+// S010: a comprehension with no pass is `[]`, and a `let` without a type gives it no type (ADR 0055, section 2).
+// TOP M()
+module M() domains() {
+    output y: Bool;
+    // expected-error S010 @+2
+    // expected-message: `[]` needs the type [T; 0] from its context
+    let m = [comptime for i in 0..0 { true }];
+    y := false;
+}

@@ -1,0 +1,8 @@
+// An array comprehension with no pass charges its node, its bounds, and its range, then 1 for the join of `[]`
+// (ADR 0055). The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 57
+// TOP M()
+module M() domains() {
+    output y: [UInt[4]; 0];
+    y := [comptime for i in 4..4 { 1 }];
+}

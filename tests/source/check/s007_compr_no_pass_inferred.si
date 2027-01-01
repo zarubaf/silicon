@@ -1,0 +1,11 @@
+// S007: a comprehension with no pass is `[]`, which gives `N = 0` but no element type (ADR 0055, section 5).
+// `count` leaves out `T`, so the call needs the static arguments or a typed `let`.
+// TOP M()
+fn count(comptime T: Type, comptime N: Nat, xs: [T; N]) -> Nat {
+    return N;
+}
+module M() domains() {
+    output y: UInt[4];
+    // expected-error S007 @+1
+    y := count([comptime for i in 0..0 { true }]);
+}

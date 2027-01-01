@@ -1,0 +1,4 @@
+// S001: the body of a comprehension is one expression in braces, with no `;` (ADR 0055).
+// expected-error S001 @+2
+// expected-message: expected `}`
+const X: T = [comptime for i in 0..2 { i; }];

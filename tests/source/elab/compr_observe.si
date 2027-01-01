@@ -1,0 +1,17 @@
+// The passes of a comprehension run in order, from `lo` to `hi - 1`, and the body of each pass runs once (ADR
+// 0055). A `diagnostic` in the body records the loop value of each pass.
+// TOP M()
+fn note(k: Int) -> Int {
+    diagnostic("pass", k);
+    return k;
+}
+module M() domains() {
+    output y: [UInt[4]; 3];
+    y := [comptime for i in 3..6 { note(i) }];
+}
+// CHECK: (assign y$0e (const 4 3))
+// CHECK-NEXT: (assign y$1e (const 4 4))
+// CHECK-NEXT: (assign y$2e (const 4 5))
+// OBSERVE: (record 5 5 M ((call note 10 36)) (string "pass") (int 3))
+// OBSERVE-NEXT: (record 5 5 M ((call note 10 36)) (string "pass") (int 4))
+// OBSERVE-NEXT: (record 5 5 M ((call note 10 36)) (string "pass") (int 5))

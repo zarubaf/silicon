@@ -1,0 +1,10 @@
+// The values of the passes join to one element type by the rule of an array literal (ADR 0055). The first value is
+// the static integer 2, and the later values are hardware `UInt[4]`, so the integer takes the type `UInt[4]`.
+// TOP M()
+module M() domains() {
+    input x: UInt[4];
+    output y: [UInt[4]; 3];
+    y := [comptime for i in 0..3 { if (i == 0) { 2 } else { x +% i.u(4) } }];
+}
+// STEP in=(x 5) out=(y.0 2 y.1 6 y.2 7)
+// STEP in=(x 15) out=(y.0 2 y.1 0 y.2 1)

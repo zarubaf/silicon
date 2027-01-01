@@ -1,0 +1,27 @@
+// A comprehension with no pass is `[]`, which takes its type from its context (ADR 0055, section 5). Generic code
+// at `N = 0` writes the type of the array, and a reversed range has no pass either. The body is not checked when no
+// pass runs: `x[i + 7]` is out of range for each index.
+// TOP M()
+fn any(comptime N: Nat, flags: [Bool; N]) -> Bool {
+    let mut seen = false;
+    comptime for i in 0..N {
+        seen = seen || flags[i];
+    }
+    return seen;
+}
+fn hits(comptime N: Nat, x: [UInt[4]; 2], k: UInt[4]) -> Bool {
+    let m: [Bool; N] = [comptime for i in 0..N { x[i] == k }];
+    return any(N, m);
+}
+module M() domains() {
+    input x: [UInt[4]; 2];
+    input k: UInt[4];
+    output none: Bool;
+    output both: Bool;
+    output empty: [UInt[4]; 0];
+    none := hits(0, x, k);
+    both := hits(2, x, k);
+    empty := [comptime for i in 5..2 { x[i + 7] }];
+}
+// STEP in=(k 3 x.0 1 x.1 3) out=(both true none false)
+// STEP in=(k 3 x.0 1 x.1 2) out=(both false none false)
