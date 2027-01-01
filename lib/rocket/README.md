@@ -52,9 +52,9 @@ Each module of the package follows [the hardware style guide](../../doc/guide/ha
 
 A register of the Rocket module without a reset has no reset value in the port (`= _`).
 
-A library module has each port that a parent of a supported configuration connects. A record of a bundle that two modules share keeps each of its fields, for example `hellacache::ToHellaCache`. `firtool` removes the ports that no module reads and the inputs that the parent drives with a constant. Thus the reference can have fewer ports than the library module. The map of a proof gives each such port of the library a `tie`, `free`, `constant`, or `drop` line. The section of each module lists these lines.
+A library module has each port that a parent of a supported configuration reads or drives with a value that is not constant. A record of a bundle that two modules share keeps each of its fields, for example `hellacache::ToHellaCache`. `firtool` removes the ports that no module reads and the inputs that the parent drives with a constant. Thus the reference can have fewer ports than the library module. The map of a proof gives each such port of the library a `tie`, `free`, `constant`, or `drop` line. The section of each module lists these lines.
 
-Each data port of each module of the reference has a `port` line in the map of its pair. The instance of `Rocket` in the tile of the reference connects only these ports ([issue #813](https://github.com/zarubaf/silicon/issues/813)). The library does not have a port of a Chisel class that no parent of `TinyRocketConfig` connects. Examples are `io_trace` and `io_cease` of `Rocket`, and `io_ill` of `RVCExpander`. Such a port comes with the first parent that reads it. Three gaps stay open:
+Each data port of each module of the reference has a `port` line in the map of its pair. The instance of `Rocket` in the tile of the reference connects only these ports ([issue #813](https://github.com/zarubaf/silicon/issues/813)). The library does not have a port of a Chisel class that no module of `TinyRocketConfig` reads. Examples are `io_trace` and `io_cease` of `Rocket`, and `io_ill` of `RVCExpander`. Such a port comes with the first parent that reads it. Three gaps stay open:
 
 | Gap | Ports | Issue |
 | -- | -- | -- |
@@ -497,7 +497,7 @@ The ports are records. Each bundle of the Chisel class is a port with the name o
 | `ptw` | Out | `DatapathPTW` | `io.ptw`: the status, the PMP entries, and the custom CSRs |
 | `wfi` | Out | `Bool` | `io.wfi` |
 
-`dmem` and `dmem_back` have the full records of `hellacache.si`. `imem`, `imem_back`, and `ptw` hold the groups of their bundles that the reference has. The Chisel class has more ports: the other fields of `io_imem` and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector`. No parent of `TinyRocketConfig` connects them, so the port does not have them (see [Rules of a port](#rules-of-a-port)). The core reads some inputs of these groups. The port gives them the value that the tile gives them in this configuration:
+`dmem` and `dmem_back` have the full records of `hellacache.si`. `imem`, `imem_back`, and `ptw` hold the groups of their bundles that the reference has. The Chisel class has more ports: the other fields of `io_imem` and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector`. In `TinyRocketConfig`, no module reads them, or a parent drives them with a constant. Thus the port does not have them (see [Rules of a port](#rules-of-a-port)). The core reads some inputs of these groups. The port gives them the value that the tile gives them in this configuration:
 
 | Chisel input | Value |
 | -- | -- |
