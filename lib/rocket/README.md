@@ -425,7 +425,7 @@ The outputs of the port fall in three groups:
 | Extensions F, D, V, RoCC, and the hypervisor | None | None |
 | Privilege modes | Machine mode and debug mode. No supervisor mode, no user mode, and no virtual memory | None |
 | Physical address | 32 bits, the width of the ALU sum | `PADDR_BITS` |
-| Tag of a request to the data cache | 6 bits: the record `CoreTag` | `CORE_TAG_BITS` |
+| Tag of a request to the data cache | 6 bits: the layout record `CoreTag` | `CORE_TAG_BITS` |
 | Breakpoints and PMP entries | 1 and 8, as in `CSRFile` | `BREAKPOINTS`, `PMP_ENTRIES` |
 | Lanes | 1 decode lane and 1 retire lane | `DECODE_WIDTH`, `RETIRE_WIDTH` |
 | Hart ID | 1 bit | `HART_ID_BITS` |
@@ -436,7 +436,7 @@ The outputs of the port fall in three groups:
 | Clock gate | None. The gated clock of the Chisel source is the clock | None |
 | Trace and checks of the Chisel source | The commit log, the `coreMonitorBundle`, the covers, and the assertions are not in the port | None |
 
-The port does not cover each value. A `static_assert` of `Rocket` rejects a decode width other than 1 and an `LG_PAUSE_CYCLES` outside 1 to XLEN. It also rejects a `CORE_TAG_BITS` other than the width of `CoreTag`, and a `PADDR_BITS` other than XLEN. Without these guards, such a value stops the build at a line that uses it, with a message that does not name the option. The children reject an XLEN other than 32, a count of breakpoints or of retire lanes other than 1, and a false extension flag. The decode rows of A and M and the instance of `MulDiv` do not read the extension flags ([issue #966](https://github.com/zarubaf/silicon/issues/966)). Each value is a constant of the package, so no vector test runs at another value ([issue #968](https://github.com/zarubaf/silicon/issues/968)).
+The port does not cover each value. A `static_assert` of `Rocket` rejects a decode width other than 1 and an `LG_PAUSE_CYCLES` outside 1 to XLEN. It also rejects a `PADDR_BITS` other than XLEN. The layout of `CoreTag` rejects a `CORE_TAG_BITS` other than 6. Without these guards, such a value stops the build at a line that uses it, with a message that does not name the option. The children reject an XLEN other than 32, a count of breakpoints or of retire lanes other than 1, and a false extension flag. The decode rows of A and M and the instance of `MulDiv` do not read the extension flags ([issue #966](https://github.com/zarubaf/silicon/issues/966)). Each value is a constant of the package, so no vector test runs at another value ([issue #968](https://github.com/zarubaf/silicon/issues/968)).
 
 `decode(inst)` gives the control signals of a 32-bit instruction, the Chisel bundle `IntCtrlSigs`. The table has the rows of the Chisel tables of this configuration:
 
@@ -623,6 +623,6 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of the three fi
 - The decode rows of A and M, the expander, and the instance of `MulDiv` do not read the extension flags of `config.si`. `CSRFile` thus rejects a false flag ([issue #966](https://github.com/zarubaf/silicon/issues/966)).
 - The counts of breakpoints and of PMP entries are constants of `config.si`, not parameters of `CSRFile`. Thus no vector test runs at another count ([issue #968](https://github.com/zarubaf/silicon/issues/968)).
 - The time of `smtbmc yices` on the pairs of `Rocket` changes much for small changes of the structure ([issue #978](https://github.com/zarubaf/silicon/issues/978)).
-- The `TODO` lines of `core.si` name the gaps of the language that make its text longer: #785, #924, and #954.
+- The `TODO` lines of `core.si` name the gaps of the language that make its text longer: #785 and #924.
 - The vectors of `ibuf.si` and `arbiter.si` keep the flat names, and a wrapper maps them to the records.
 - CI runs no pair of `Rocket` with the reference (#673). It checks only the guard of `tests/sec/chipyard/` and the edits of its mutants. After a change of `core.si`, the recorded lines of `library` and of the mutants of the core can be stale. Then the claim for the package `Rocket` rests on the chain through `rocket_records`. The vectors of the core check the end state of a program, not the cycle of each instruction.
