@@ -3538,6 +3538,22 @@ the `match`, and equal static parts give the static value.
   "x$1e x$2e) | ref x | 46"
 
 /-!
+An arm without a pattern (ADR 0054). The parser never makes one, so `matchArms` rejects it as a
+defect, `S010` at the `match`, before any pattern of a later arm. It never acts as `_`.
+-/
+def emptyArm (as : List Resolve.Arm) : String :=
+  let p : Pos := Pos.root 1 1
+  match Eval.run { fuel := 1000 } #[] (fun _ => Eval.matchArms p .bool as) with
+  | .ok (c, _) => s!"ok {c.arms.size}"
+  | .error e => s!"{e.code} {e.pos.line}:{e.pos.col} {e.msg}"
+#guard emptyArm [.mk [] (.num (Pos.root 2 1) 1),
+  .mk [.wild (Pos.root 3 1)] (.num (Pos.root 3 6) 2)] == "S010 1:1 an arm has no select"
+#guard emptyArm [.mk [.bool (Pos.root 2 1) true] (.num (Pos.root 2 9) 1),
+  .mk [] (.num (Pos.root 3 1) 2)] == "S010 1:1 an arm has no select"
+#guard emptyArm [.mk [.bool (Pos.root 2 1) true, .bool (Pos.root 2 8) false]
+  (.num (Pos.root 2 17) 1)] == "ok 1"
+
+/-!
 The walk of `matchHw` with two tuple arms of a static `Int` and a hardware leaf. The join charges 1,
 the key constant of the select 1, the select mark 3, and `rest` 2. The root charges 1, the static
 position 1 and its equality `1 + 1`, and the leaf position 1 and its `onehot` node 5. Different
