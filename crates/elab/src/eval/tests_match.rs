@@ -408,3 +408,37 @@ fn the_walk_compares_the_static_parts_of_the_arms() {
          a width, for example `1.u(8)`, or move the part out of the `match`"
     );
 }
+
+/// ADR 0054: the parser never makes an arm without a pattern, so `match_arms` rejects it as a
+/// defect, `S010` at the `match` with the text of a missing select, as Lean `matchArms` does. It
+/// never acts as `_`.
+#[test]
+fn an_arm_without_a_pattern_is_a_defect() {
+    use super::tests_bind::{error_text, evaluator};
+    use crate::tests_elab::load;
+    use parse::ast::{Arm, Expr, Pattern, Pos};
+    let file = load("").unwrap();
+    let mut ev = evaluator(&file, 1000);
+    let t = ev.tys.mk(crate::types::Ty::Bool);
+    let arm = |pats: Vec<Pattern>, line: usize| Arm {
+        pats,
+        value: Expr::Bool {
+            pos: Pos::root(line, 9),
+            value: true,
+        },
+    };
+    let wild = Pattern::Wild {
+        pos: Pos::root(3, 1),
+    };
+    let at = Pos::root(1, 1);
+    let arms = [arm(Vec::new(), 2), arm(vec![wild], 3)];
+    let got = error_text(ev.match_arms(at, t, &arms)).map(|c| c.arms.len());
+    assert_eq!(got, Err("S010 1:1".to_owned()));
+    let both = |value| Pattern::Bool {
+        pos: Pos::root(2, 1),
+        value,
+    };
+    let arms = [arm(vec![both(true), both(false)], 2)];
+    let got = error_text(ev.match_arms(at, t, &arms)).map(|c| c.arms.len());
+    assert_eq!(got, Ok(1));
+}
