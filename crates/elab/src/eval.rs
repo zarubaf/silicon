@@ -46,7 +46,6 @@ mod ports;
 mod record;
 mod reflect;
 mod select;
-mod source;
 mod store;
 mod string;
 mod target;

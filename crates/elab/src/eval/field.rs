@@ -16,7 +16,6 @@ use super::inst::{child_key, no_port};
 use super::place::{Index, Key, Named, elem};
 use super::record::FieldName;
 use super::reflect::key_position;
-use super::source;
 use super::{Evaluator, GuardKind, Opnd, Out, Res, at, fail, need};
 use crate::Code;
 use crate::agg::Agg;
@@ -331,7 +330,7 @@ impl Evaluator<'_> {
     pub(super) fn family_name(base: &Expr, name: &str) -> String {
         format!(
             "{}.{}",
-            str_text(&source::print(base, source::POSTFIX)),
+            str_text(&parse::print::print(base, parse::print::POSTFIX)),
             str_text(name)
         )
     }

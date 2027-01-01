@@ -9,6 +9,7 @@ mod expr;
 mod item;
 mod lower;
 mod parser;
+pub mod print;
 mod stmt;
 mod tree;
 

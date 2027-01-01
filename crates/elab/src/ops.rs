@@ -139,30 +139,7 @@ pub(crate) fn unop_text(op: UnOp) -> &'static str {
 }
 
 pub(crate) fn binop_text(op: BinOp) -> &'static str {
-    match op {
-        BinOp::Lor => "||",
-        BinOp::Land => "&&",
-        BinOp::Or => "|",
-        BinOp::Xor => "^",
-        BinOp::And => "&",
-        BinOp::Eq => "==",
-        BinOp::Ne => "!=",
-        BinOp::Lt => "<",
-        BinOp::Le => "<=",
-        BinOp::Gt => ">",
-        BinOp::Ge => ">=",
-        BinOp::Concat => "##",
-        BinOp::Shl => "<<",
-        BinOp::Shr => ">>",
-        BinOp::Add => "+",
-        BinOp::Sub => "-",
-        BinOp::Addw => "+%",
-        BinOp::Subw => "-%",
-        BinOp::Mul => "*",
-        BinOp::Div => "/",
-        BinOp::Rem => "%",
-        BinOp::Mulw => "*%",
-    }
+    op.text()
 }
 
 fn type_error<T>(message: String) -> Result<T, Fault> {
