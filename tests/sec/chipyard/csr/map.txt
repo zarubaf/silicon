@@ -215,6 +215,11 @@ free subject fcsr_flags$valid
 free subject htval
 free subject mhtinst_read_pseudo
 free subject rocc_interrupt
+# The reference has no output for `status.prv` and `status.dprv`. This configuration has only
+# machine mode, so both are the constant 3, and `Rocket` reads `dprv` into its data cache requests.
+# Each line claims the value in each step.
+constant subject status$prv$tag 3
+constant subject status$dprv$tag 3
 # The reference has no output for these fields. No output of the reference is left out.
 drop subject bp$0e$control$dmode
 drop subject csrw_counter
@@ -300,8 +305,6 @@ drop subject ptbr$asid
 drop subject ptbr$ppn
 drop subject rw_stall
 drop subject status$cease
-drop subject status$dprv$tag
-drop subject status$prv$tag
 drop subject status$sd
 drop subject status$zero2
 drop subject status$mpv
