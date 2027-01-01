@@ -4939,4 +4939,167 @@ def discardMod (body : String) : String :=
   == 1
 #guard coreOf (discardMod "  let _: Bool = d;") == coreOf (discardMod "  let x: Bool = d;")
 
+/-!
+A layout record (ADR 0057) puts each field at its bit range, from the high bit down, and its
+reserved bits are 0. The pack equals the concatenation `##` of its parts in declaration order, and
+a literal pins each bit. The unpack reads each field at its range, so `unpack(pack(s)) = s`, and
+`pack(unpack(w))` is `w` with each reserved bit at 0. `data_bits` is the width of the word.
+-/
+def lay : String := "struct S: UInt[8] { a[7:4]: UInt[4], _[3:1], b[0]: Bool }\n"
+#guard out lay "reinterpret(UInt[8], S { a: 5, b: true })" == "(uint 8 81)"
+#guard out lay "reinterpret(UInt[8], S { a: 5, b: true })" ==
+  out "" "UInt[4](5) ## UInt[3](0) ## true"
+#guard out lay "reinterpret(S, UInt[8](255))" == out lay "S { a: 15, b: true }"
+#guard out lay "reinterpret(UInt[8], reinterpret(S, UInt[8](255)))" == "(uint 8 241)"
+#guard out lay "reinterpret(S, reinterpret(UInt[8], S { a: 9, b: false }))" ==
+  out lay "S { a: 9, b: false }"
+#guard out lay "data_bits(S)" == "(int 8)"
+#guard out lay "S()" == "(record (struct root S ()) ((uint 4 0) (bool false)))"
+#guard exact lay "reinterpret(UInt[8], S { a: 5, b: true })" 63
+#guard exact lay "data_bits(S)" 40
+/-! A word of a CSR: an enum field, one-bit fields, and reserved ranges. -/
+def csr : String := "enum Priv: UInt[2] { U = 0, S = 1, M = 3 }\n" ++
+  "struct MS: UInt[16] { sd[15]: Bool, _[14:13], mpp[12:11]: Priv, _[10:8], mpie[7]: Bool, " ++
+  "_[6:4], mie[3]: Bool, _[2:0] }\n"
+#guard out csr "reinterpret(UInt[16], MS { sd: true, mpp: Priv::M, mpie: true, mie: true })" ==
+  "(uint 16 39048)"
+#guard out csr "reinterpret(UInt[16], MS { sd: true, mpp: Priv::M, mpie: true, mie: true })" ==
+  out "" ("true ## UInt[2](0) ## UInt[2](3) ## UInt[3](0) ## true ## UInt[3](0) ## true ## " ++
+    "UInt[3](0)")
+#guard out csr "reinterpret(MS, UInt[16](65535))" ==
+  out csr "MS { sd: true, mpp: Priv::M, mpie: true, mie: true }"
+#guard out csr "reinterpret(UInt[16], reinterpret(MS, UInt[16](65535)))" == "(uint 16 39048)"
+-- A code that no variant declares reads as the enum value of that tag, as `reinterpret(Priv, b)`.
+#guard out csr "reinterpret(MS, UInt[16](4096))" ==
+  out csr "MS { sd: false, mpp: reinterpret(Priv, UInt[2](2)), mpie: false, mie: false }"
+/-! An `SInt` field keeps its sign, and a nested layout and an array keep their positions. -/
+def sgn : String := "struct T: UInt[8] { s[7:4]: SInt[4], u[3:0]: UInt[4] }\n"
+#guard out sgn "reinterpret(T, UInt[8](243))" == out sgn "T { s: -1, u: 3 }"
+#guard out sgn "reinterpret(UInt[8], T { s: -2, u: 1 })" == "(uint 8 225)"
+def nestL : String := "struct In: UInt[4] { x[3:2]: UInt[2], _[1], y[0]: Bool }\n" ++
+  "struct Out: UInt[8] { hi[7:4]: In, lo[3:0]: UInt[4] }\n"
+#guard out nestL "reinterpret(UInt[8], Out { hi: In { x: 2, y: true }, lo: 5 })" ==
+  "(uint 8 149)"
+#guard out nestL "reinterpret(Out, UInt[8](255))" ==
+  out nestL "Out { hi: In { x: 3, y: true }, lo: 15 }"
+#guard out "struct P: UInt[8] { cfg[7:0]: [UInt[4]; 2] }\n"
+  "reinterpret(UInt[8], P { cfg: [1, 2] })" == "(uint 8 33)"
+#guard out "struct F: UInt[8] { v[7:0]: UInt[8] }\n" "reinterpret(UInt[8], F { v: 42 })" ==
+  "(uint 8 42)"
+/-!
+A plain container puts a layout value in its `W` bits, the first part low: a plain record, an
+array, and an enum payload. A layout of only reserved bits has no leaf, and its bits are 0.
+-/
+#guard out (lay ++ "struct W { l: S, t: Bool }\n")
+  "reinterpret(UInt[9], W { l: S { a: 5, b: true }, t: true })" == "(uint 9 337)"
+#guard out lay "reinterpret(UInt[16], [S { a: 5, b: true }, S { a: 1, b: false }])" ==
+  "(uint 16 4177)"
+#guard out (lay ++ "enum E: UInt[1] { A(S) = 1 }\n")
+  "reinterpret(UInt[9], E::A(S { a: 5, b: true }))" == "(uint 9 163)"
+def zero : String := "struct Z: UInt[4] { _[3:0] }\nstruct ZW { z: Z, f: Bool }\n"
+#guard out zero "data_bits(Z)" == "(int 4)"
+#guard out zero "reinterpret(UInt[4], Z {})" == "(uint 4 0)"
+#guard out zero "reinterpret(Z, UInt[4](15))" == out zero "Z {}"
+#guard out zero "reinterpret(UInt[5], ZW { z: Z {}, f: true })" == "(uint 5 16)"
+/-! A generic layout takes its word and its bounds from its parameters; `N = 0` has no bits. -/
+def req : String :=
+  "struct Req(comptime N: Nat): UInt[N + 1] { valid[N]: Bool, id[N - 1:0]: UInt[N] }\n"
+#guard out req "reinterpret(UInt[4], Req[3] { valid: true, id: 5 })" == "(uint 4 13)"
+#guard out req "data_bits(Req[0])" == "S013 1:63"
+/-! The checks of a layout, in pass 5: each at the node that fails it, with its text. -/
+def lerr (body : String) : String := out s!"struct S: {body}\n" "data_bits(S)"
+def lmsg (body : String) : String := msg s!"struct S: {body}\n" "data_bits(S)"
+#guard lerr "SInt[8] { a[7:0]: UInt[8] }" == "S010 1:11"
+#guard lmsg "SInt[8] { a[7:0]: UInt[8] }" ==
+  "the word type of `S` is `SInt[8]`; a layout record has a word type `UInt[W]`"
+#guard lerr "UInt[8] { a[7:4]: UInt[3], _[3:0] }" == "S012 1:29"
+#guard lmsg "UInt[8] { a[7:4]: UInt[3], _[3:0] }" ==
+  "the field `a` has `3` bits, and its range [7:4] has `4` bits; give the field a type of `4` bits"
+#guard lerr "UInt[3] { vs[2]: UInt[2], _[1:0] }" == "S012 1:28"
+#guard lerr "UInt[8] { a[3:5]: UInt[3], _[3:0] }" == "S013 1:23"
+#guard lmsg "UInt[8] { a[3:5]: UInt[3], _[3:0] }" == Silicon.Source.Eval.reversedText 3 5
+#guard lerr "UInt[8] { a[3:4]: UInt[3], _[3:0] }" == "S013 1:23"
+#guard lmsg "UInt[8] { a[3:4]: UInt[3], _[3:0] }" == Silicon.Source.Eval.emptyRangeText 3 4
+#guard lerr "UInt[8] { a[8:5]: UInt[4], _[4:0] }" == "S013 1:23"
+#guard lmsg "UInt[8] { a[8:5]: UInt[4], _[4:0] }" ==
+  "the range [8:5] of `a` is outside the word `UInt[8]`"
+#guard lerr "UInt[8] { a[7:0]: UInt[8], b[0:-1]: UInt[2] }" == "S013 1:42"
+#guard lerr "UInt[8] { b[3:0]: UInt[4], a[7:4]: UInt[4] }" == "S021 1:23"
+#guard lmsg "UInt[8] { b[3:0]: UInt[4], a[7:4]: UInt[4] }" ==
+  "the range of `b` starts at the bit 3, not at the bit 7 below `UInt[8]`; write the fields " ++
+    "from the high bit down"
+#guard lerr "UInt[8] { a[7:4]: UInt[4], b[4:0]: UInt[5] }" == "S021 1:40"
+#guard lmsg "UInt[8] { a[7:4]: UInt[4], _[2:0] }" ==
+  "the range of `_` starts at the bit 2, not at the bit 3 below `a`; write the fields from the " ++
+    "high bit down"
+#guard lerr "UInt[8] { a[7:0]: UInt[8], b[0]: Bool }" == "S021 1:40"
+#guard lerr "UInt[8] { a[7:4]: UInt[4] }" == "S021 1:11"
+#guard lmsg "UInt[8] { a[7:4]: UInt[4] }" ==
+  "the bit 3 of `S` has no field; name it in a field, or write `_[3]` for a reserved bit"
+#guard lmsg "UInt[8] {}" ==
+  "the bit 7 of `S` has no field; name it in a field, or write `_[7]` for a reserved bit"
+#guard lerr "UInt[8] { a[7:0]: Int }" == "S010 1:29"
+#guard lmsg "UInt[8] { a[7:0]: Int }" ==
+  "a field of a layout record needs a hardware data type, not `Int`; give the field a type of " ++
+    "`8` bits"
+#guard lerr "UInt[8] { a[true:0]: UInt[8] }" == "S010 1:23"
+#guard lerr "UInt[8] { a[7:0]: S }" == "S019 1:29"
+#guard lerr "UInt[0] { }" == "S012 1:11"
+/-!
+The word type and each bound resolve in the scope of the struct: a `const`, a static expression,
+a record literal, and an `if` are bounds. An undeclared name is `S003` at the name. A bound can
+make no hardware: a helper that declares a register is `S016` under the structural guard.
+-/
+#guard out ("const K: Nat = 7;\n" ++
+  "struct S: UInt[K + 1] { a[K:K - 3]: UInt[4], b[K - 4:0]: UInt[4] }\n")
+  "reinterpret(UInt[8], S { a: 1, b: 2 })" == "(uint 8 18)"
+#guard out "struct S: UInt[8] { a[2 * 4 - 1:0]: UInt[8] }\n" "reinterpret(UInt[8], S { a: 9 })" ==
+  "(uint 8 9)"
+#guard out ("struct P { n: Nat }\n" ++
+  "struct S: UInt[8] { a[P { n: 7 }.n:if (true) { 4 } else { 0 }]: UInt[4], _[3:0] }\n")
+  "data_bits(S)" == "(int 8)"
+#guard lerr "UInt[8] { a[Q:0]: UInt[8] }" == "S003 1:23"
+#guard out ("fn h() -> UInt[3] {\n  reg r: UInt[3] = 0;\n  return r;\n}\n" ++
+  "struct S: UInt[8] { a[h():0]: UInt[8] }\n") "data_bits(S)" == "S016 2:3"
+/-! Reserved bits at the top, in the middle, and at the bit 0 read as 0 and pack as 0. -/
+def topR : String := "struct T: UInt[8] { _[7:6], a[5:0]: UInt[6] }\n"
+#guard out topR "reinterpret(UInt[8], reinterpret(T, UInt[8](255)))" == "(uint 8 63)"
+#guard out topR "reinterpret(UInt[8], T { a: 63 })" == out "" "UInt[2](0) ## UInt[6](63)"
+/-! The positional constructor takes the fields in declaration order, the high field first. -/
+#guard out lay "S(5, true)" == out lay "S { a: 5, b: true }"
+#guard out lay "reinterpret(S, UInt[8](81))" == out lay "S(5, true)"
+
+/-!
+A hardware pack is one `concat` chain of the parts in declaration order, with the constant 0 of
+each reserved range. A hardware unpack is one `extract` of the range of each field. A memory word
+of a layout record holds its `W` bits. Its write data is the pack, and a field of its read data
+is the `extract` of its range.
+-/
+def coreLines (src : String) (head : String) : List String :=
+  ((coreOf src).splitOn "\n").filterMap fun l =>
+    let l := (l.dropWhile (· == ' ')).toString
+    if l.startsWith head then some l else none
+def layMod : String := lay ++ "module M() {\n  input x: UInt[4];\n  input y: Bool;\n" ++
+  "  input z: UInt[8];\n  output w: UInt[8];\n  output v: S;\n" ++
+  "  w := reinterpret(UInt[8], S { a: x, b: y });\n  v := reinterpret(S, z);\n}\n"
+#guard coreLines layMod "(assign" == ["(assign v$a (extract z 4 4))",
+  "(assign v$b (extract z 0 1))", "(assign w (concat x (concat (const 3 0) y)))))"]
+def csrMod : String := csr ++ "module M() {\n  input s: MS;\n  input z: UInt[16];\n" ++
+  "  output w: UInt[16];\n  output v: MS;\n  w := reinterpret(UInt[16], s);\n" ++
+  "  v := reinterpret(MS, z);\n}\n"
+#guard coreLines csrMod "(assign" == ["(assign v$mie (extract z 3 1))",
+  "(assign v$mpie (extract z 7 1))", "(assign v$mpp$tag (extract z 11 2))",
+  "(assign v$sd (extract z 15 1))",
+  "(assign w (concat s$sd (concat (const 2 0) (concat s$mpp$tag (concat (const 3 0) " ++
+    "(concat s$mpie (concat (const 3 0) (concat s$mie (const 3 0)))))))))))"]
+def memMod : String := lay ++ "module M() {\n  input d: S;\n  input a: UInt[2];\n" ++
+  "  input we: Bool;\n  output q: S;\n  mem m: [S; 4];\n  let r = m.read_port(a, true);\n" ++
+  "  write_port(m, a, d, we);\n  q := r.data;\n}\n"
+#guard coreLines memMod "(mem" == ["(mem m (bits 8) 4 clock$0clk)"]
+#guard coreLines memMod "(let r" ==
+  ["(let r$data$a (bits 4) (extract m$0rdata 4 4))",
+    "(let r$data$b (bits 1) (extract m$0rdata 0 1))", "(let r$valid (bits 1) m$0rvalid)"]
+#guard coreLines memMod "(write" ==
+  ["(write m 0 a (concat d$a (concat (const 3 0) d$b)) (and we (xor clock$0rst (const 1 1))))"]
+
 end Silicon.Source.Test.Eval

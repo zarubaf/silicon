@@ -202,10 +202,11 @@ def bits : Item := .alias p (nm "B") (.array p (t "Bool") (n 4))
   "((structfield \"a\" (index (name \"UInt\") ((name \"W\")))) " ++
   "(structfield \"b\" (name \"Bool\"))))"
 #guard empty.dump == "(struct \"E\" () ())"
+#guard bits.dump == "(alias \"B\" (array (name \"Bool\") (num 4)))"
 
 /-!
 A layout record (ADR 0057): a word type, a field with a range, reserved bits, and a field of one
-bit. The parser makes no such AST yet, but the dump and the printer write each form.
+bit. The dump and the printer write each form.
 -/
 def layout : Item :=
   .struct p (nm "S") [] (some (.index p (t "UInt") [n 8]))
@@ -219,7 +220,6 @@ def layout : Item :=
   "(structfield \"b\" (bitrange (num 0) none) (name \"Bool\"))))"
 #guard layout.print ==
   "struct S: UInt[8] {\n    a[7:4]: UInt[4],\n    _[3:1],\n    b[0]: Bool,\n}\n"
-#guard bits.dump == "(alias \"B\" (array (name \"Bool\") (num 4)))"
 
 /-! An enum with variants with and without payload types, and an enum without variants. -/
 def op : Item :=

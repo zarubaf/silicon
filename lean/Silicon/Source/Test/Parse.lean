@@ -1745,4 +1745,62 @@ def compr (lo hi b : Expr) : Expr := .compr p (nm "i") lo hi b
     .method p (compr (n 0) (n 2) (v "i")) (.name (nm "f")) []]
     |>.all constRoundtrip
 
+/-!
+A layout record (ADR 0057) states its word type after `:` and the bits of each member: a field
+`f[hi:lo]: T` or `f[i]: T`, or reserved bits `_[hi:lo]`. A struct without a word type states no
+bits. A member that breaks this rule is `S001` at its name, with the text of its case.
+-/
+#guard dump "struct S: UInt[8] {\n  a[7:4]: UInt[4],\n  _[3:1],\n  b[0]: Bool,\n}" ==
+  "(struct \"S\" () (index (name \"UInt\") ((num 8))) ((structfield \"a\" (bitrange (num 7) " ++
+  "(some (num 4))) (index (name \"UInt\") ((num 4)))) " ++
+  "(reserved (bitrange (num 3) (some (num 1)))) " ++
+  "(structfield \"b\" (bitrange (num 0) none) (name \"Bool\"))))\n"
+#guard dump "struct R(comptime N: Nat): UInt[N + 1] { v[N]: Bool, id[N - 1:0]: UInt[N] }" ==
+  "(struct \"R\" ((param comptime \"N\" (name \"Nat\"))) (index (name \"UInt\") ((binary add " ++
+  "(name \"N\") (num 1)))) ((structfield \"v\" (bitrange (name \"N\") none) (name \"Bool\")) " ++
+  "(structfield \"id\" (bitrange (binary sub (name \"N\") (num 1)) (some (num 0))) " ++
+  "(index (name \"UInt\") ((name \"N\"))))))\n"
+#guard dump "struct S: UInt[2] {}" == "(struct \"S\" () (index (name \"UInt\") ((num 2))) ())\n"
+#guard dump "struct S { _: Bool }" == "(struct \"S\" () ((structfield \"_\" (name \"Bool\"))))\n"
+#guard fails "struct S: UInt[8] { a: Bool }" .S001 1 21
+#guard message "struct S: UInt[N + 1] { a: Bool }" ==
+  Silicon.Source.Parse.layoutFieldText "S" "UInt[N + 1]" "a"
+#guard message "struct S: UInt[8] { a: Bool }" ==
+  "the struct `S` has the word type `UInt[8]`, so each field states its bits: write " ++
+    "`a[hi:lo]: T` or `_[hi:lo]`"
+#guard fails "struct S: UInt[8] { a[7:1]: UInt[7], _: Bool }" .S001 1 38
+#guard message "struct S: UInt[8] { a[7:1]: UInt[7], _: Bool }" ==
+  Silicon.Source.Parse.layoutFieldText "S" "UInt[8]" "_"
+#guard fails "struct S { a[3]: Bool }" .S001 1 12
+#guard message "struct S { a[3]: Bool }" ==
+  "the field `a` states its bits, but the struct `S` has no word type; write " ++
+    "`struct S: UInt[W]`"
+#guard fails "struct S { a: Bool, _[3:0] }" .S001 1 21
+#guard message "struct S { a: Bool, _[3:0] }" == Silicon.Source.Parse.rangeFieldText "_" "S"
+#guard fails "struct S { a: Bool, b[0]: Bool }" .S001 1 21
+#guard fails "struct S: UInt[8] { a: Bool, b[0]: Bool }" .S001 1 21
+#guard fails "struct S: UInt[8] { a[7:1]: UInt[7], b: Bool }" .S001 1 38
+#guard fails "struct S: UInt[8] { a[3 4]: Bool }" .S001 1 25
+#guard message "struct S: UInt[8] { a[3 4]: Bool }" == "expected `:` or `]`"
+#guard fails "struct S: UInt[8] { a[3:0, 1]: Bool }" .S001 1 26
+#guard message "struct S: UInt[8] { a[3:0, 1]: Bool }" == "expected `]`"
+#guard fails "struct S: UInt[8] { _[3:0]: UInt[4] }" .S001 1 27
+#guard message "struct S: UInt[8] { _[3:0]: UInt[4] }" == "expected `,` or `}`"
+#guard fails "struct S: UInt[8] { a[]: Bool }" .S001 1 23
+#guard fails "struct S: UInt[8] { a[7:0] UInt[8] }" .S001 1 28
+/-! The printer writes each form back: a field of one bit, reserved bits, and a generic word. -/
+#guard roundtrip [.struct p (nm "S") [] (some (.index p (t "UInt") [n 8]))
+    [.field ⟨nm "a", some ⟨n 7, some (n 4)⟩, .index p (t "UInt") [n 4]⟩,
+     .reserved p ⟨n 3, some (n 2)⟩, .reserved p ⟨n 1, none⟩,
+     .field ⟨nm "b", some ⟨n 0, some (n 0)⟩, t "Bool"⟩],
+  .struct p (nm "R") [⟨p, .comptime, nm "N", t "Nat"⟩]
+    (some (.index p (t "UInt") [bin .add (v "N") (n 1)]))
+    [.field ⟨nm "v", some ⟨v "N", none⟩, t "Bool"⟩,
+     .field ⟨nm "id", some ⟨bin .sub (v "N") (n 1), some (n 0)⟩, .index p (t "UInt") [v "N"]⟩],
+  .struct p (nm "E") [] (some (.index p (t "UInt") [n 1])) [.reserved p ⟨n 0, none⟩],
+  .struct p (nm "B") [] (some (t "W"))
+    [.field ⟨nm "a", some ⟨.field p (.record p (v "P") [.mk (nm "n") (n 7)] none) (nm "n"),
+      some (.cond p (v "c") (n 4) (n 0))⟩, t "T"⟩,
+     .reserved p ⟨.«match» p (v "s") [.mk [.wild p] (n 3)], some (bin .concat (v "a") (v "b"))⟩]]
+
 end Silicon.Source.Test.Parse
