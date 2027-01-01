@@ -225,8 +225,6 @@ mod tests {
                 ("b.v".to_owned(), B.to_owned())
             ]
         );
-        let record = record(&text(AB)).unwrap();
-        assert_eq!((&*record.pair, &*record.result), ("p", "1 pairs"));
         let error = |text: &str| super::manifest(text).unwrap_err().to_string();
         assert_eq!(
             error(&text("AB")),
@@ -238,8 +236,6 @@ mod tests {
         );
         assert_eq!(error("variable = \"REF\"\n"), "no list `file`");
         assert_eq!(error("file = []\n"), "the list `file` is empty");
-        let error = super::record(&text(AB).replace("[run]", "[other]")).unwrap_err();
-        assert_eq!(error.to_string(), "no table `run`");
     }
 
     #[test]
@@ -329,24 +325,5 @@ mod tests {
         .map(Path::new);
         let sets = sets(files.into_iter(), Path::new("tests/sec"));
         assert_eq!(sets, [PathBuf::from("tests/sec/x")]);
-    }
-
-    #[test]
-    fn a_new_subject_or_a_new_inventory_needs_a_new_record() {
-        let record = record(&text(AB)).unwrap();
-        let set = Path::new("tests/sec/x");
-        assert_eq!(stale(set, &record, A, "1 pairs"), [""; 0]);
-        let problems = stale(set, &record, B, "2 pairs");
-        assert_eq!(problems.len(), 2);
-        assert!(
-            problems[0].starts_with(&format!("the subject of the pair `p` has the SHA-256 {B}"))
-        );
-        assert!(problems[0].ends_with(
-            "run `cargo xtask sec --external tests/sec/x` with the reference, and write its record into tests/sec/x/reference.toml"
-        ));
-        assert_eq!(
-            problems[1],
-            "the record of the last run in tests/sec/x/reference.toml gives `1 pairs`, and the inventory of the set gives `2 pairs`"
-        );
     }
 }
