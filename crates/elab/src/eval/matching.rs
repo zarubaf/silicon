@@ -401,7 +401,7 @@ impl Evaluator<'_> {
     /// type `t`, in arm order and in list order (`cover_arm`), then its coverage check
     /// (`cover_check`). They all run before an arm evaluates (section 5.6). The result is the
     /// ordered map.
-    fn match_arms(&mut self, pos: Pos, t: TyId, arms: &[Arm]) -> Res<Cover> {
+    pub(super) fn match_arms(&mut self, pos: Pos, t: TyId, arms: &[Arm]) -> Res<Cover> {
         #[cfg(test)]
         crate::counters::searched(arms.len() as u64);
         let others = arms
@@ -416,6 +416,11 @@ impl Evaluator<'_> {
             .map_or(1, |widths| width_size(widths.tag));
         let mut cover = Cover::default();
         for (i, arm) in arms.iter().enumerate() {
+            // The parser makes a list of one or more patterns, so an empty list is a defect. It
+            // never acts as `_`.
+            if arm.pats.is_empty() {
+                return fail(Code::S010, pos, "an arm has no select".to_owned());
+            }
             let mut keys = Vec::new();
             for pat in &arm.pats {
                 if let Some(k) = self.cover_arm((t, log, tag_size), &mut cover, i, pat)? {
