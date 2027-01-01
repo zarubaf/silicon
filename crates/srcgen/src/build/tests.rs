@@ -2371,3 +2371,40 @@ fn ports_of_m0(p: &Program) -> Ports {
     ports.outputs.retain(|(n, _)| !n.starts_with("dm"));
     ports
 }
+
+/// The text of the program that `b` builds, or its fault.
+fn built(mut b: Builder) -> String {
+    b.program().map_or_else(|e| format!("{e:?}"), |p| p.text())
+}
+
+/// A draw of a list stays on its tape (ADR 0054): a program whose text holds
+/// no list is the program of the same tape with lists off, also at the high
+/// odds of `typed_lists`.
+#[test]
+fn a_program_without_a_list_is_the_program_with_lists_off() {
+    for (k, tape) in tapes(256).into_iter().enumerate() {
+        let mut off = Builder::new(tape.clone());
+        off.lists_off = true;
+        let off = built(off);
+        let mut many = Builder::new(tape.clone());
+        many.many_lists = true;
+        for on in [built(Builder::new(tape.clone())), built(many)] {
+            assert!(on == off || has_pattern_list(&on), "tape {k}");
+        }
+    }
+}
+
+/// `typed_lists` draws a list of patterns in at least 96 of 256 programs
+/// (ADR 0054), so a generator that stops drawing lists fails.
+#[test]
+fn typed_lists_draws_lists_in_many_programs() {
+    let listed = tapes(256)
+        .into_iter()
+        .filter(|tape| {
+            let mut b = Builder::new(tape.clone());
+            b.many_lists = true;
+            b.program().is_ok_and(|p| p.pattern_lists() > 0)
+        })
+        .count();
+    assert!(listed >= 96, "{listed}");
+}
