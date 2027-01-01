@@ -3353,3 +3353,54 @@ fn eval_on_a_root_directory_names_an_item_only_through_its_stem() {
         eval("x::g()").is_some_and(|m| m.starts_with("`x` is not an enum, an import, or a file"))
     );
 }
+
+/// `_` is never a name (ADR 0056, F91): a `let` with the binder `_` binds nothing, so a second one
+/// in a scope is no `S002`, and each read of `_` is `S003` "`_` as a value", also after `let _`.
+#[test]
+fn a_let_of_wild_binds_nothing_and_a_read_of_wild_is_s003() {
+    ok(
+        "fn f(p: Bool) -> Bool {\n    let _ = p;\n    let _ = p;\n    let mut _ = p;\n    return p;\n}",
+    );
+    let read = "fn f(p: Bool) -> Bool {\n    let _ = p;\n    return _;\n}";
+    assert_eq!(errors(read), [(S003, 3, 12)]);
+    let Err(Failed::Names(found)) = run(read) else {
+        panic!("the read of `_` must fail")
+    };
+    assert_eq!(found[0].message, crate::walk::WILD_TEXT);
+}
+
+/// A hole is the name `_` at a hole position of the reset value of a `reg` (ADR 0056, F92): the
+/// value, an entry value and the base of a record literal, an element of an array or a tuple
+/// literal, and the body of a comprehension. It binds to nothing. Each other `_` is `S003`.
+#[test]
+fn only_a_hole_position_of_a_reset_value_holds_a_hole() {
+    let m = |v: &str| {
+        format!(
+            "struct E {{ l: Bool, a: UInt[2] }}\nfn g(e: E) -> E {{ return e; }}\n\
+             module M() {{\nreg r: E = {v};\n}}"
+        )
+    };
+    for v in [
+        "E { l: false, a: _ }",
+        "E { l: false, .._ }",
+        "E { l: (_), a: 1 }",
+        "(_)",
+        "E { ..E { l: _, a: 0 } }",
+    ] {
+        let resolved = ok(&m(v));
+        let at = pos(4, 12 + v.find('_').unwrap_or(0));
+        assert_eq!(target_at(&resolved, at), None, "{v}");
+    }
+    ok("module M() {\nreg r: [(Bool, UInt[2]); 2] = [(_, 1), _];\n}");
+    ok("module M() {\nreg r: [Bool; 2] = [comptime for i in 0..2 { _ }];\n}");
+    assert_eq!(errors(&m("E(false, _)")), [(S003, 4, 21)]);
+    assert_eq!(errors(&m("g(E { l: false, a: _ })")), [(S003, 4, 31)]);
+    assert_eq!(
+        errors("module M() {\nreg r: UInt[8] = _ +% 1;\n}"),
+        [(S003, 2, 18)]
+    );
+    assert_eq!(
+        errors("struct E { l: Bool }\nconst C: E = E { l: _ };"),
+        [(S003, 2, 21)]
+    );
+}
