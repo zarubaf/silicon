@@ -141,16 +141,18 @@ free subject dmem_back$perf$can_accept_store_then_rmw
 free subject dmem_back$perf$can_accept_load_then_load
 free subject dmem_back$perf$store_buffer_empty_after_load
 free subject dmem_back$perf$store_buffer_empty_after_store
+# The outputs that the flat form does not have and that `core.si` drives with a literal in
+# this configuration. Each line claims the value in each step.
+constant subject dmem$req$data$phys 0
+constant subject dmem$req$data$no_alloc 0
+constant subject dmem$req$data$no_xcpt 0
+constant subject dmem$req$data$data 0
+constant subject dmem$req$data$mask 0
+constant subject dmem$s1_data$mask 0
+constant subject dmem$s2_kill 0
 # The outputs that the flat form does not have. `core_ports.si` checks those with logic.
 drop subject dmem$req$data$dprv$tag
-drop subject dmem$req$data$phys
 drop subject dmem$req$data$no_resp
-drop subject dmem$req$data$no_alloc
-drop subject dmem$req$data$no_xcpt
-drop subject dmem$req$data$data
-drop subject dmem$req$data$mask
-drop subject dmem$s1_data$mask
-drop subject dmem$s2_kill
 drop subject dmem$keep_clock_enabled
 drop subject ptw$status$cease
 drop subject ptw$status$wfi

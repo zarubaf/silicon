@@ -1,8 +1,9 @@
 # The `Rocket` of the Chipyard reference of `reference.toml` against the `Rocket` of the package,
 # with the children `ibuf`, `csr`, `bpu`, `alu`, and `div` as stand-ins by their proofs. The `port`,
-# `tie`, `free`, and `drop` lines are those of the map of `rocket_records`. The `shared` and `child`
-# lines are those of `frozen/map.txt`, with the names of the package for the registers of the core,
-# as the map of `rocket_records` gives them. Thus the reference has the same 142 bits with no line.
+# `tie`, `free`, `constant`, and `drop` lines are those of the map of `rocket_records`. The `shared`
+# and `child` lines are those of `frozen/map.txt`, with the names of the package for the registers
+# of the core, as the map of `rocket_records` gives them. Thus the reference has the same 142 bits
+# with no line.
 port io_hartid hartid
 port io_interrupts_debug interrupts$debug
 port io_interrupts_mtip interrupts$mtip
@@ -135,15 +136,17 @@ free subject dmem_back$perf$can_accept_store_then_rmw
 free subject dmem_back$perf$can_accept_load_then_load
 free subject dmem_back$perf$store_buffer_empty_after_load
 free subject dmem_back$perf$store_buffer_empty_after_store
+# The outputs that the flat form does not have and that `core.si` drives with a literal in
+# this configuration. Each line claims the value in each step.
+constant subject dmem$req$data$phys 0
+constant subject dmem$req$data$no_alloc 0
+constant subject dmem$req$data$no_xcpt 0
+constant subject dmem$req$data$data 0
+constant subject dmem$req$data$mask 0
+constant subject dmem$s1_data$mask 0
+constant subject dmem$s2_kill 0
 drop subject dmem$req$data$dprv$tag
-drop subject dmem$req$data$phys
 drop subject dmem$req$data$no_resp
-drop subject dmem$req$data$no_alloc
-drop subject dmem$req$data$no_xcpt
-drop subject dmem$req$data$data
-drop subject dmem$req$data$mask
-drop subject dmem$s1_data$mask
-drop subject dmem$s2_kill
 drop subject dmem$keep_clock_enabled
 drop subject ptw$status$cease
 drop subject ptw$status$wfi
