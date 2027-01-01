@@ -407,4 +407,24 @@ mod tests {
             "(-(1.u(8)))"
         );
     }
+
+    /// ADR 0054: an arm prints its patterns with ` | ` between two, as Lean `Arm.print` does, and
+    /// a `|` after `=>` is the bit OR of the value. The text parses again.
+    #[test]
+    fn an_arm_prints_its_list_of_patterns() {
+        for (e, want) in [
+            (
+                "match (x) { 0 | -1 | 7 => a | b, _ => 0 }",
+                "match (x) { 0 | -1 | 7 => a | b, _ => 0, }",
+            ),
+            (
+                "match (e) { E::V(_) | E::W | true => 1 }",
+                "match (e) { E::V(_) | E::W | true => 1, }",
+            ),
+        ] {
+            let text = printed(e);
+            assert_eq!(text, want, "{e}");
+            assert!(parse::parse_expr(&text, 64, 0).unwrap().is_ok(), "{text}");
+        }
+    }
 }
