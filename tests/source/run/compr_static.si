@@ -1,0 +1,31 @@
+// A comprehension of static values is the literal of its values, in pass order (ADR 0055). The value of each pass
+// waits while the later passes bind the binder again, so `[0, 1, 2]` gives 12 and not 222. The body of each pass
+// runs once, so the list of the write-backs holds one value for each pass.
+// TOP M()
+fn push_back(mut l: List[Int], x: Int) -> Int {
+    push(l, x);
+    return x;
+}
+fn digits() -> Int {
+    let a = [comptime for i in 0..3 { i }];
+    return a[0] * 100 + a[1] * 10 + a[2];
+}
+fn order() -> Int {
+    let mut l = list(Int);
+    let a = [comptime for i in 0..3 { push_back(l, 2 * i + 1) }];
+    return len(l) * 1000 + l[0] * 100 + l[1] * 10 + l[2] + a[2] - a[2];
+}
+fn squares() -> Int {
+    let a = [comptime for i in -1..2 { [comptime for j in 0..2 { i * 3 + j }] }];
+    return a[0][0] + a[0][1] * 10 + a[1][0] * 100 + a[2][1] * 1000;
+}
+module M() domains() {
+    input k: Bool;
+    output d: UInt[8];
+    output o: UInt[16];
+    output s: SInt[16];
+    d := digits();
+    o := order();
+    s := squares();
+}
+// STEP in=(k false) out=(d 12 o 3135 s 3977)

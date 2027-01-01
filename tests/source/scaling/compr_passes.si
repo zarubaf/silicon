@@ -1,0 +1,10 @@
+// An array comprehension of N passes (ADR 0055). Each pass charges its loop value and its element, and its value
+// waits while the later passes evaluate. The join charges the size of the result, so the work stays linear in N.
+// SCALE compr_passes 64 128 256 512 1024
+// TOP M()
+module M() {
+    input x: [UInt[8]; 4];
+    output y: UInt[8];
+    let a = [comptime for i in 0..{N} { x[i % 4] +% x[(i + 1) % 4] }];
+    y := a[{N} - 1];
+}

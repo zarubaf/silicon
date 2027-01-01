@@ -1,0 +1,11 @@
+// A comprehension over `2..5` binds the values 2, 3, and 4, in this order (ADR 0055). Each element reads two
+// different inputs, so a pass with a wrong index, a missing pass, or an extra pass changes an output. The vectors
+// are those of the twin file `compr_offset_literal.si`.
+// TOP M()
+module M() domains() {
+    input x: [UInt[4]; 4];
+    output y: [UInt[4]; 3];
+    y := [comptime for i in 2..5 { x[i - 2] ^ (x[i - 1] << 1) }];
+}
+// STEP in=(x.0 1 x.1 2 x.2 4 x.3 8) out=(y.0 5 y.1 10 y.2 4)
+// STEP in=(x.0 3 x.1 0 x.2 9 x.3 6) out=(y.0 3 y.1 2 y.2 5)

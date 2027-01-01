@@ -1,0 +1,4 @@
+// S001: after `[comptime`, only `for` starts a comprehension (ADR 0055).
+// expected-error S001 @+2
+// expected-message: expected `for`
+const X: T = [comptime if (c) { 1 }];

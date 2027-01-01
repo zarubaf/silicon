@@ -1,0 +1,19 @@
+// The value of `lo` waits while `hi` evaluates, as the lower bound of a `comptime for` does (ADR 0055). `lo` reads the
+// local `n`, and `hi` changes `n` with a `mut` write-back, so the write-back charges the size of the held local. The
+// fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 94
+// TOP M()
+fn inc(mut n: Int) -> Int {
+    n = n + 1;
+    return n;
+}
+fn first() -> Int {
+    let mut n = 2;
+    let a = [comptime for i in n..inc(n) { i }];
+    return a[0] + n;
+}
+const C: Int = first();
+module M() domains() {
+    output y: UInt[4];
+    y := C;
+}

@@ -1,0 +1,25 @@
+// A comprehension computes a flag for each element from two fields and a value, as the bypass check of a core
+// does (ADR 0055, section 4). A generic function takes the flags, and a nested comprehension builds a matrix.
+// The vectors are those of the twin file `compr_flags_literal.si`.
+// TOP M()
+struct Source { valid: Bool, waddr: UInt[2], }
+fn any(comptime N: Nat, flags: [Bool; N]) -> Bool {
+    let mut seen = false;
+    comptime for i in 0..N {
+        seen = seen || flags[i];
+    }
+    return seen;
+}
+module M() domains() {
+    input s: [Source; 3];
+    input raddr: UInt[2];
+    output hit: [Bool; 3];
+    output some: Bool;
+    output same: [[Bool; 3]; 2];
+    hit := [comptime for i in 0..3 { s[i].valid && s[i].waddr == raddr }];
+    some := any([comptime for i in 0..3 { s[i].valid && s[i].waddr == raddr }]);
+    same := [comptime for j in 0..2 { [comptime for i in 0..3 { s[i].waddr == s[j + 1].waddr }] }];
+}
+// STEP in=(raddr 2 s.0.valid true s.0.waddr 2 s.1.valid false s.1.waddr 2 s.2.valid true s.2.waddr 1) out=(hit.0 true hit.1 false hit.2 false same.0.0 true same.0.1 true same.0.2 false same.1.0 false same.1.1 false same.1.2 true some true)
+// STEP in=(raddr 3 s.0.valid true s.0.waddr 2 s.1.valid true s.1.waddr 3 s.2.valid true s.2.waddr 3) out=(hit.0 false hit.1 true hit.2 true same.0.0 false same.0.1 true same.0.2 true same.1.0 false same.1.1 true same.1.2 true some true)
+// STEP in=(raddr 0 s.0.valid false s.0.waddr 0 s.1.valid true s.1.waddr 1 s.2.valid false s.2.waddr 0) out=(hit.0 false hit.1 false hit.2 false same.0.0 false same.0.1 true same.0.2 false same.1.0 true same.1.1 false same.1.2 true some false)

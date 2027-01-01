@@ -1,0 +1,11 @@
+// S013: the last pass of `0..4` reads `x[3]` of an array of three elements (ADR 0055). The passes run from `lo`
+// to `hi - 1`, so `0..3` is in range.
+// TOP M()
+module M() domains() {
+    input x: [UInt[4]; 3];
+    output y: [UInt[4]; 3];
+    output z: [UInt[4]; 4];
+    y := [comptime for i in 0..3 { x[i] }];
+    // expected-error S013 @+1
+    z := [comptime for i in 0..4 { x[i] }];
+}

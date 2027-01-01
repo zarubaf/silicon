@@ -1,0 +1,5 @@
+// S001: only the `[` of an array literal starts a comprehension (ADR 0055). In the `[` of an index, `for` is no
+// expression.
+// expected-error S001 @+2
+// expected-message: expected an expression
+const X: T = A3[for i in 0..2 { i }];

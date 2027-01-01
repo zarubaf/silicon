@@ -1,0 +1,10 @@
+// The twin of `cost_compr.si`: the literal of the same values. Its fuel is 9 below the fuel of the comprehension. The
+// comprehension charges 6 for its bounds and its range, and 2 for the loop value and the element of each pass. Each
+// index of the literal is a number, which charges 1 more than the read of the binder.
+// FUEL 119
+// TOP M()
+module M() domains() {
+    input x: [UInt[4]; 3];
+    output y: [UInt[4]; 3];
+    y := [x[0], x[1], x[2]];
+}

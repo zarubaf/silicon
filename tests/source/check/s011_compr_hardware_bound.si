@@ -1,0 +1,10 @@
+// S011: a hardware value in a bound is not static, with the text of a `comptime for` at the `[` (ADR 0055).
+// TOP M()
+module M() domains() {
+    input x: UInt[2];
+    output y: [UInt[4]; 2];
+    let n = x +% 1;
+    // expected-error S011 @+2
+    // expected-message: a loop bound is a static Int, not hardware UInt[2]
+    y := [comptime for i in 0..n { 1 }];
+}

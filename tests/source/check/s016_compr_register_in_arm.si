@@ -1,0 +1,15 @@
+// S016: in an arm of a hardware `if`, a comprehension follows the rules of the arm (ADR 0055, section 2). The
+// body calls a helper that declares a register, and the error is at the register of the helper.
+// TOP M()
+fn delay(x: UInt[4]) -> UInt[4] {
+    // expected-error S016 @+1
+    reg r: UInt[4] = 0;
+    r := x;
+    return read(r);
+}
+module M() {
+    input c: Bool;
+    input x: [UInt[4]; 2];
+    output y: [UInt[4]; 2];
+    y := if (c) { [comptime for i in 0..2 { delay(x[i]) }] } else { x };
+}

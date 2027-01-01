@@ -1,0 +1,10 @@
+// An array comprehension charges as a `comptime for` with the same header: its node, its bounds, and its range.
+// Each pass then charges its loop value and 1 for its element, and the join charges as the literal of the same
+// values (ADR 0055). The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 128
+// TOP M()
+module M() domains() {
+    input x: [UInt[4]; 3];
+    output y: [UInt[4]; 3];
+    y := [comptime for i in 0..3 { x[i] }];
+}

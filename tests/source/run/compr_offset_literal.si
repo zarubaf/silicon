@@ -1,0 +1,9 @@
+// The twin of `compr_offset.si`: the hand-written literal of the values of the comprehension.
+// TOP M()
+module M() domains() {
+    input x: [UInt[4]; 4];
+    output y: [UInt[4]; 3];
+    y := [x[0] ^ (x[1] << 1), x[1] ^ (x[2] << 1), x[2] ^ (x[3] << 1)];
+}
+// STEP in=(x.0 1 x.1 2 x.2 4 x.3 8) out=(y.0 5 y.1 10 y.2 4)
+// STEP in=(x.0 3 x.1 0 x.2 9 x.3 6) out=(y.0 3 y.1 2 y.2 5)

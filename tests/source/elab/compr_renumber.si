@@ -1,0 +1,18 @@
+// A comprehension in the place of the loop of `compr_renumber_loop.si` has no zero `[UInt[4]; 2]()`, so each later
+// call frame moves down by one: `keep$1c` becomes `keep$0c`, and `keep$2c` becomes `keep$1c` (ADR 0055, section 7.3).
+// TOP M()
+fn keep(x: UInt[4]) -> UInt[4] {
+    reg r: UInt[4] = 0;
+    r := x;
+    return read(r);
+}
+module M() {
+    input x: [UInt[4]; 2];
+    output y: [UInt[4]; 2];
+    output z: UInt[4];
+    y := [comptime for i in 0..2 { keep(x[i]) }];
+    z := keep(x[0]);
+}
+// CHECK: (reg i$0$keep$0c$r (bits 4)
+// CHECK-NEXT: (reg i$1$keep$0c$r (bits 4)
+// CHECK-NEXT: (reg keep$1c$r (bits 4)

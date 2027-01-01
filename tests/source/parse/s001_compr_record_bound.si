@@ -1,0 +1,5 @@
+// S001: a bound reads no record literal outside brackets, so the body starts at the first `{` and `:` ends it
+// (ADR 0055).
+// expected-error S001 @+2
+// expected-message: expected `}`
+const X: T = [comptime for i in 0..P { n: 2 }.n { i }];

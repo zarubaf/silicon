@@ -1,0 +1,10 @@
+// S010: the values of the passes of a comprehension join as the elements of an array literal, with its text
+// at the `[` of the comprehension (ADR 0055).
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    output y: [UInt[4]; 2];
+    // expected-error S010 @+2
+    // expected-message: the elements of an array have no common type
+    y := [comptime for i in 0..2 { if (i == 0) { c } else { 3 } }];
+}

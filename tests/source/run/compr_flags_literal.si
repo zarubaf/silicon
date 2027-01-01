@@ -1,0 +1,34 @@
+// The twin of `compr_flags.si`: the hand-written literals of the values of the comprehensions.
+// TOP M()
+struct Source { valid: Bool, waddr: UInt[2], }
+fn any(comptime N: Nat, flags: [Bool; N]) -> Bool {
+    let mut seen = false;
+    comptime for i in 0..N {
+        seen = seen || flags[i];
+    }
+    return seen;
+}
+module M() domains() {
+    input s: [Source; 3];
+    input raddr: UInt[2];
+    output hit: [Bool; 3];
+    output some: Bool;
+    output same: [[Bool; 3]; 2];
+    hit := [
+        s[0].valid && s[0].waddr == raddr,
+        s[1].valid && s[1].waddr == raddr,
+        s[2].valid && s[2].waddr == raddr,
+    ];
+    some := any([
+        s[0].valid && s[0].waddr == raddr,
+        s[1].valid && s[1].waddr == raddr,
+        s[2].valid && s[2].waddr == raddr,
+    ]);
+    same := [
+        [s[0].waddr == s[1].waddr, s[1].waddr == s[1].waddr, s[2].waddr == s[1].waddr],
+        [s[0].waddr == s[2].waddr, s[1].waddr == s[2].waddr, s[2].waddr == s[2].waddr],
+    ];
+}
+// STEP in=(raddr 2 s.0.valid true s.0.waddr 2 s.1.valid false s.1.waddr 2 s.2.valid true s.2.waddr 1) out=(hit.0 true hit.1 false hit.2 false same.0.0 true same.0.1 true same.0.2 false same.1.0 false same.1.1 false same.1.2 true some true)
+// STEP in=(raddr 3 s.0.valid true s.0.waddr 2 s.1.valid true s.1.waddr 3 s.2.valid true s.2.waddr 3) out=(hit.0 false hit.1 true hit.2 true same.0.0 false same.0.1 true same.0.2 true same.1.0 false same.1.1 true same.1.2 true some true)
+// STEP in=(raddr 0 s.0.valid false s.0.waddr 0 s.1.valid true s.1.waddr 1 s.2.valid false s.2.waddr 0) out=(hit.0 false hit.1 false hit.2 false same.0.0 false same.0.1 true same.0.2 false same.1.0 true same.1.1 false same.1.2 true some false)

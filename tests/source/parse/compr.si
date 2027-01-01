@@ -1,0 +1,9 @@
+// An array comprehension (ADR 0055): `[`, `comptime for`, a binder, two bounds, and one expression in braces.
+// A bound reads a record literal only in brackets, and the body holds any expression. A comprehension is a
+// primary, so it takes suffixes and stands in an operand.
+const A: T = [comptime for i in 0..N { xs[i].f }];
+const B: T = [comptime for i in 0..N { [comptime for j in 0..M { x[i][j] }] }];
+const C: T = [comptime for i in a - 1..if (c) { 2 } else { 3 } { i }][0];
+const D: T = y + [comptime for i in 0..(P { n: 2 }.n) { P { a: i } }].len();
+const E: T = [comptime for i in 0..N { match (i) { 0 => a, _ => b } }];
+const F: T = -[comptime for i in f(1)..g(2) { i }].0;
