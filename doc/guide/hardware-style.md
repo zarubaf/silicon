@@ -156,6 +156,22 @@ let ex_op1 = match (ex_ctrl.sel_alu1) {
 
 Do not write an `else` arm that holds only an `if`. Write `else if`. The `else` of a `comptime if` stays a block (ADR 0053, decided question 1). When the code also needs the OR of the flags, write one list for `b::first_valid`, as the section before this one tells.
 
+## One arm for the values with one result
+
+Write the arms of a `match` that have the same value as one arm with a list of patterns (ADR 0054). The list shows that the values share one result, and the circuit has one select for the arm. [`decode.si`](../../tests/source/book/ch07/decode.si) of chapter 7 of the book gives the form:
+
+```text
+unit := match (op) {
+    0 | 1 | 2 | 3 => 0,
+    4 | 5 => 1,
+    6 | 7 => 2,
+};
+```
+
+Write a long list on several lines, with each `|` at the start of a line. A list holds no binder, so a variant with a binder keeps its own arm.
+
+A `_` arm can hide cases that have no relation. When the variants fill the tag type, write a list of these variants, not `_`. The `match` then stays exhaustive, and a new variant gives the error `S021`. With `_`, the new variant gets the value of `_` with no error. When the tag type has a value with no variant, the `match` needs `_` for it, as the section on constants and enums tells.
+
 ## A base for each class of the rows of a table
 
 Give each class of the rows of a table a base record, with a comment. A row names only the columns in which it differs from the base of its class. Each column that the class shares then has one place. The bases of the decode of Rocket are in the order of the Chisel tables:
@@ -292,7 +308,6 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 | #845 | A generic constructor does not infer its type argument | `b::Valid[Instruction](data, valid)` |
 | #847 | No direct conversion of a `Bool` to a count | `let n_buf: Parcels = if (buf_valid) { 1 } else { 0 };` |
 | #785 | No type for a bundle with fields in both directions | Two records, one for each direction |
-| #936 | A `match` arm cannot name two patterns | One arm for each pattern, with the same value |
 | #924 | No projection of one field over an array of records | A `let mut` array and a `comptime for` |
 | #925 | A record cannot include the fields of another record | The fields again in each record |
 | #937 | No product of the full width | A `resize` of each operand to the width of the product before `*%` |
@@ -309,4 +324,5 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 - A library module that a proof forced into a shape. Put the translation into the pair.
 - A chain of `else if` whose conditions compare one value with constants. Write a `match`.
 - An `else` arm that holds only an `if`. Write `else if`.
+- Two or more arms of a `match` with the same value. Write one arm with a list of patterns.
 - A comment that repeats the code.
