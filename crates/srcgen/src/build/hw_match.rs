@@ -16,8 +16,8 @@
 use super::enum_hw::is_hardware;
 use super::hw::{Want, literal_ty};
 use super::matches::matched;
-use super::{Builder, Ctx, HW_MATCH_ODDS, Hw, Lane, NESTING};
-use crate::program::{EnumDef, HBin, HExpr, Match, Pattern, Radix, SExpr, Scalar, Variant};
+use super::{Builder, Ctx, HW_MATCH_ODDS, Hw, NESTING};
+use crate::program::{EnumDef, HExpr, Match, Pattern, Radix, Scalar, Variant};
 use num_bigint::BigInt;
 
 /// The most literal arms of a match on a finite integer.
@@ -200,16 +200,6 @@ impl Builder {
         if !complete {
             arms.push((Pattern::Wild, self.hw(ctx, w, d)?));
         }
-        // A match with a list can take `s +% 0`, which has the value of `s`
-        // and gets a mark for its compares (ADR 0054). The draw is on the
-        // tape of lists, so a program without a list keeps its text.
-        let listed = arms.iter().any(|(p, _)| matches!(p, Pattern::List(_)));
-        let scrutinee = if listed && self.isolated(Lane::List, |b| b.tape.flag()) {
-            let zero = HExpr::Static(SExpr::Int(BigInt::ZERO, Radix::Dec));
-            HExpr::Binary(HBin::Addw, Box::new(scrutinee), Box::new(zero))
-        } else {
-            scrutinee
-        };
         Some(matched(scrutinee, arms))
     }
 
