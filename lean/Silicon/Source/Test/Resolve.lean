@@ -555,16 +555,17 @@ def listOf (x : String) (k : Nat) : Resolve.TypeExpr :=
   .index (Pos.root 0 0) (.name (Pos.root 0 0) "List" (.type .list))
     [.name (Pos.root 0 0) x (.item k)]
 #guard match ((preludeStructs 2)[2]? : Option Resolve.Item) with
-  | some (.struct _ x [] [_, f, _, _, _, v] true) =>
+  | some (.struct _ x [] [_, f, _, _, _, v] none true) =>
     x.name == "TypeInfo" && f.ty == listOf "FieldInfo" 3 && v.ty == listOf "VariantInfo" 5
   | _ => false
 #guard match ((preludeStructs 2)[5]? : Option Resolve.Item) with
-  | some (.struct _ x [] [k, _, _, d] true) =>
+  | some (.struct _ x [] [k, _, _, d] none true) =>
     x.name == "PortInfo" && k.ty == .name (Pos.root 0 0) "PortKey" (.item 6) &&
       d.ty == .name (Pos.root 0 0) "String" (.type .string)
   | _ => false
 #guard match (run "struct Bool { x: UInt[2] }\ntype Type = UInt[3];").toOption with
-  | some #[.struct _ _ [] _ false, .alias .., .struct _ x [q] [d, v] true, _, _, _, _, _] =>
+  | some #[.struct _ _ [] _ none false, .alias .., .struct _ x [q] [d, v] none true, _, _, _, _,
+      _] =>
     x.name == "ReadResponse" && q.mode == .comptime && q.name.id == 0 &&
       q.ty == .name (Pos.root 0 0) "Type" (.type .type) &&
       d.ty == .name (Pos.root 0 0) "T" (.local 0) &&

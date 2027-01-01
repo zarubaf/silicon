@@ -643,7 +643,7 @@ The walk skips the prelude struct, because it has no source position. Its errors
 -/
 def badStruct (pre : Bool) : Resolve.Item :=
   .struct (Pos.root 0 0) ⟨Pos.root 0 0, "ReadResponse"⟩ []
-    [⟨⟨Pos.root 0 0, "data"⟩, .name (Pos.root 0 0) "UInt" (.type .uint)⟩] pre
+    [⟨⟨Pos.root 0 0, "data"⟩, .name (Pos.root 0 0) "UInt" (.type .uint)⟩] none pre
 #guard (Check.check #[badStruct true]).toBool
 #guard match Check.check #[badStruct false] with
   | .error e => e.code == .S007 && e.pos == Pos.root 0 0

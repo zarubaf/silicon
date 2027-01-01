@@ -455,11 +455,14 @@ def constant (p : Pos) (x : String) (i : Nat) (body : M (Value × Ty)) : M (Valu
 A use at `p` of the struct item `i` with the name `x`, the origin `o`, and the
 normalized static arguments `args`. `bindParams` charged their sizes before the lookup. The key
 of the lookup is the item and the arguments, so its work stays in those charges. The first use runs
-`fields`, which evaluates the field types. The caller nests it. The use gives the type and its
-fields. Thus a caller of a prelude struct reads its field types with no second look-up.
+`fields`, which evaluates the field types. For a layout record, it also gives the width `W` of its
+word and its spans (ADR 0057). The caller nests it. The use gives the type and its fields. Thus a
+caller of a prelude struct reads its field types with no second look-up. The metadata of a layout
+record has the width `W`, and its origin is `layout` with the spans.
 -/
 def specialize (p : Pos) (x : String) (i : Nat) (o : Origin) (args : List Value)
-    (fields : M (List (String × Ty))) : M (Ty × Array (String × Ty)) := do
+    (fields : M (List (String × Ty) × Option (Nat × List Span))) :
+    M (Ty × Array (String × Ty)) := do
   match (← get).specs.find? i args with
   | some (_, ⟨_, .done t fs⟩) => return (t, fs)
   | some (k, ⟨_, .inProgress⟩) =>
@@ -471,10 +474,13 @@ def specialize (p : Pos) (x : String) (i : Nat) (o : Origin) (args : List Value)
     modify fun s => { s with specs := { s.specs with
       entries := s.specs.entries.push ⟨.item i args, .inProgress⟩,
       index := s.specs.index.insert (i, args) k } }
-    let fs ← fields
+    let (fs, lay) ← fields
     let ms := fs.map (·.2.info)
     if over (sumBits ms) then fail .S015 p metaLimitText
     let m := Meta.struct ms (args.map Value.depth)
+    let (m, o) := match lay with
+      | none => (m, o)
+      | some (w, ss) => ({ m with width := w }, .layout ss)
     bounded p m.depth
     sums p ms m
     let t := Ty.struct k x args.toArray m o

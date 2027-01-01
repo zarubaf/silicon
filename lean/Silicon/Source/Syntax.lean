@@ -364,10 +364,6 @@ inductive Member where
   | reserved (pos : Pos) (range : BitRange)
   deriving Repr, BEq, Inhabited
 
-/-! The fields of the members `ms`, in declaration order. -/
-def Member.fields (ms : List Member) : List StructField :=
-  ms.filterMap fun | .field f => some f | .reserved .. => none
-
 /-!
 A variant of an enum: `name(payload) = tag`. A variant without payload types has an empty
 `payload`, so `Add` and `Add()` give one AST.

@@ -77,14 +77,122 @@ def instanceTy (ev : Resolve.Expr → M (Option Out)) (ty : Resolve.TypeExpr →
   return t
 
 /-!
-The use at `p` of the struct item `i` with the name `x`, the parameters `ps`, the fields `fs`,
-and the prelude flag `pre`, with the values `args` of its arguments (`spec`). `ty` evaluates a
-type expression. It gives the type and its fields (`specialize`). A field type `Domain` is
-`S010` at the field type, right after it evaluates (`notInside`). The text names the struct type
-`st` before it exists.
+The type of the field `f` of the struct type `st` before it exists. `ty` evaluates a type
+expression. A field type `Domain` is `S010` at the field type, right after it evaluates
+(`notInside`).
 -/
-def specOf (ty : Resolve.TypeExpr → M Ty) (p : Pos) (i : Nat) (x : Ident)
-    (ps : List Resolve.Param) (fs : List Resolve.StructField) (pre : Bool) (args : List Val) :
+def fieldTy (ty : Resolve.TypeExpr → M Ty) (st : Ty) (f : Resolve.StructField) :
+    M (String × Ty) := do
+  let u ← ty f.ty
+  notInside f.ty.pos st [u]
+  return (f.name.name, u)
+
+/-! The texts of the checks of a layout record (ADR 0057, section 6.2). -/
+def layoutWordText (s t : String) : String :=
+  s!"the word type of `{s}` is `{t}`; a layout record has a word type `UInt[W]`"
+
+def layoutDataText (t : String) (k : Nat) : String :=
+  s!"a field of a layout record needs a hardware data type, not `{t}`; give the field a type " ++
+    s!"of `{k}` bits"
+
+def layoutWidthText (f : String) (n : Nat) (hi lo : Int) (k : Nat) : String :=
+  s!"the field `{f}` has `{n}` bits, and its range [{intText hi}:{intText lo}] has `{k}` bits; " ++
+    s!"give the field a type of `{k}` bits"
+
+def layoutOutText (hi lo : Int) (f : String) (w : Nat) : String :=
+  s!"the range [{intText hi}:{intText lo}] of `{f}` is outside the word `UInt[{w}]`"
+
+def layoutOrderText (f : String) (h e : Int) (g : String) : String :=
+  s!"the range of `{f}` starts at the bit {intText h}, not at the bit {intText e} below `{g}`; " ++
+    "write the fields from the high bit down"
+
+def layoutGapText (i : Nat) (s : String) : String :=
+  s!"the bit {i} of `{s}` has no field; name it in a field, or write `_[{i}]` for a reserved bit"
+
+/-!
+Step 2 of the checks of a layout (`layoutOf`) for the bit range `r` of the part `x`, in a word of
+`w` bits. The bounds evaluate and are static integers. The range is in order and in the word
+(`S013`). It starts at the bit `next`, right below the part `prev` (`S021`). The one bit `[i]`
+evaluates `i` once, as both bounds. The result is the two bounds.
+-/
+def layoutRange (ev : Resolve.Expr → M Val) (w : Nat) (next : Int) (prev x : String)
+    (r : Resolve.Range) : M (Int × Int) := do
+  let hp := r.hi.pos
+  let h ← static hp (← ev r.hi)
+  let (lp, lo) ← match r.lo with
+    | some e => do pure (e.pos, ← static e.pos (← ev e))
+    | none => pure (hp, h)
+  let hv ← indexOf hp h
+  let lv ← indexOf lp lo
+  if hv < lv - 1 then fail .S013 hp (reversedText hv lv)
+  if hv = lv - 1 then fail .S013 hp (emptyRangeText hv lv)
+  unless hv < (w : Int) do fail .S013 hp (layoutOutText hv lv x w)
+  unless 0 ≤ lv do fail .S013 lp (layoutOutText hv lv x w)
+  unless hv = next do fail .S021 hp (layoutOrderText x hv next prev)
+  return (hv, lv)
+
+/-!
+Step 2 of the checks of a layout for the field `f` with the range `[hv:lv]` of `k` bits. Its type
+evaluates (`fieldTy`). It is hardware data (`S010`), and it has `k` bits (`S012`), each at the
+type.
+-/
+def layoutField (ty : Resolve.TypeExpr → M Ty) (st : Ty) (f : Resolve.StructField)
+    (hv lv : Int) (k : Nat) : M Ty := do
+  let (_, u) ← fieldTy ty st f
+  unless u.info.data do fail .S010 f.ty.pos (layoutDataText u.text k)
+  unless u.info.width = k do
+    fail .S012 f.ty.pos (layoutWidthText f.name.name u.info.width hv lv k)
+  return u
+
+/-!
+The checks of the layout `l` of the struct `s`, in the first use of a specialization (ADR 0057,
+section 5.6). `ty` evaluates a type expression, and `ev` a bound. `st` is the struct type before
+it exists, for `notInside`. Each check is at the node that fails it, and a check charges nothing:
+
+1. The word type evaluates, and it is `UInt[W]` (`S010` at the word type).
+2. Each part in declaration order: the checks of its range (`layoutRange`), then the checks of
+   the type of a field (`layoutField`).
+3. The last part ends at the bit 0 (`S021` at the word type).
+
+The result is the field types in declaration order, the width `W`, and the spans of the parts.
+-/
+def layoutOf (ty : Resolve.TypeExpr → M Ty) (ev : Resolve.Expr → M Val) (st : Ty) (s : String)
+    (l : Resolve.Layout) : M (List (String × Ty) × Option (Nat × List Span)) := do
+  let w ← match ← ty l.word with
+    | .uint w => pure w
+    | t => fail .S010 l.word.pos (layoutWordText s t.text)
+  let mut next : Int := (w : Int) - 1
+  let mut prev := s!"UInt[{w}]"
+  let mut out : Array (String × Ty) := #[]
+  let mut spans : Array Span := #[]
+  for q in l.parts do
+    let (r, f) := match q with
+      | .field r f => (r, some f)
+      | .reserved _ r => (r, none)
+    let x := (f.map (·.name.name)).getD "_"
+    let (hv, lv) ← layoutRange ev w next prev x r
+    let k := (hv - lv + 1).toNat
+    out ← match f with
+      | some f => do pure (out.push (x, ← layoutField ty st f hv lv k))
+      | none => pure out
+    spans := spans.push ⟨lv.toNat, k, f.isNone⟩
+    next := lv - 1
+    prev := x
+  if 0 ≤ next then fail .S021 l.word.pos (layoutGapText next.toNat s)
+  return (out.toList, some (w, spans.toList))
+
+/-!
+The use at `p` of the struct item `i` with the name `x` and the values `args` of its arguments
+(`spec`). The item has the parameters `ps`, the fields `fs`, the layout `l`, and the prelude flag
+`pre`.
+`ty` evaluates a type expression, and `ev` a bound of a layout. It gives the type and its fields
+(`specialize`). The first use of a plain record evaluates each field type (`fieldTy`). The first
+use of a layout record runs the checks of its layout (`layoutOf`). The text names the struct
+type `st` before it exists.
+-/
+def specOf (ty : Resolve.TypeExpr → M Ty) (ev : Resolve.Expr → M Val) (p : Pos) (i : Nat)
+    (x : Ident) (ps : List Resolve.Param) (fs : List Resolve.StructField)
+    (l : Option Resolve.Layout) (pre : Bool) (args : List Val) :
     M (Ty × Array (String × Ty)) := do
   if ps.length != args.length then
     fail .S007 p (Check.structTypeArity x.name ps.length args.length)
@@ -97,10 +205,9 @@ def specOf (ty : Resolve.TypeExpr → M Ty) (p : Pos) (i : Nat) (x : Ident)
     let o : Origin := if pre then .prelude else .user
     let item := (← read).itemText x.pos.file x.name
     let st := Ty.struct 0 item (keys.map (·.2)).toArray Meta.static o
-    specialize p item i o (keys.map (·.2)) <| fs.mapM fun f => do
-      let u ← ty f.ty
-      notInside f.ty.pos st [u]
-      return (f.name.name, u)
+    specialize p item i o (keys.map (·.2)) <| match l with
+      | none => do return (← fs.mapM (fieldTy ty st), none)
+      | some l => layoutOf ty ev st x.name l
   if pre then atUse p work else work
 
 /-!
@@ -109,9 +216,10 @@ is the first prelude struct item (`Resolve.responseIndex`), and it charges as a 
 -/
 def responseTy (ty : Resolve.TypeExpr → M Ty) (p : Pos) (t : Ty) : M Ty := do
   let i := Resolve.responseIndex (← read).items.size
-  let some (.struct _ x ps fs true) := (← read).items[i]?
+  let some (.struct _ x ps fs _ true) := (← read).items[i]?
     | fail .S010 p "the prelude struct `ReadResponse` is missing"
-  return (← specOf ty p i x ps fs true [.static (.type t)]).1
+  return (← specOf ty (fun _ => pure (.static .unit)) p i x ps fs none true
+    [.static (.type t)]).1
 
 /-!
 The first use at `p` of the enum item `i` (sections 5.4 and 5.6). The item has the name `x`, the

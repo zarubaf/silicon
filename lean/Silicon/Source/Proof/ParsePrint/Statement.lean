@@ -111,6 +111,23 @@ example : Printable [.struct p (nm "P") [⟨p, .comptime, nm "W", t "Nat"⟩] no
 example : ¬ Printable [.struct p (nm "P") [⟨p, .none, nm "W", t "Nat"⟩] none []] := by decide
 example : ¬ Printable [.struct p (nm "P") [] none [.field ⟨nm "in", none, t "T"⟩]] := by decide
 
+/-!
+A layout record (ADR 0057): a field with a range, reserved bits, and a field of one bit. A field
+with a range in a struct without a word type is not printable. Neither is a field without a range
+in a layout record. Reserved bits without a word type and a field `_` with a range are not either.
+-/
+example : Printable [.struct p (nm "S") [] (some (.index p (t "UInt") [.num p 8]))
+    [.field ⟨nm "a", some ⟨.num p 7, some (.num p 4)⟩, .index p (t "UInt") [.num p 4]⟩,
+     .reserved p ⟨.num p 3, some (.num p 1)⟩, .field ⟨nm "b", some ⟨.num p 0, none⟩, t "Bool"⟩]]
+    := by decide +kernel
+example : ¬ Printable [.struct p (nm "S") [] none [.field ⟨nm "b", some ⟨.num p 0, none⟩,
+    t "Bool"⟩]] := by decide
+example : ¬ Printable [.struct p (nm "S") [] (some (t "W")) [.field ⟨nm "b", none, t "Bool"⟩]] :=
+  by decide
+example : ¬ Printable [.struct p (nm "S") [] none [.reserved p ⟨.num p 0, none⟩]] := by decide
+example : ¬ Printable [.struct p (nm "S") [] (some (t "W"))
+    [.field ⟨nm "_", some ⟨.num p 0, none⟩, t "Bool"⟩]] := by decide
+
 /-! Array types in expressions: in an array, as the base of an index, and in a type argument. -/
 example : Printable [.const p (nm "X") (t "Type")
     (.array p [.arrayType p (.array p (t "Bool") (.num p 2)) (v "N"),

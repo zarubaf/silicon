@@ -1442,24 +1442,77 @@ def moduleItem (f : Nat) (start : Pos) : P Item := do
   let a ← attachment f
   return .module start n ps ds a (← block f)
 
-/-! The members of a struct after its `{`, up to `}`: its fields. A `,` can end the list. -/
-def members : Nat → List Member → P (List Member)
+/-!
+The two `S001` texts of a member that breaks the rule of the layout (ADR 0057, section 6.2). They
+are "Layout field without a range" and "Range without a word type". `s` is the name of the
+struct, `t` the text of its word type, and `f` the name of the member.
+-/
+def layoutFieldText (s t f : String) : String :=
+  s!"the struct `{s}` has the word type `{t}`, so each field states its bits: write " ++
+    s!"`{f}[hi:lo]: T` or `_[hi:lo]`"
+
+def rangeFieldText (f s : String) : String :=
+  s!"the field `{f}` states its bits, but the struct `{s}` has no word type; write " ++
+    s!"`struct {s}: UInt[W]`"
+
+/-!
+The bit range of a member of a layout record (ADR 0057), after its opening bracket. It has the
+two bounds `hi` and `lo`, or one bit. Each bound is an outermost expression.
+-/
+def bitRange (f : Nat) : P BitRange := do
+  let hi ← value f
+  let t ← peek
+  if isSym ":" t then
+    bump
+    let lo ← value f
+    sym "]"
+    return ⟨hi, some lo⟩
+  else if isSym "]" t then
+    bump
+    return ⟨hi, none⟩
+  else unexpected t "`:` or `]`"
+
+/-!
+A member of the struct `s`, up to its `,` or `}`. With the word type `word`, each member states
+its bits: a field `f[hi:lo]: T`, or reserved bits `_[hi:lo]`. Without it, no member states bits.
+A member that breaks this rule is `S001` at its name (ADR 0057).
+-/
+def member (s : Ident) (word : Option TypeExpr) (f : Nat) : P Member := do
+  let n ← ident
+  let t ← peek
+  match word with
+  | none =>
+    if isSym "[" t then throw ⟨.S001, n.pos, rangeFieldText n.name s.name⟩
+    else return .field ⟨n, none, ← typeAnnotation f⟩
+  | some w =>
+    if isSym "[" t then
+      bump
+      let r ← bitRange f
+      if n.name == "_" then return .reserved n.pos r
+      else return .field ⟨n, some r, ← typeAnnotation f⟩
+    else throw ⟨.S001, n.pos, layoutFieldText s.name w.print n.name⟩
+
+/-! The members of the struct `s` after its `{`, up to `}`. A `,` can end the list. -/
+def members (s : Ident) (word : Option TypeExpr) : Nat → List Member → P (List Member)
   | 0, _ => exhausted
   | f + 1, acc => do
     if ← acceptSym "}" then return acc.reverse
-    let n ← ident
-    let acc := .field ⟨n, none, ← typeAnnotation f⟩ :: acc
+    let acc := (← member s word f) :: acc
     if ← acceptSym "}" then return acc.reverse
     listComma "}"
-    members f acc
+    members s word f acc
 
-/-! A struct. Without parentheses and with `()`, it has no parameters. -/
+/-!
+A struct. Without parentheses and with `()`, it has no parameters. A word type after `:` makes it
+a layout record (ADR 0057).
+-/
 def structItem (f : Nat) (start : Pos) : P Item := do
   kw "struct"
   let n ← ident
   let ps ← if ← acceptSym "(" then params f true [] else pure []
+  let w ← if ← acceptSym ":" then some <$> typeTop f else pure none
   sym "{"
-  return .struct start n ps none (← members f [])
+  return .struct start n ps w (← members n w f [])
 
 /-! The payload types of a variant after its `(`, up to `)`. A `,` can end the list. -/
 def payload : Nat → List TypeExpr → P (List TypeExpr)

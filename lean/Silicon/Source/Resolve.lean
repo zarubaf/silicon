@@ -460,6 +460,30 @@ structure StructField where
   ty : TypeExpr
   deriving Repr, BEq, Inhabited
 
+/-! A resolved bit range of a layout record: `lo` is `none` for the one bit `[i]` (ADR 0057). -/
+structure Range where
+  hi : Expr
+  lo : Option Expr
+  deriving Repr, BEq, Inhabited
+
+/-!
+A part of a layout record in declaration order: a field with its bit range, or reserved bits at
+the position of their `_` (ADR 0057).
+-/
+inductive Part where
+  | field (range : Range) (field : StructField)
+  | reserved (pos : Pos) (range : Range)
+  deriving Repr, BEq, Inhabited
+
+/-!
+The layout of a layout record: its word type and its parts. Its fields are the fields of the
+struct, in the same order.
+-/
+structure Layout where
+  word : TypeExpr
+  parts : List Part
+  deriving Repr, BEq, Inhabited
+
 /-!
 The key of an `extern module`: the string of its artifact key, the position of the string, and its
 extern entry in the map. A key without an entry fails in pass 3, so the evaluator sees each entry.
@@ -500,7 +524,8 @@ structure Variant where
 The resolved item. A `Ref.item` holds the index of an item in the resolved workspace. The `domains`
 of a module without a clause hold the one default domain `clock`. A struct has the `prelude`
 flag when it is a prelude struct (`preludeStructs`). An enum has its tag type and its variants.
-An `import` keeps its dependency and its import alias. A `pub` item is the item after `pub`: the
+A layout record has its `layout` (ADR 0057). An `import` keeps its dependency and its import
+alias. A `pub` item is the item after `pub`: the
 mark matters only to a path from another package, so the context of the walk holds it (`File`).
 An `extern module` is a module with its key (`ext`), because its body runs as a module body. A
 module has its resolved attachment (`attach`, slice 6a).
@@ -512,7 +537,7 @@ inductive Item where
   | module (pos : Pos) (name : Ident) (params : List Param) (domains : List Binder)
       (body : List Stmt) (ext : Option Key) (attach : Option Attach)
   | struct (pos : Pos) (name : Ident) (params : List Param) (fields : List StructField)
-      (prelude : Bool)
+      (layout : Option Layout) (prelude : Bool)
   | alias (pos : Pos) (name : Ident) (ty : TypeExpr)
   | enum (pos : Pos) (name : Ident) (tag : TypeExpr) (variants : List Variant)
   | «import» (pos : Pos) (dep name : Ident)
@@ -738,7 +763,8 @@ source position, so each of its forms has the position `0:0`. Its errors report 
 def response : Item :=
   let p : Pos := ⟨0, 0, 0⟩
   .struct p ⟨p, "ReadResponse"⟩ [⟨p, .comptime, ⟨⟨p, "T"⟩, 0⟩, .name p "Type" (.type .type)⟩]
-    [⟨⟨p, "data"⟩, .name p "T" (.local 0)⟩, ⟨⟨p, "valid"⟩, .name p "Bool" (.type .bool)⟩] true
+    [⟨⟨p, "data"⟩, .name p "T" (.local 0)⟩, ⟨⟨p, "valid"⟩, .name p "Bool" (.type .bool)⟩] none
+    true
 
 /-!
 A prelude struct of slice 4 (section 5.6) with the name `x` and the resolved fields `fs`. It has
@@ -746,7 +772,7 @@ no parameters. Each form has the position `0:0`.
 -/
 def preludeStruct4 (x : String) (fs : List (String × TypeExpr)) : Item :=
   let p : Pos := ⟨0, 0, 0⟩
-  .struct p ⟨p, x⟩ [] (fs.map fun (f, t) => ⟨⟨p, f⟩, t⟩) true
+  .struct p ⟨p, x⟩ [] (fs.map fun (f, t) => ⟨⟨p, f⟩, t⟩) none true
 
 /-!
 The prelude struct items in the order of section 5.6. They follow the user items, so `base` is
@@ -1725,19 +1751,35 @@ def param (p : Source.Param) : M Param := do
   let ty ← typeExpr p.ty
   return ⟨p.pos, p.mode, ← declare p.name, ty⟩
 
+/-! A bit range of a layout record: its bounds resolve as expressions, `hi` first. -/
+def bitRange (r : BitRange) : M Range := do
+  let hi ← expr r.hi
+  return ⟨hi, ← r.lo.mapM expr⟩
+
 /-!
-The fields of a struct. A field name is not a local, so the fields have their own table of
-names. A second field with one name is `S002` at its name.
+The members of a struct: its fields, and the parts of its layout when it has a word type `w`
+(ADR 0057). A field name is not a local, so the fields have their own table of names. A second
+field with one name is `S002` at its name. Reserved bits have no name. The word type resolves
+first. Then each member resolves in declaration order: its bit range, then the type of a field.
 -/
-def fields (fs : List Source.StructField) : M (List StructField) := do
+def members (w : Option Source.TypeExpr) (ms : List Source.Member) :
+    M (List StructField × Option Layout) := do
+  let word ← w.mapM typeExpr
   let mut seen : Std.TreeMap String Unit compare := {}
   let mut out : Array StructField := #[]
-  for f in fs do
-    if seen.contains f.name.name then
-      recordDup ⟨.S002, f.name.pos, s!"the field `{f.name.name}` is already declared"⟩
-    seen := seen.insert f.name.name ()
-    out := out.push ⟨f.name, ← typeExpr f.ty⟩
-  return out.toList
+  let mut parts : Array Part := #[]
+  for m in ms do
+    match m with
+    | .field f =>
+      if seen.contains f.name.name then
+        recordDup ⟨.S002, f.name.pos, s!"the field `{f.name.name}` is already declared"⟩
+      seen := seen.insert f.name.name ()
+      let r ← f.range.mapM bitRange
+      let g : StructField := ⟨f.name, ← typeExpr f.ty⟩
+      if let some r := r then parts := parts.push (.field r g)
+      out := out.push g
+    | .reserved p r => parts := parts.push (.reserved p (← bitRange r))
+  return (out.toList, word.map fun w => ⟨w, parts.toList⟩)
 
 /-!
 The variants of an enum. A variant name is not a local, so the variants have their own table of
@@ -1855,9 +1897,10 @@ def item : Source.Item → M Item
     return .fn p c n ps r (← bodyStmts b)
   | .module p n ps ds a b => moduleItem p n ps ds b none a
   | .extern p n ds kp k b => moduleItem p n [] ds b (some { pos := kp, key := k }) none
-  | .struct p n ps _ ms => body do
+  | .struct p n ps w ms => body do
     let ps ← ps.mapM param
-    return .struct p n ps (← fields (Member.fields ms)) false
+    let (fs, l) ← members w ms
+    return .struct p n ps fs l false
   | .alias p n t => return .alias p n (← typeExpr t)
   | .enum p n t vs => do
     let t ← typeExpr t

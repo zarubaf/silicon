@@ -18,7 +18,8 @@ at the name. These are the static positions:
 1. Each argument of an index: `T[e]` in a type and `b[e]` in an expression. Thus each argument
    of a struct specialization `P[e]`. Also the length `N` of an array type `[T; N]`, in a type
    and in an expression. Each bound of a bit range `b[hi:lo]` is one too (F82).
-2. The value of a `const` item, and the tag value of each variant of an `enum` item.
+2. The value of a `const` item, and the tag value of each variant of an `enum` item. Each bound
+   of a bit range of a layout record (ADR 0057).
 3. The condition of a `comptime if`, and both bounds of a `comptime for`.
 4. Each argument of an `instance`.
 5. The reset value of a `reg`, and the depth `N` of a `mem m: [T; N]`.
@@ -194,7 +195,7 @@ def sig (form : Option Resolve.Form) : Resolve.Item → Sig
   | .const .. => .const
   | .fn _ c _ ps _ _ => .fn c (ps.map (·.mode)).toArray form
   | .module _ _ ps _ _ _ _ => .module ps.length
-  | .struct _ _ ps fs _ => .struct ps.length fs.length
+  | .struct _ _ ps fs _ _ => .struct ps.length fs.length
   | .alias .. => .alias
   | .enum _ _ _ vs => .enum (vs.map (·.payload.length)).toArray
   | .«import» .. => .«import»
@@ -858,9 +859,15 @@ def item : Resolve.Item → M Unit
     if let some a := attach then
       for x in a.contract.args ++ a.proof.args do expr true x
     stmts (if ext.isSome then .extern else .module) b
-  | .struct _ _ _ _ true => pure ()
-  | .struct _ _ ps fs false => do
+  | .struct _ _ _ _ _ true => pure ()
+  | .struct _ _ ps fs l false => do
     for p in ps do typeExpr p.ty
+    if let some l := l then
+      typeExpr l.word
+      for q in l.parts do
+        let r := match q with | .field r _ | .reserved _ r => r
+        expr true r.hi
+        if let some lo := r.lo then expr true lo
     for f in fs do typeExpr f.ty
   | .alias _ _ ty => typeExpr ty
   | .enum _ _ t vs => do

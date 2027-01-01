@@ -486,7 +486,7 @@ mutual
   -/
   def spec (n : Nat) (p : Pos) (i : Nat) (xs : List Resolve.Expr) :
       M (Ty × Array (String × Ty)) := structural do
-    let some (.struct _ x ps fs pre) := (← read).items[i]?
+    let some (.struct _ x ps fs l pre) := (← read).items[i]?
       | fail .S007 p "a complete type takes no index"
     let args ← operands n xs noPart fun _ o => do
       match o.value with
@@ -494,7 +494,8 @@ mutual
       | v => do
         staticValue p "a comptime parameter" v
         return .static (← static p v)
-    specOf (fun t => typeExpr n t) p i x ps fs pre args
+    specOf (fun t => typeExpr n t) (fun e => do return (← need e (← eval n e)).value) p i x ps fs
+      l pre args
   termination_by (n + 1, 0)
 
   /--
