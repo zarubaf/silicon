@@ -588,7 +588,7 @@ impl Evaluator<'_> {
     /// A hardware `match` at `pos` with the scrutinee `d` of the type `t`, after the checks of
     /// its arms (section 5.4). These steps run:
     ///
-    /// 1. The selector leaf gets a mark when two or more arms are not `_`. The payload leaf of
+    /// 1. The selector leaf gets a mark when two or more patterns are not `_`. The payload leaf of
     ///    a hardware enum gets a mark when the binders of all arms have two or more leaves.
     /// 2. Each arm evaluates in source order under the guard `arm`, its binders first. The
     ///    results wait while the later arms evaluate.
@@ -797,7 +797,7 @@ impl Evaluator<'_> {
     ///    `(icmp eq sel k)`, or the `or` chain of the compares of a list. A select has
     ///    `u = L + 1` uses with an arm `_`, else `L`, with `L` the leaf count of the joined type.
     ///    At `u >= 2` it then gets a mark.
-    /// 5. The select of `_` is one node `rest` over the selects, charged `1 + n` before it
+    /// 5. The select of `_` is one node `rest` over the `k` arm selects, charged `1 + k` before it
     ///    exists. Then it gets a mark at `L >= 2`.
     /// 6. The walk over the arms (`arm_walk`), with one `onehot` node for each leaf
     ///    (`onehot_leaf`). A root of a scalar type gets no walk charge.
