@@ -4853,6 +4853,15 @@ def heldSrc : String :=
     "let a = [comptime for i in n..inc(n) { i }]; return a[0] + n; }"
 #guard out heldSrc "first()" == "(int 5)"
 #guard exact heldSrc "first()" 45
+-- A pass keeps the value of a `let mut` local at the end of the pass, also when a later pass changes
+-- it through a `mut` argument, and the change of the held local charges its size.
+def snapSrc : String :=
+  "fn set_first(mut a: [Int; 2], k: Int) -> Int { a[0] = k; return k; }\n" ++
+    "fn snapshots() -> Int { let mut a = [0, 0]; let s = [comptime for i in 0..3 { " ++
+    "if (set_first(a, i + 1) == i + 1) { a } else { a } }]; " ++
+    "return s[0][0] * 100 + s[1][0] * 10 + s[2][0]; }"
+#guard out snapSrc "snapshots()" == "(int 123)"
+#guard exact snapSrc "snapshots()" 226
 -- The core IR is the core IR of the literal of the same values.
 def comprMod (body : String) : String :=
   "struct R { f: UInt[4], g: Bool }\nfn keep(x: UInt[4]) -> UInt[4] {\n  reg r: UInt[4] = 0;\n" ++
