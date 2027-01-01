@@ -1,0 +1,11 @@
+// S021 of a generic layout at its specialization: `G[3]` overlaps at the bit 3.
+// TOP M()
+// expected-error S021 @+2
+// expected-message: the range of `b` starts at the bit 3, not at the bit 2 below `a`; write the fields from the high bit down
+struct G(comptime N: Nat): UInt[8] { a[7:N]: UInt[8 - N], b[N:0]: UInt[N + 1] }
+struct S { g: G[3] }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}

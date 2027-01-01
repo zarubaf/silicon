@@ -1,0 +1,10 @@
+// S013 "Layout range outside a word" (ADR 0057) at `lo` for `lo < 0`.
+// TOP M()
+// expected-error S013 @+2
+// expected-message: the range [0:-1] of `b` is outside the word `UInt[8]`
+struct S: UInt[8] { a[7:0]: UInt[8], b[0:-1]: UInt[2] }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}

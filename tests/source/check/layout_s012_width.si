@@ -1,0 +1,10 @@
+// S012 "Layout field width" (ADR 0057): `vs[2]` is the bit 2, one bit, as in ADR 0049.
+// TOP M()
+// expected-error S012 @+2
+// expected-message: the field `vs` has `2` bits, and its range [2:2] has `1` bits; give the field a type of `1` bits
+struct S: UInt[3] { vs[2]: UInt[2], _[1:0] }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}

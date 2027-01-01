@@ -1,0 +1,9 @@
+// A layout record (ADR 0057): a word type after the name, and the bits of each member, a field
+// `f[hi:lo]: T` or `f[i]: T`, or reserved bits `_[hi:lo]`. A bound is any outermost expression.
+// A struct without a word type keeps its fields, also a field named `_`.
+struct S: UInt[8] { a[7:4]: UInt[4], _[3:1], b[0]: Bool }
+struct R(comptime N: Nat): UInt[N + 1] { v[N]: Bool, id[N - 1:0]: UInt[N] }
+struct E: UInt[2] {}
+struct B: W { a[P { n: 7 }.n:if (c) { 4 } else { 0 }]: T, _[match (s) { _ => 3 }:a ## b], }
+struct F: UInt[1] { f[0:0]: Bool }
+struct U { _: Bool }

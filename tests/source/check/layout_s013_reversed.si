@@ -1,0 +1,10 @@
+// S013 "Reversed bit range" of ADR 0049 in a layout record, at `hi`.
+// TOP M()
+// expected-error S013 @+2
+// expected-message: the bit range [3:5] has its high bound below its low bound; write [5:3]
+struct S: UInt[8] { a[3:5]: UInt[3], _[3:0] }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}

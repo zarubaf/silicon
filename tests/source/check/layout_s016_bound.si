@@ -1,0 +1,14 @@
+// A bound makes no hardware: a helper that declares a register in a bound is `S016` under the
+// structural guard of a struct use, before any `S011` (ADR 0057).
+// TOP M()
+fn h() -> UInt[3] {
+    // expected-error S016 @+1
+    reg r: UInt[3] = 0;
+    return r;
+}
+struct S: UInt[8] { a[h():0]: UInt[8] }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}

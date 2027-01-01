@@ -1,0 +1,11 @@
+// S013 "Empty bit range" of ADR 0049: the generic layout of the ADR at `N = 0` gives `[-1:0]` at `N - 1`.
+// TOP M()
+// expected-error S013 @+2
+// expected-message: the bit range [-1:0] has no bits; a range has at least one bit, so guard the case with `comptime if`
+struct R(comptime N: Nat): UInt[N + 1] { valid[N]: Bool, id[N - 1:0]: UInt[N] }
+struct S { r: R[0] }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}

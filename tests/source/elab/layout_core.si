@@ -1,0 +1,23 @@
+// The core IR of a layout record (ADR 0057, section 7.4): a pack is one `concat` chain of the parts
+// in declaration order, with `(const k 0)` for each reserved range, also inside a nested layout. An
+// unpack is one `extract` of the range of each field.
+// TOP M()
+struct S: UInt[8] { a[7:4]: UInt[4], _[3:1], b[0]: Bool }
+struct In: UInt[4] { x[3:2]: UInt[2], _[1], y[0]: Bool }
+struct Out: UInt[8] { hi[7:4]: In, lo[3:0]: UInt[4] }
+module M() domains() {
+    input x: UInt[4];
+    input y: Bool;
+    input z: UInt[8];
+    input o: Out;
+    output w: UInt[8];
+    output v: S;
+    output n: UInt[8];
+    w := reinterpret(UInt[8], S { a: x, b: y });
+    v := reinterpret(S, z);
+    n := reinterpret(UInt[8], o);
+}
+// CHECK: (assign n (concat o$hi$x (concat (const 1 0) (concat o$hi$y o$lo))))
+// CHECK: (assign v$a (extract z 4 4))
+// CHECK-NEXT: (assign v$b (extract z 0 1))
+// CHECK-NEXT: (assign w (concat x (concat (const 3 0) y)))

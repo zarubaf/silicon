@@ -1,0 +1,10 @@
+// S021 "Layout range out of order" (ADR 0057): the first member starts below the bit `W - 1`.
+// TOP M()
+// expected-error S021 @+2
+// expected-message: the range of `b` starts at the bit 3, not at the bit 7 below `UInt[8]`; write the fields from the high bit down
+struct S: UInt[8] { b[3:0]: UInt[4], a[7:4]: UInt[4] }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}

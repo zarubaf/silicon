@@ -1,0 +1,23 @@
+// An enum payload of a layout record (ADR 0057): the payload holds the bits of the layout above the
+// tag, and a `match` binder reads each field at its range in the payload.
+// TOP M()
+struct S: UInt[8] { a[7:4]: UInt[4], _[3:1], b[0]: Bool }
+enum EP: UInt[1] { A(S) = 1, Z = 0 }
+module M() domains() {
+    input a: UInt[4];
+    input bb: Bool;
+    input sel: Bool;
+    input z: UInt[9];
+    output e: UInt[9];
+    output m: S;
+    let v = S { a: a, b: bb };
+    e := reinterpret(UInt[9], if (sel) { EP::A(v) } else { EP::Z });
+    m := match (reinterpret(EP, z)) {
+        EP::A(s) => s,
+        EP::Z => S(),
+    };
+}
+// STEP in=(a 0 bb false sel true z 0) out=(e 1 m.a 0 m.b false)
+// STEP in=(a 5 bb true sel true z 419) out=(e 163 m.a 13 m.b true)
+// STEP in=(a 15 bb false sel false z 255) out=(e 0 m.a 7 m.b true)
+// STEP in=(a 9 bb true sel true z 259) out=(e 291 m.a 8 m.b true)

@@ -1,0 +1,29 @@
+// A memory word of a layout record holds its `W` bits, also its reserved bits (ADR 0057, section 7.6).
+// The word is a nested layout, so the write data puts each field at its range, and the read data
+// reads it back. `raw` reads the same word as `UInt[8]` through a second memory that gets the
+// pack, so it shows the reserved bit 5 at 0.
+// TOP M()
+struct In: UInt[4] { x[3:2]: UInt[2], _[1], y[0]: Bool }
+struct Out: UInt[8] { hi[7:4]: In, lo[3:0]: UInt[4] }
+module M() {
+    input ra: UInt[1];
+    input wa: UInt[1];
+    input we: Bool;
+    input d: Out;
+    output q: Out;
+    output raw: UInt[8];
+    mem m: [Out; 2];
+    mem n: [UInt[8]; 2];
+    let r = m.read_port(ra, true);
+    let s = n.read_port(ra, true);
+    write_port(m, wa, d, we);
+    write_port(n, wa, reinterpret(UInt[8], d), we);
+    q := r.data;
+    raw := s.data;
+}
+// word 1 takes (x 3, y true, lo 9)
+// STEP in=(clock$0rst false d.hi.x 3 d.hi.y true d.lo 9 ra 0 wa 1 we true) out=(q.hi.x 0 q.hi.y false q.lo 0 raw 0)
+// read word 1; word 0 takes (x 1, y false, lo 6)
+// STEP in=(clock$0rst false d.hi.x 1 d.hi.y false d.lo 6 ra 1 wa 0 we true) out=(q.hi.x 0 q.hi.y false q.lo 0 raw 0)
+// STEP in=(clock$0rst false d.hi.x 0 d.hi.y false d.lo 0 ra 0 wa 0 we false) out=(q.hi.x 3 q.hi.y true q.lo 9 raw 217)
+// STEP in=(clock$0rst false d.hi.x 0 d.hi.y false d.lo 0 ra 0 wa 0 we false) out=(q.hi.x 1 q.hi.y false q.lo 6 raw 70)

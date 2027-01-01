@@ -1,0 +1,19 @@
+// A nested layout keeps its bits inside the range of its field (ADR 0057): `hi` holds `In` at the
+// bits 7 to 4, with its reserved bit 5 at 0. The pack equals the `##` of the parts.
+// TOP M()
+struct In: UInt[4] { x[3:2]: UInt[2], _[1], y[0]: Bool }
+struct Out: UInt[8] { hi[7:4]: In, lo[3:0]: UInt[4] }
+module M() domains() {
+    input o: Out;
+    input z: UInt[8];
+    output w: UInt[8];
+    output h: UInt[8];
+    output u: Out;
+    w := reinterpret(UInt[8], o);
+    h := o.hi.x ## UInt[1](0) ## o.hi.y ## o.lo;
+    u := reinterpret(Out, z);
+}
+// STEP in=(o.hi.x 0 o.hi.y false o.lo 0 z 0) out=(h 0 u.hi.x 0 u.hi.y false u.lo 0 w 0)
+// STEP in=(o.hi.x 3 o.hi.y true o.lo 15 z 255) out=(h 223 u.hi.x 3 u.hi.y true u.lo 15 w 223)
+// STEP in=(o.hi.x 2 o.hi.y false o.lo 5 z 150) out=(h 133 u.hi.x 2 u.hi.y true u.lo 6 w 133)
+// STEP in=(o.hi.x 1 o.hi.y true o.lo 10 z 42) out=(h 90 u.hi.x 0 u.hi.y false u.lo 10 w 90)

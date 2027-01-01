@@ -1,0 +1,10 @@
+// S021 "Layout range out of order" (ADR 0057) of a gap after reserved bits.
+// TOP M()
+// expected-error S021 @+2
+// expected-message: the range of `b` starts at the bit 1, not at the bit 2 below `_`; write the fields from the high bit down
+struct S: UInt[8] { a[7:4]: UInt[4], _[3], b[1:0]: UInt[2] }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}
