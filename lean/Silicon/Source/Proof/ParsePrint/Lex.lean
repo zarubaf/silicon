@@ -1256,30 +1256,69 @@ theorem Param.lexes {D : Nat} {static : Bool} (p : Param) (h : p.printable stati
   have := hc.append (Lexes.decl (D := D) h.1.2 h.2) (Starts.any _)
   simpa using this
 
+/-! The bounds of a bit range after its `[`, with its `]`. -/
+theorem BitRange.lexesIn {D : Nat} (r : BitRange) (h : r.printable = true) :
+    Lexes D .any ((r.hi.print 0).toList ++
+        (((r.lo.map fun l => ":" ++ l.print 0).getD "").toList ++ "]".toList))
+      (r.hi.toks 0 ++ (((r.lo.map fun l => .symbol ":" :: l.toks 0).getD []) ++
+        [.symbol "]"])) := by
+  obtain ⟨hi, lo⟩ := r
+  simp only [BitRange.printable, Bool.and_eq_true] at h
+  have he : Lexes D .any "]".toList [.symbol "]"] := Lexes.glue (by decide)
+  cases lo with
+  | none =>
+    have := (Expr.lexes hi h.1 0).append he (Starts.lit (by decide))
+    simpa using this
+  | some l =>
+    have hl : l.printable = true := by simpa using h.2
+    have hc : Lexes D (.sym ':') ":".toList [.symbol ":"] := Lexes.glue (by decide)
+    have hm := hc.append ((Expr.lexes l hl 0).append he (Starts.lit (by decide)))
+      ((starts_of_exprStart (by decide) (Expr.head l hl 0)).append _)
+    have := (Expr.lexes hi h.1 0).append hm (Starts.glue ":" (by decide) _)
+    simpa using this
+
 /-! A member of a struct on its own line, with a `,` at its end. -/
-theorem Lexes.member {D : Nat} (m : Member) (h : m.printable = true) :
+theorem Lexes.member {D : Nat} (b : Bool) (m : Member) (h : m.printable b = true) :
     Lexes D .any (Print.indent 1 ++ m.print ++ ",\n").toList m.toks := by
   have g : Lexes D .any ",\n".toList [.symbol ","] := Lexes.glue (by decide)
+  have gc : Lexes D .any ": ".toList [.symbol ":"] := Lexes.glue (by decide)
+  have ho : Lexes D .any "[".toList [.symbol "["] := Lexes.glue (by decide)
   cases m with
-  | reserved => simp [Member.printable] at h
+  | reserved p r =>
+    simp only [Member.printable, Bool.and_eq_true] at h
+    have hu : validName "_" = true := by decide
+    have := (Lexes.indent (D := D) 1).append ((Lexes.name (D := D) hu).append
+      ((ho.append (BitRange.lexesIn r h.2) (Starts.any _)).append g (Starts.any _))
+      (Starts.glue "[" (by decide) _)) (Starts.any _)
+    simpa [Member.print, Member.toks, BitRange.print, BitRange.toks] using this
   | field f =>
     obtain ⟨n, r, t⟩ := f
-    simp only [Member.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
-    obtain ⟨⟨hn, hr⟩, ht⟩ := h
-    subst hr
-    have := (Lexes.indent (D := D) 1).append ((Lexes.decl (D := D) hn ht).append g
-      (Starts.glue ",\n" (by decide) _)) (Starts.any _)
-    simpa [Member.print, Member.toks, StructField.print, StructField.toks] using this
+    simp only [Member.printable, Bool.and_eq_true] at h
+    obtain ⟨⟨hn, ht⟩, hr⟩ := h
+    cases r with
+    | none =>
+      have := (Lexes.indent (D := D) 1).append ((Lexes.decl (D := D) hn ht).append g
+        (Starts.glue ",\n" (by decide) _)) (Starts.any _)
+      simpa [Member.print, Member.toks, StructField.print, StructField.toks] using this
+    | some r =>
+      simp only [Bool.and_eq_true] at hr
+      have := (Lexes.indent (D := D) 1).append ((Lexes.name (D := D) hn).append
+        ((ho.append (BitRange.lexesIn r hr.2) (Starts.any _)).append (gc.append
+          ((TypeExpr.lexes t ht).append g (Starts.glue ",\n" (by decide) _)) (Starts.any _))
+          (Starts.any _)) (Starts.glue "[" (by decide) _)) (Starts.any _)
+      simpa [Member.print, Member.toks, StructField.print, StructField.toks, BitRange.print,
+        BitRange.toks] using this
 
 /-! The members of a struct, each on its own line and with a `,` at its end. -/
-theorem Lexes.members {D : Nat} (ms : List Member) (h : ms.all Member.printable = true) :
+theorem Lexes.members {D : Nat} (b : Bool) (ms : List Member)
+    (h : ms.all (Member.printable b) = true) :
     Lexes D .any (String.join (ms.map fun m => Print.indent 1 ++ m.print ++ ",\n")).toList
       (ms.flatMap Member.toks) := by
   induction ms with
   | nil => exact Lexes.nil
   | cons x xs ih =>
     simp only [List.all_cons, Bool.and_eq_true] at h
-    have := (Lexes.member (D := D) x h.1).append (ih h.2) (Starts.any _)
+    have := (Lexes.member (D := D) b x h.1).append (ih h.2) (Starts.any _)
     simpa using this
 
 /-! A variant of an enum on its own line, with a `,` at its end. -/
@@ -1397,9 +1436,8 @@ theorem Item.lexes {D : Nat} (i : Item) (h : i.printable = true) :
       (Starts.any _)
     simpa using this
   | struct p n ps w ms =>
-    simp only [Item.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    simp only [Item.printable, Bool.and_eq_true] at h
     obtain ⟨⟨⟨hn, hp⟩, hw⟩, hfs⟩ := h
-    subst hw
     rw [Item.print, Item.toks]
     have g : Lexes D .any "struct ".toList [.keyword "struct"] := Lexes.glue (by decide)
     have hb : Lexes D .any (if ms.isEmpty then "{}"
@@ -1411,13 +1449,30 @@ theorem Item.lexes {D : Nat} (i : Item) (h : i.printable = true) :
       | cons x xs =>
         have g1 : Lexes D .any "{\n".toList [.symbol "{"] := Lexes.glue (by decide)
         have g2 : Lexes D .any "}".toList [.symbol "}"] := Lexes.glue (by decide)
-        have := g1.append ((Lexes.members (x :: xs) hfs).append g2 (Starts.any _)) (Starts.any _)
+        have := g1.append ((Lexes.members _ (x :: xs) hfs).append g2 (Starts.any _))
+          (Starts.any _)
         simpa using this
-    have tail := sp.append (hb.append nl (Starts.any _)) (Starts.any _)
+    have hwd : Lexes D .any ((w.map fun w => ": " ++ w.print).getD "" ++ " ").toList
+        ((w.map fun w => .symbol ":" :: w.toks).getD []) := by
+      cases w with
+      | none => simpa using sp
+      | some w =>
+        have gc : Lexes D .any ": ".toList [.symbol ":"] := Lexes.glue (by decide)
+        have := gc.append ((TypeExpr.lexes w (by simpa using hw)).append sp
+          (Starts.glue " " (by decide) _)) (Starts.any _)
+        simpa using this
+    have hs : ∀ rest, Starts .sep
+        (((w.map fun w => ": " ++ w.print).getD "" ++ " ").toList ++ rest) := by
+      intro rest
+      cases w with
+      | none => simpa using Starts.glue (f := .sep) " " (by decide) rest
+      | some w =>
+        simpa [List.append_assoc] using
+          Starts.glue (f := .sep) ": " (by decide) ((w.print ++ " ").toList ++ rest)
+    have tail := hwd.append (hb.append nl (Starts.any _)) (Starts.any _)
     cases ps with
     | nil =>
-      have := g.append ((Lexes.name hn).append tail (Starts.glue " " (by decide) _))
-        (Starts.any _)
+      have := g.append ((Lexes.name hn).append tail (hs _)) (Starts.any _)
       simpa using this
     | cons q qs =>
       have gc : Lexes D .any ")".toList [.symbol ")"] := Lexes.glue (by decide)

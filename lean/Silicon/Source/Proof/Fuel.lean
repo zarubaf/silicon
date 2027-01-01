@@ -1039,7 +1039,7 @@ theorem constant_f (p : Pos) (x : String) (i : Nat) {b b' : M (Value × Ty)}
   unfold constant; follows [h, setConst_f, nested_f, inFrame_f, structural_f]
 
 theorem specialize_f (p : Pos) (x : String) (i : Nat) (o : Origin) (args : List Value)
-    {f g : M (List (String × Ty))} (h : Follows cap f g) :
+    {f g : M (List (String × Ty) × Option (Nat × List Span))} (h : Follows cap f g) :
     Follows cap (specialize p x i o args f) (specialize p x i o args g) := by
   unfold specialize; follows [h, bounded_f, sums_f]
 
@@ -1136,12 +1136,34 @@ theorem bindParams_f {ty ty' : Resolve.TypeExpr → M Ty} (h : ∀ t, Follows ca
   unfold bindParams
   follows [h, staticHandle_f, conform_f, static_f, staticAt_f, bindLocal_f]
 
+theorem fieldTy_f {ty ty' : Resolve.TypeExpr → M Ty} (h : ∀ t, Follows cap (ty t) (ty' t))
+    (st : Ty) (f : Resolve.StructField) : Follows cap (fieldTy ty st f) (fieldTy ty' st f) := by
+  unfold fieldTy; follows [h, notInside_f]
+
+theorem layoutRange_f {ev ev' : Resolve.Expr → M Val} (he : ∀ e, Follows cap (ev e) (ev' e))
+    (w : Nat) (next : Int) (prev x : String) (r : Resolve.Range) :
+    Follows cap (layoutRange ev w next prev x r) (layoutRange ev' w next prev x r) := by
+  unfold layoutRange; follows [he, static_f, indexOf_f]
+
+theorem layoutField_f {ty ty' : Resolve.TypeExpr → M Ty} (h : ∀ t, Follows cap (ty t) (ty' t))
+    (st : Ty) (f : Resolve.StructField) (hv lv : Int) (k : Nat) :
+    Follows cap (layoutField ty st f hv lv k) (layoutField ty' st f hv lv k) := by
+  unfold layoutField; follows [fieldTy_f h]
+
+theorem layoutOf_f {ty ty' : Resolve.TypeExpr → M Ty} (h : ∀ t, Follows cap (ty t) (ty' t))
+    {ev ev' : Resolve.Expr → M Val} (he : ∀ e, Follows cap (ev e) (ev' e)) (st : Ty)
+    (s : String) (l : Resolve.Layout) :
+    Follows cap (layoutOf ty ev st s l) (layoutOf ty' ev' st s l) := by
+  unfold layoutOf; follows [h, layoutRange_f he, layoutField_f h]
+
 theorem specOf_f {ty ty' : Resolve.TypeExpr → M Ty} (h : ∀ t, Follows cap (ty t) (ty' t))
+    {ev ev' : Resolve.Expr → M Val} (he : ∀ e, Follows cap (ev e) (ev' e))
     (p : Pos) (i : Nat) (x : Ident) (ps : List Resolve.Param) (fs : List Resolve.StructField)
-    (pre : Bool) (args : List Val) :
-    Follows cap (specOf ty p i x ps fs pre args) (specOf ty' p i x ps fs pre args) := by
+    (l : Option Resolve.Layout) (pre : Bool) (args : List Val) :
+    Follows cap (specOf ty ev p i x ps fs l pre args) (specOf ty' ev' p i x ps fs l pre args) := by
   unfold specOf
-  follows [h, bindParams_f h, specialize_f, nested_f, inFrame_f, atUse_f, notInside_f]
+  follows [h, bindParams_f h, specialize_f, nested_f, inFrame_f, atUse_f, fieldTy_f h,
+    layoutOf_f h he]
 
 theorem arguments_f {ev ev' : Resolve.Expr → M (Option Out)} {ty ty' : Resolve.TypeExpr → M Ty}
     (he : ∀ e, Follows cap (ev e) (ev' e)) (ht : ∀ t, Follows cap (ty t) (ty' t)) (p : Pos)
@@ -1160,7 +1182,7 @@ theorem instanceTy_f {ev ev' : Resolve.Expr → M (Option Out)} {ty ty' : Resolv
 
 theorem responseTy_f {ty ty' : Resolve.TypeExpr → M Ty} (h : ∀ t, Follows cap (ty t) (ty' t))
     (p : Pos) (t : Ty) : Follows cap (responseTy ty p t) (responseTy ty' p t) := by
-  unfold responseTy; follows [specOf_f h]
+  unfold responseTy; follows [specOf_f h (fun _ => Follows.pure _)]
 
 theorem setEnum_f (i : Nat) (e : EnumState) : Follows cap (setEnum i e) (setEnum i e) := by
   unfold setEnum; follows
@@ -1392,7 +1414,8 @@ theorem spec_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (ht : ∀ t, Follows m (typeExpr k t) (typeExpr m t)) (p : Pos) (i : Nat)
     (xs : List Resolve.Expr) : Follows m (spec k p i xs) (spec m p i xs) := by
   rw [spec.eq_def k, spec.eq_def m]
-  follows [operands_f he, need_f, staticValue_f, static_f, specOf_f ht, structural_f]
+  follows [operands_f he, need_f, staticValue_f, static_f,
+    specOf_f ht (fun e => by follows [he, need_f]), structural_f]
 
 theorem enumUse_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (ht : ∀ t, Follows m (typeExpr k t) (typeExpr m t)) (p : Pos) (i : Nat) :

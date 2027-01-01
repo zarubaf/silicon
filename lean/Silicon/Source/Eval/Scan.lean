@@ -151,10 +151,16 @@ def scanItem (it : Resolve.Item) : Scan :=
       for d in ds do scanBinder d
       if let some a := a then
         for x in a.contract.args ++ a.proof.args do scanExpr x
-    | .struct _ _ ps fs _ => do
+    | .struct _ _ ps fs l _ => do
       for q in ps do
         scanBinder q.name
         scanType q.ty
+      if let some l := l then
+        scanType l.word
+        for q in l.parts do
+          let r := match q with | .field r _ | .reserved _ r => r
+          scanExpr r.hi
+          if let some lo := r.lo then scanExpr lo
       for f in fs do scanType f.ty
     | .const .. | .alias .. | .enum .. | .«import» .. => pure ()
   (go.run {}).2
@@ -225,7 +231,7 @@ def symbols (items : Array Resolve.Item) (scans rests : Array Scan) : Syms := Id
   let mut members := #[]
   for it in items do
     let mut ms : Std.TreeMap Nat Nat compare := {}
-    if let .struct _ _ _ fs _ := it then
+    if let .struct _ _ _ fs _ _ := it then
       for (f, j) in fs.zipIdx do
         let (t, k) := intern table f.name.name
         table := t

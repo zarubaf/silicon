@@ -91,6 +91,17 @@ structure Meta where
   handles : Bool
   deriving Repr, DecidableEq, BEq, Inhabited
 
+/-!
+A part of a layout record in declaration order (ADR 0057): its low bit `lo` and its width. A part
+is a field, or reserved bits. A field has the width of its type. Reserved bits have no leaf, and
+they are 0 in the bits of a value.
+-/
+structure Span where
+  lo : Nat
+  width : Nat
+  reserved : Bool
+  deriving Repr, DecidableEq, BEq, Inhabited
+
 mutual
   /--
   A type as a static value. Its forms are the scalar types of slice 1 with a static width and
@@ -129,12 +140,14 @@ mutual
   /--
   The origin of a struct type (section 5.6): a struct item (`user`), a prelude struct
   (`prelude`), or a generated record type of `@Struct` (`gen`). The origin `gen` holds the name
-  and the type of each field, in order.
+  and the type of each field, in order. A struct item with a word type has the origin `layout`
+  with its parts (ADR 0057).
   -/
   inductive Origin where
     | user
     | prelude
     | gen (fields : List (String × Ty))
+    | layout (spans : List Span)
 
   /-- A parameter type of a function type, with its `mut` mark. -/
   inductive TyParam where
@@ -201,6 +214,7 @@ mutual
   def Origin.beq : Origin → Origin → Bool
     | .user, .user | .prelude, .prelude => true
     | .gen fs, .gen gs => Origin.beqs fs gs
+    | .layout a, .layout b => decide (a = b)
     | _, _ => false
 
   def Origin.beqs : List (String × Ty) → List (String × Ty) → Bool
@@ -285,7 +299,7 @@ mutual
       exact ⟨⟨h.1.1, Ty.eq_of_beq _ _ h.1.2⟩, TyParam.eqs_of_beqs _ _ h.2⟩
 
   theorem Origin.eq_of_beq : ∀ a b : Origin, a.beq b = true → a = b
-    | .user, b, h | .prelude, b, h => by cases b <;> simp_all [Origin.beq]
+    | .user, b, h | .prelude, b, h | .layout _, b, h => by cases b <;> simp_all [Origin.beq]
     | .gen fs, b, h => by
       cases b <;> simp [Origin.beq] at h ⊢
       exact Origin.eqs_of_beqs _ _ h
@@ -354,7 +368,7 @@ mutual
     | .mk _ t :: ps => by simp [TyParam.beqs, Ty.beq_self t, TyParam.beqs_self ps]
 
   theorem Origin.beq_self : ∀ o : Origin, o.beq o = true
-    | .user | .prelude => by simp [Origin.beq]
+    | .user | .prelude | .layout _ => by simp [Origin.beq]
     | .gen fs => by simp [Origin.beq, Origin.beqs_self fs]
 
   theorem Origin.beqs_self : ∀ fs : List (String × Ty), Origin.beqs fs fs = true
@@ -670,7 +684,7 @@ mutual
     | .type => "type"
     | .array t n => Print.node "array" [t.serialize ids, toString n]
     | .tuple ⟨ts⟩ => Print.node "tuple" [Print.list (Ty.serializeAll ids ts)]
-    | .struct _ i ⟨xs⟩ _ .user =>
+    | .struct _ i ⟨xs⟩ _ .user | .struct _ i ⟨xs⟩ _ (.layout _) =>
       Print.node "struct" (itemToken ids i ++ [Print.list (Value.serializeAll ids xs)])
     | .struct _ i ⟨xs⟩ _ .prelude =>
       Print.node "struct"

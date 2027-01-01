@@ -418,10 +418,20 @@ def Attachment.printable (a : Attachment) : Bool :=
     a.proofQuals.length ≤ 2 && a.proofQuals.all (validName ·.name) && validName a.proof.name &&
     Expr.printableAll a.proofArgs
 
-/-! A member that the parser can give: a field without a bit range. -/
-def Member.printable : Member → Bool
-  | .field f => validName f.name.name && f.range.isNone && f.ty.printable
-  | .reserved .. => false
+/-! A bit range with printable bounds. -/
+def BitRange.printable (r : BitRange) : Bool := r.hi.printable && r.lo.all Expr.printable
+
+/-!
+A member that the parser can give in a struct with a word type (`layout`) or without one (ADR
+0057). In a layout record each member states its bits, and a field is not named `_`, because the
+parser reads `_[` as reserved bits. Without a word type, no member states bits.
+-/
+def Member.printable (layout : Bool) : Member → Bool
+  | .field f => validName f.name.name && f.ty.printable &&
+    match f.range with
+    | none => !layout
+    | some r => layout && f.name.name != "_" && r.printable
+  | .reserved _ r => layout && r.printable
 
 def Item.printable : Item → Bool
   | .const _ n ty v => validName n.name && ty.printable && v.printable
@@ -433,8 +443,8 @@ def Item.printable : Item → Bool
   | .extern _ n ds _ k b => validName n.name
       && ds.all (fun ds => ds.all (validName ·.name))
       && k.toList.all printableChar && Stmt.printableAll b && (Parse.externPorts b).isNone
-  | .struct _ n ps w ms => validName n.name && ps.all (Param.printable true) && w.isNone
-      && ms.all Member.printable
+  | .struct _ n ps w ms => validName n.name && ps.all (Param.printable true)
+      && w.all TypeExpr.printable && ms.all (Member.printable w.isSome)
   | .alias _ n ty => validName n.name && ty.printable
   | .enum _ n ty vs => validName n.name && ty.printable && vs.all Variant.printable
   | .«import» _ d n => validName d.name && validName n.name
@@ -1133,7 +1143,12 @@ mutual
       cases hs : Parse.externPort s <;> cases hs' : Parse.externPort s.erase <;> simp_all
 end
 
-@[simp] theorem Member.printable_erase (m : Member) : m.erase.printable = m.printable := by
+@[simp] theorem BitRange.printable_erase (r : BitRange) : r.erase.printable = r.printable := by
+  obtain ⟨h, l⟩ := r
+  cases l <;> simp [BitRange.erase, BitRange.printable]
+
+@[simp] theorem Member.printable_erase (b : Bool) (m : Member) :
+    m.erase.printable b = m.printable b := by
   cases m with
   | field f =>
     obtain ⟨n, r, t⟩ := f
@@ -1149,6 +1164,8 @@ end
     cases ds <;> simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map,
       Function.comp_def, Stmt.externPorts_erase b]
   | pub _ i ih => simp [Item.erase, Item.printable, ih]
+  | struct _ _ _ w _ =>
+    cases w <;> simp [Item.erase, Item.printable, List.all_map, Function.comp_def]
   | _ =>
     simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map, Function.comp_def]
 
