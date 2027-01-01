@@ -18,6 +18,11 @@
 //! `same-clock` line must share the net of its clock pin, a constant pin
 //! reads its constant, and each other output pin of one side has its own
 //! free value on its side.
+//!
+//! The map of a proof can name the proofs of its own children. The claim of
+//! a proof has the same form at each depth, so the rule of the parent does
+//! not change. The parent reads the paths of each child from the flat text of
+//! the instance, with each level below it, not from the proof.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -60,6 +65,9 @@ pub struct Proof {
     /// The ports of one side of each side, with their lines (the design,
     /// section 4.16).
     pub solos: [Vec<Lone>; 2],
+    /// The names of the proofs of the children of the map of the pair. The
+    /// result line gives the record of each one, so the digest covers them.
+    pub proofs: Vec<String>,
 }
 
 /// The pins `pins` as a set.
@@ -212,6 +220,11 @@ impl Proof {
                 late.join(", ")
             );
         }
+        // The claim of the proof rests on these proofs (the design, section 4.15).
+        if !self.proofs.is_empty() {
+            let names: Vec<String> = self.proofs.iter().map(|n| format!("`{n}`")).collect();
+            let _ = write!(text, ", on the child proofs: [{}]", names.join(", "));
+        }
         text.push(')');
         text
     }
@@ -257,6 +270,7 @@ mod tests {
             late: vec!["o".to_owned()],
             unpaired: [1, 0],
             solos: Default::default(),
+            proofs: Vec::new(),
         }
     }
 
@@ -333,6 +347,20 @@ mod tests {
             shown.ends_with(", power-on pairs: 2, the bits with no line: 0/0)"),
             "{shown}"
         );
+    }
+
+    #[test]
+    fn the_line_names_the_proofs_below_a_proof() {
+        let mut nested = proof();
+        nested.proofs = vec!["g".to_owned(), "h".to_owned()];
+        let shown = nested.shown(["u", "u"]);
+        assert!(
+            shown.ends_with(
+                ", compared after the reset only: [`o`], on the child proofs: [`g`, `h`])"
+            ),
+            "{shown}"
+        );
+        assert!(!proof().shown(["u", "u"]).contains("child proofs"));
     }
 
     #[test]
