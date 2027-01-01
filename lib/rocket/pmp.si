@@ -94,7 +94,7 @@ pub module PMPChecker(comptime N: Nat) domains() {
     // Upstream compares `prv > PRV.S`, so the reserved level acts as machine mode.
     let machine = match (prv) {
         isa::Privilege::User | isa::Privilege::Supervisor => false,
-        _ => true,
+        isa::Privilege::Reserved | isa::Privilege::Machine => true,
     };
     // The element `N` is the result when no entry matches.
     let mut hits = [Bool; N + 1]();
