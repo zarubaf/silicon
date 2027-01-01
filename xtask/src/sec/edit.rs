@@ -58,17 +58,28 @@ pub(crate) fn apply(root: &Path, edits: &[Edit], copy: &Path) -> Result<PathBuf>
     copied(root, copy)?;
     for edit in edits {
         let path = copy.join(&edit.file);
-        let name = edit.file.display();
-        let text = std::fs::read_to_string(&path)
-            .with_context(|| format!("the edit of `{name}`: no such file in the root"))?;
-        let count = text.matches(&edit.find).count();
-        ensure!(
-            count == 1,
-            "the edit of `{name}`: its `find` occurs {count} times, not once"
-        );
-        std::fs::write(&path, text.replacen(&edit.find, &edit.replace, 1))?;
+        std::fs::write(&path, edited(&read(copy, edit)?, edit)?)?;
     }
     Ok(PathBuf::from(format!("{}/", copy.display())))
+}
+
+/// The text of the file of `edit` in the root directory `root`.
+fn read(root: &Path, edit: &Edit) -> Result<String> {
+    let name = edit.file.display();
+    std::fs::read_to_string(root.join(&edit.file))
+        .with_context(|| format!("the edit of `{name}`: no such file in the root"))
+}
+
+/// The text `text` of the file of `edit` with the edit. A text `find` that
+/// does not occur once is an error.
+fn edited(text: &str, edit: &Edit) -> Result<String> {
+    let count = text.matches(&edit.find).count();
+    ensure!(
+        count == 1,
+        "the edit of `{}`: its `find` occurs {count} times, not once",
+        edit.file.display()
+    );
+    Ok(text.replacen(&edit.find, &edit.replace, 1))
 }
 
 /// Copies the directory `from` into the new directory `to`, with each
