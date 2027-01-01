@@ -1112,10 +1112,13 @@ The map pairs each word of the memory with its slot and the flag of a full queue
 > The first clock pin of such a child gets the first clock of the parent on each side, with no cell between.
 > Fourth, in cycle 0 of the parent, each output of the key `after_reset` of the proof has its own free value on each side.
 > Fifth, the check of a cycle reads the paths of both texts.
-> The tool refuses a proof whose map names a proof of a child.
+> The map of a proof can name the proofs of its own children, at each depth.
+> The run of a proof runs the proofs of its map first.
+> The tool refuses a proof of a pair whose run waits for that proof, because then the proofs are a cycle.
 > It also refuses a proof with a reset that acts on 0 on one side only.
 > The result line names each stand-in of a proof with the pair of the proof and a short digest of its record.
 > It also gives the claim of the proof: its mode, its number of power-on pairs, its bits with no line, and its key `after_reset`.
+> For a proof whose map names proofs, it also names those proofs.
 > The reading of a side refuses an `inout` pin of a child, because the miter gives each pin that is no input a free value (`proof_inout`).
 
 A port of the Chipyard reference proves leaf modules one by one.
@@ -1149,15 +1152,19 @@ The tool runs the pair of the proof in the run of the parent, with the same tool
 Thus no record outlives its run, and no record file can be stale or forged.
 The version of the tool is the version of the run.
 A proof of an older text of the child, or of another child, has another text, so the tool refuses it (`proof_one_stale` and `proof_seq_swap`).
-A run keeps the result of each pair, so a proof that two parents name runs once.
-A proof that names a proof of its own child would make the runs recursive, so the tool refuses it (`proof_nest`).
+A run keeps the result of each pair, so a proof that two parents name runs once (`nest_diamond`).
+The result line of a proof holds the digest of each proof of its map.
+Thus the digest of a proof names the records of the whole tree below it.
+A proof that names itself, directly or through other proofs, would make the runs recursive with no end.
+The tool keeps the pairs whose runs wait for a proof, and it refuses a proof of such a pair before its run (`nest_self`, `nest_ring_a`).
+Such a proof could never pass, because a text cannot hold itself.
 
 #### The claim of a proof
 
 The pair of the proof proves the claim of section 4.1, with the key `after_reset` (section 4.14).
 Take each input sequence of the child with equal pins on the two sides.
 The reset is at its active level in cycle 0 of the child.
-Take each pair of power-on states that the lines of the proof permit.
+Take each pair of power-on states that the lines of the proof permit, with the lines of each proof below it.
 Then each output pin of the child is equal on the two sides in each step from step 0 on.
 An output of the key `after_reset` is equal from the first step after cycle 0.
 A proof with no reset has no assumption on an input, so its claim holds for each input sequence.
@@ -1216,6 +1223,48 @@ These cases show the order in one cycle:
   The engine proves the input of A equal, and the proof of A makes its output equal.
   The next value of `f` reads that output, and the engine proves the two next values equal, so fact 1 holds for cycle `t + 1` (`proof_loop`).
 
+#### A proof with proofs below it
+
+A proof whose map names child proofs proves the same claim as a flat proof of its two texts.
+Thus the rule of the parent does not change with the depth of the proof of a child.
+The argument is an induction over the depth of the tree of proofs.
+A proof with no child proof has depth 1, and the soundness argument above gives its claim.
+Take a proof `Q` of depth `d`.
+Each proof of its map has a smaller depth, so it has the claim by the hypothesis of the induction.
+The argument above then applies to `Q` with no change.
+It uses three facts of each child: the claim of its proof, the paths of its two texts, and the real values of its pins.
+It does not use how the proof of the child was found.
+Thus `Q` has the claim of depth `d`.
+
+The free values of the stand-ins only add traces to the miter of `Q`.
+Thus a composed `PASS` is not weaker than a flat `PASS`.
+A composed proof can only give more false `FAIL` results.
+The power-on relation of the claim is the union of the lines of the tree.
+The union is one to one, because the lines of each level name no register of its stand-ins (section 4.13).
+The bits with no line of a level count the registers of that level only, and the result line of each proof gives its count.
+
+Each obligation of this section holds at each level:
+
+- **The proof passes.**
+  The run of `Q` runs each proof of its map first.
+  A proof with no `PASS` at any depth makes the level above it fail with no engine.
+  Thus no level above it has a `PASS` (`nest_fail_t`, `nest_unknown`).
+- **The text.**
+  The parent reads the module of the instance with each level below it flattened into it.
+  The tool reads the top of each side of the proof from the hierarchy before the proof removes its own stand-ins.
+  Thus both texts hold the text of each grandchild, and the check of the text is transitive (`nest_p_mutant_g`, `nest_t_mutant_g`).
+- **The paths.**
+  The parent reads the paths of a child from the flat text of the instance, grandchildren included.
+  It never reads the miter of the proof, so a stand-in of the proof hides no path from the parent.
+  A loop that closes only through a grandchild is thus a cycle of the union graph (`nest_loop_p`, `nest_loop_t`, `nest_loop_cross`).
+  The proof needs no export of its paths.
+- **The ties and the constants.**
+  The parent asserts each tie of `Q`, and the run of `Q` asserts each tie of a proof of its map (`nest_tie_p`).
+  A constant of `Q` holds in each real trace by the claim of `Q`.
+- **The reset.**
+  Each level checks that the first clock pin of its child is its own first clock.
+  Thus cycle 0 of each level is cycle 0 of the top, and each level proves the reset of its children there (`nest_reset_late`, `nest_reset_top`).
+
 #### The parts of the rule
 
 - **The reset of the child.**
@@ -1269,7 +1318,7 @@ None of them can make two different designs pass.
   A text that reads an input with no effect on the output, such as `i > 1'b1` for one bit, still has the path.
   The union graph can then have a cycle that no real design has (`proof_cycle`).
 - **The refusals of the rule.**
-  A child with a reset on another clock, a proof of a proof, and two levels of the reset are not in this version.
+  A child with a reset on another clock and two levels of the reset are not in this version.
 
 #### Attack pairs
 
@@ -1289,15 +1338,30 @@ Each pair gave the same verdict in both modes: one step in each cycle, and steps
 | `proof_cycle` | A path from the input to the output in the reference text only, and a loop through the parent | Refused |
 | `proof_count` | The child has state with no line that reaches the output after three cycles, so its proof fails. | Refused |
 | `proof_two_other` | A child with a reset on the second clock of the parent | Refused |
-| `proof_nest` | The proof of the child names a proof of its own child. | Refused |
-| `proof_*_mutant`, `proof_seq_before`, `proof_seq_between`, `proof_seq_after` | A mutant of the logic or a register of a parent | `FAIL` |
+| `nest_loop_p`, `nest_loop_t` | A loop through the parent that closes only through the leaf two or three levels below it | Refused |
+| `nest_loop_cross` | A loop across two nested children, each with its path through its own leaf | Refused |
+| `nest_p_mutant_q`, `nest_p_mutant_g`, `nest_t_mutant_p`, `nest_t_mutant_q`, `nest_t_mutant_g` | A mutant one, two, or three levels below the top, with the proofs of the correct texts | Refused |
+| `nest_fail_t` | A proof of depth 3 whose lowest proof fails | Refused |
+| `nest_unknown` | A proof of depth 2 whose lowest proof gives `UNKNOWN` | Refused |
+| `nest_tie_p` | The child does not drive the tie of the proof of the grandchild. | Refused: the proof of the child fails on the tie |
+| `nest_reset_late` | The child delays the reset of the grandchild. | Refused: the proof of the child fails on the reset pin |
+| `nest_reset_top` | The parent delays the reset of a nested child. | `FAIL` in cycle 0, on the reset pin |
+| `nest_diamond_mutant` | Two instances with one nested proof, and the second instance has a mutant leaf | Refused |
+| `nest_self`, `nest_ring_a`, `nest_ring_b` | A proof that names itself, and two proofs that name each other | Refused |
+| `proof_*_mutant`, `proof_seq_before`, `proof_seq_between`, `proof_seq_after`, `nest_p_mutant_p`, `nest_t_mutant_t` | A mutant of the logic or a register of a parent | `FAIL` |
 | `proof_seq_child`, `proof_loop_child`, `proof_two_child` | The subject has the mutant child, and the line names its proof. | Refused |
 
 These pairs are correct, and each passes: `proof_one`, `proof_seq`, `proof_loop`, `proof_two`, `proof_ports`, `proof_keep`, `proof_mode`, and `proof_window_gated`.
+The pairs `proof_nest`, `nest_p`, `nest_tie_p_ok`, and `nest_diamond` pass with a proof of depth 2, and `nest_t` passes with a proof of depth 3.
+Their flat forms `nest_p_flat` and `nest_t_flat` pass too, and the flat forms of the mutants fail.
 `proof_two` runs in steps for its two clocks, and its child has a proof in cycles.
 `proof_mode` runs in cycles, and its child has a proof in steps.
 The pairs `proven_*` are the proofs of the children.
 `proven_acc_bad` and `proven_count` fail, and each other pair passes.
+The pairs `nest_g`, `nest_q`, `nest_loop_g`, `nest_loop_q`, `nest_loop_m`, `nest_tie_g`, and `nest_tie_q_ok` are the proofs of the nested children, and each passes.
+`nest_fail_g`, `nest_tie_q`, and `nest_reset_q` fail with a counterexample.
+`nest_fail_q` and `nest_slow_q` fail with no engine, and `nest_slow_g` gives `UNKNOWN`.
+Each pair `nest_*` gave the same verdict in both modes.
 
 #### Evidence
 
@@ -1321,6 +1385,27 @@ The reference expander has three cells `$shiftx`, so a stand-in of one text is a
 Each pair gave the same verdict in steps with a scratch switch.
 The tool runs the proof once in a run, so each parent with the stand-in then costs 1.1 s.
 The stand-in gives no gain on this small parent, and its use is a parent with large children, such as `Rocket`.
+
+A scratch run on 2027-01-01 put the pair `library` of `tests/sec/chipyard/` one level deeper.
+A wrapper with the ports of `Rocket` holds the instance `core` on each side.
+The pair of the wrapper names `library` as the proof of `core`, and `library` names the proofs of the five children of the core.
+The form of depth 1 names the five proofs by the paths `core.ibuf` and so on, with the registers of the core as `core.*` lines.
+The times are from one host, and each proof of a child ran once before them.
+
+| Pair | Result | Time |
+| -- | -- | -- |
+| `library`, the core with five proofs | `PASS` by `abc pdr` | 24.3 s |
+| The wrapper, depth 2 | `PASS` | 3.4 s |
+| The wrapper, depth 1 | `PASS` by `abc pdr` | 22.5 s |
+| A mutant of an output of the subject wrapper, depth 2 | `FAIL` in cycle 0, on that output | 2.5 s |
+| The mutant `bypass_priority` of the core, depth 2 | Refused: the text of `core` is not the text of `library` | 1.5 s |
+| The same mutant, with its own failed proof as the proof of `core` | Refused: that proof gives `FAIL` | 1.5 s |
+| The same mutant, depth 1 | `FAIL` in cycle 0, on the input `io_in2` of the child `core.alu` | 7.2 s |
+| A mutant of the ALU of the core, depth 2 | Refused: the text of `core` is not the text of `library` | 1.5 s |
+| The same mutant, depth 1 | Refused: the text of `core.alu` is not the text of `alu` | 1.9 s |
+
+The run of depth 2 reads the core once, in `library`.
+Each parent above it then reads only the border of the core.
 
 ### 4.16 Ports of one side
 
@@ -1495,7 +1580,7 @@ Fact 2 also says that each tied pin of a stand-in held its value in each cycle b
   A register on a tied input is on no clock.
   Thus check 1 of section 4.10 refuses the side (`proven_lone_clock_tie`).
 - **Other rules.**
-  The rule changes no line of registers, and a proof in a proof stays refused.
+  The rule changes no line of registers.
 - **`cargo xtask cosim`.**
   The simulation drives each tied input with its value.
   It drives each free input with a new random value in each step.
