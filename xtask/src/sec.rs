@@ -1949,6 +1949,57 @@ mod tests {
     }
 
     #[test]
+    fn the_guard_names_each_subject_that_it_cannot_cover() {
+        let root = tempfile::tempdir().unwrap();
+        let write = |path: &str, text: &str| {
+            let path = root.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let manifest = "variable = \"REF\"\njoined = \"{d}\"\n[[file]]\nname = \"a.sv\"\nsha256 = \"{d}\"\n\
+                        [chain]\npair = \"absent\"\nproof = \"tests/sec/r\"\n"
+            .replace("{d}", &"a".repeat(64));
+        let reference = "[reference]\nfile = \"../reference.toml\"\ntop = \"m\"\n";
+        let files = [
+            ("lib/a.si", "let a = 1;\n".to_owned()),
+            ("tests/inventory/sec-x.txt", String::new()),
+            ("tests/sec/r/pair.toml", format!("{reference}[subject]\nfile = \"a.sv\"\ntop = \"m\"\n")),
+            (
+                "tests/sec/x/mutant/pair.toml",
+                format!(
+                    "{reference}[subject]\nfile = \"../../../../lib/\"\ntop = \"M()\"\n\
+                     [[subject.edit]]\nfile = \"a.si\"\nfind = \"a = 1\"\nreplace = \"a = 2\"\n"
+                ),
+            ),
+            ("tests/sec/x/reference.toml", manifest.clone()),
+            ("tests/sec/x/sv/pair.toml", format!("{reference}[subject]\nfile = \"a.sv\"\ntop = \"m\"\n")),
+        ];
+        for (path, text) in &files {
+            write(path, text);
+        }
+        let files = files.map(|(path, _)| crate::repo::TrackedFile {
+            path: PathBuf::from(path),
+            is_symlink: false,
+            is_executable: false,
+        });
+        let repo = Repo::from_parts(root.path().to_owned(), files.to_vec());
+        let manifest = external::manifest(&manifest).unwrap();
+        let set = Path::new("tests/sec/x");
+        let work = root.path().join("work");
+        let (found, problems) =
+            guard(&repo, Path::new("silicon"), &work, set, &manifest, String::new()).unwrap();
+        assert!(found.subjects.is_empty());
+        assert_eq!(
+            problems,
+            [
+                "the pair `sv` of tests/sec/x: the subject is no Silicon side, so the guard cannot build it",
+                "the chain of tests/sec/x/reference.toml names the pair `absent`, and the set has no such pair with a Silicon subject",
+                "the pair `mutant` of tests/sec/x: its edits change a subject that the guard does not build",
+            ]
+        );
+    }
+
+    #[test]
     fn the_proof_of_a_chain_links_its_subject_to_a_built_subject() {
         let (root, repo) = set_tree("a = 1");
         let (pairs, _) = set_pairs(&repo, Path::new("tests/sec/x"));
