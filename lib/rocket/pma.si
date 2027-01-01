@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+// A member of the package `rocket`. Each section names its upstream file of Rocket Chip
+// (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
+import base as b;
+import tilelink as tl;
+
+// `PMAChecker`: a port of src/main/scala/rocket/PMA.scala (Apache-2.0 AND BSD-3-Clause).
+
+// The physical memory attributes (PMAs) of an address, the bundle `resp` upstream: the manager may
+// cache it, and it supports a read, a full write, a partial write, a logical AMO, and an
+// arithmetic AMO. `x` tells that the core may fetch there, and `eff` that an access has side
+// effects.
+pub struct PMAProperties {
+    cacheable: Bool,
+    r: Bool,
+    w: Bool,
+    pp: Bool,
+    al: Bool,
+    aa: Bool,
+    x: Bool,
+    eff: Bool,
+}
+
+// A manager of the address map, a `TLManagerParameters` upstream: its addresses and their
+// properties.
+pub struct PMARegion {
+    range: tl::Range,
+    props: PMAProperties,
+}
+
+comptime fn ranges_of(R: List[PMARegion]) -> List[tl::Range] {
+    let mut out = list(tl::Range);
+    comptime for i in 0..R.len() {
+        out.push(R[i].range);
+    }
+    return out;
+}
+
+// The PMA checker of the TLBs: the properties of the manager whose region holds `paddr`, and none
+// for an address that no manager holds (`legal_address` upstream). `R` holds the managers, the
+// parameter `manager` upstream. The regions do not overlap, so the properties are the OR of those
+// of each region that holds the address.
+pub module PMAChecker(comptime PADDR_BITS: Nat, comptime R: List[PMARegion]) domains() {
+    input paddr: UInt[PADDR_BITS];
+    output resp: PMAProperties;
+    let N = R.len();
+    static_assert(N >= 1, "PMAChecker needs at least one manager");
+    comptime for i in 0..N {
+        let r = R[i].range;
+        let fits = tl::aligned(r) && r.base + r.size <= (1 << PADDR_BITS);
+        static_assert(fits, "PMAChecker: region " + str(i) + " is unaligned or too large");
+    }
+    static_assert(tl::disjoint(ranges_of(R)), "PMAChecker needs regions that do not overlap");
+
+    let mut hits = [Bool; N]();
+    let mut props = [PMAProperties; N]();
+    comptime for i in 0..N {
+        hits[i] = tl::decode(PADDR_BITS, R[i].range, paddr);
+        props[i] = R[i].props;
+    }
+
+    resp := b::onehot_select(props, hits);
+}
