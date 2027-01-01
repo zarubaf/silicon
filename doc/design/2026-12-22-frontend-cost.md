@@ -628,6 +628,7 @@ An **unpack** converts a value of `UInt[n]` to `D`.
     Its walk visits the leaves of `x`, and the copy of `x` paid for them.
   - The lowering charges 1 for each core node (front-end spec, section 7.4).
     These are each `extract` node of an unpack, each `concat` node of a pack, and the nodes of each leaf.
+    A reserved range of a layout record is one `const` node of the pack, so it charges 1 (ADR 0057).
     A pack or an unpack with one leaf makes no core node, so the lowering charges nothing for it.
     Its result has the size of its operand, because the retype adds no size.
 
@@ -912,6 +913,7 @@ For each path, it states the bound.
   `len` and an index of a string charge the size of the string, and `str(n)` charges as section C2 gives.
 - **Types.**
   A struct specialization pays for its size and its field types once (section 5.6).
+  The first use of a layout record also pays for its word type and its bounds, and its checks charge nothing (ADR 0057).
   Each use pays for the sizes of its arguments, so the lookup in the table is linear in the charge.
   A generated record type (slice 4) has the recursive size of its normalized term, so nested `@Struct` calls pay like nested aggregates.
   The look-up of its field list in the table of generated record types costs `O(F + log n)` for `F` fields and `n` entries.
