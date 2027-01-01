@@ -11,8 +11,8 @@ use crate::{
     VariantRef,
 };
 use parse::ast::{
-    Arm, Attachment, Callee, Expr, FnParam, Ident, Item, Key, Member, NodeId, Param, ParamMode,
-    Pattern, PortForm, Pos, Stmt, TypeExpr, Variant,
+    Arm, Attachment, BitRange, Callee, Expr, FnParam, Ident, Item, Key, Member, NodeId, Param,
+    ParamMode, Pattern, PortForm, Pos, Stmt, TypeExpr, Variant,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -667,14 +667,11 @@ impl Walker {
                 self.scopes.close();
             }
             Item::Struct {
-                params, members, ..
-            } => {
-                // The parameters and the field types share one scope.
-                self.scopes.open();
-                self.params(params);
-                self.fields(members);
-                self.scopes.close();
-            }
+                params,
+                word,
+                members,
+                ..
+            } => self.struct_item(params, word.as_mut(), members),
             Item::Alias { ty, .. } => self.ty(ty),
             Item::Enum { tag, variants, .. } => {
                 self.ty(tag);
@@ -827,21 +824,53 @@ impl Walker {
         }
     }
 
-    /// A field name is in no scope: only a second field with the name is an error.
+    /// A struct item. The parameters, the word type, the bounds, and the field types share one
+    /// scope.
+    fn struct_item(
+        &mut self,
+        params: &mut [Param],
+        word: Option<&mut TypeExpr>,
+        members: &mut [Member],
+    ) {
+        self.scopes.open();
+        self.params(params);
+        if let Some(word) = word {
+            self.ty(word);
+        }
+        self.fields(members);
+        self.scopes.close();
+    }
+
+    /// The members of a struct, as Lean `members`. A field name is in no scope: only a second
+    /// field with the name is an error. Reserved bits have no name. Each member resolves in
+    /// declaration order: its bit range, then the type of a field (ADR 0057).
     fn fields(&mut self, members: &mut [Member]) {
         let mut seen = BTreeSet::new();
-        for field in members.iter_mut().filter_map(|m| match m {
-            Member::Field(f) => Some(&mut **f),
-            Member::Reserved { .. } => None,
-        }) {
-            if !seen.insert(field.name.name.as_str()) {
-                self.duplicates.push(Error {
-                    code: Code::S002,
-                    pos: field.name.pos,
-                    message: format!("the field `{}` is already declared", field.name.name),
-                });
+        for member in members {
+            match member {
+                Member::Field(field) => {
+                    if !seen.insert(field.name.name.as_str()) {
+                        self.duplicates.push(Error {
+                            code: Code::S002,
+                            pos: field.name.pos,
+                            message: format!("the field `{}` is already declared", field.name.name),
+                        });
+                    }
+                    if let Some(range) = &mut field.range {
+                        self.bit_range(range);
+                    }
+                    self.ty(&mut field.ty);
+                }
+                Member::Reserved { range, .. } => self.bit_range(range),
             }
-            self.ty(&mut field.ty);
+        }
+    }
+
+    /// The bounds of a bit range of a layout record, `hi` first.
+    fn bit_range(&mut self, range: &mut BitRange) {
+        self.expr(&mut range.hi);
+        if let Some(lo) = &mut range.lo {
+            self.expr(lo);
         }
     }
 
