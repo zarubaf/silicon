@@ -308,6 +308,11 @@ impl BitBuf {
         self.next += u64::from(x.width());
     }
 
+    /// Leaves `bits` bits at 0 and moves the next free bit past them (reserved bits, ADR 0057).
+    pub(crate) fn skip(&mut self, bits: u32) {
+        self.next += u64::from(bits);
+    }
+
     /// Writes the bit `b` at the next free bit.
     pub(crate) fn put_bit(&mut self, b: bool) {
         self.put_word(u64::from(b), self.next);

@@ -13,11 +13,13 @@ use crate::hw::{HwId, Node, Op, Seen, Val};
 use crate::int::{BitBuf, words};
 use crate::limit;
 use crate::ops::{self, MAX_WIDTH, int_text};
-use crate::types::{Ty, TyId, Types};
+use crate::types::{Span, Ty, TyId, Types, upward};
 use crate::unpack::unpack;
 use crate::value::{Value, copy_list, width_size};
+use core_ir::Bits;
 use parse::ast::Pos;
 use resolve::Prelude;
+use std::num::NonZeroU32;
 
 /// How a hardware unpack makes the leaf of a scalar type from its bits.
 #[derive(Clone, Copy)]
@@ -129,10 +131,13 @@ impl Evaluator<'_> {
     }
 
     /// Pushes the hardware leaves of the part `side` of the type `ty` onto `leaves`, in packing
-    /// order (section 7.4). A static leaf is a constant, and a leaf of a reference refers to its
-    /// name, so the walk never expands a reference into a node. A part without a leaf adds
-    /// nothing, and the metadata tells it with no walk. The walk keeps its own stack. The copies
-    /// of the payload values paid for each part that it visits.
+    /// order (section 7.4, Lean `Agg.packLeaves`). A static leaf is a constant, and a leaf of a
+    /// reference refers to its name, so the walk never expands a reference into a node. A part
+    /// without a leaf and without a bit adds nothing, and the metadata tells it with no walk. A
+    /// part without a leaf and with `w` bits holds only reserved bits, so it adds the constant 0
+    /// of `w` bits. A layout record (ADR 0057) gives its parts from the bit 0 up (`upward`), and
+    /// reserved bits give the constant 0 of their width. The walk keeps its own stack. The
+    /// copies of the payload values paid for each part that it visits.
     fn pack_collect(
         &mut self,
         pos: Pos,
@@ -146,15 +151,23 @@ impl Evaluator<'_> {
             side: Side<'a>,
             next: u64,
             len: u64,
+            /// The parts of a layout record from the bit 0 up (ADR 0057).
+            order: Option<Vec<(Option<usize>, Span)>>,
         }
         let mut stack: Vec<Frame<'_>> = Vec::new();
         let mut visit = Some((ty, side));
         loop {
-            if let Some((t, side)) = visit.take()
-                && !self.tys.meta(t).leaves.is_zero()
+            let taken = visit.take();
+            if let Some((t, _)) = &taken
+                && self.tys.meta(*t).leaves.is_zero()
             {
+                if let Some(w) = self.tys.meta(*t).width.to_u64().filter(|w| *w > 0) {
+                    leaves.push(self.zero_leaf(pos, width, w)?);
+                }
+            } else if let Some((t, side)) = taken {
                 #[cfg(test)]
                 crate::counters::add(crate::counters::Count::Packed, 1);
+                let order = self.tys.layout(t).map(upward);
                 let len = match self.tys.get(t) {
                     Ty::Bool | Ty::UInt(_) | Ty::SInt(_) => {
                         leaves.push(self.pack_leaf(pos, &side, width)?);
@@ -174,11 +187,13 @@ impl Evaluator<'_> {
                     }
                 };
                 if let Some(len) = len {
+                    let len = order.as_ref().map_or(len, |o| o.len() as u64);
                     stack.push(Frame {
                         ty: t,
                         side,
                         next: 0,
                         len,
+                        order,
                     });
                 }
             }
@@ -189,8 +204,19 @@ impl Evaluator<'_> {
                 stack.pop();
                 continue;
             }
-            let part = top.next;
+            let mut part = top.next;
             top.next += 1;
+            if let Some(order) = &top.order {
+                match order.get(usize::try_from(part).unwrap_or(usize::MAX)) {
+                    Some((Some(k), _)) => part = *k as u64,
+                    Some((None, span)) => {
+                        let w = u64::from(span.width);
+                        leaves.push(self.zero_leaf(pos, width, w)?);
+                        continue;
+                    }
+                    None => continue,
+                }
+            }
             let (ct, step, offset) = self.child_of(pos, top.ty, part)?;
             let leaf = leaf_ty(self.tys.get(ct));
             let empty = leaf.is_none() && self.tys.meta(ct).leaves.is_zero();
@@ -208,6 +234,18 @@ impl Evaluator<'_> {
             };
             visit = Some((ct, child));
         }
+    }
+
+    /// The constant 0 of `w` bits: reserved bits of a pack into `UInt[width]` (ADR 0057).
+    fn zero_leaf(&mut self, pos: Pos, width: u32, w: u64) -> Res<HwId> {
+        let Some(w) = u32::try_from(w).ok().and_then(NonZeroU32::new) else {
+            return fail(
+                Code::S010,
+                pos,
+                format!("a part of UInt[{width}] has no leaves"),
+            );
+        };
+        lit_of(pos, Value::UInt(Bits::zero(w)), &mut self.graph, &self.tys)
     }
 
     /// The hardware pack at `pos` into `UInt[width]` of the leaves of the parts `parts`, each
@@ -300,7 +338,7 @@ impl Evaluator<'_> {
                 self.charge(pos, u128::from(width_size(width)))?;
                 let mut buf = BitBuf::new(width);
                 if let Seen::Static(v) = self.store.seen(&out) {
-                    v.pack_into(&mut buf);
+                    v.pack_into(&self.tys, &mut buf);
                 }
                 let Some(bits) = buf.finish(width) else {
                     return fail(

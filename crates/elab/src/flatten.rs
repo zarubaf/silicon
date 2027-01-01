@@ -40,10 +40,10 @@ use crate::agg::{Agg, Base};
 use crate::eval::{Bind, Design, Inst, Mem, Sink, addr_width};
 use crate::hw::{HwId, Kind, Op, port_name};
 use crate::int::{Nat, constant, nat};
-use crate::layout::{self, Env, Leaves, Shapes};
+use crate::layout::{self, Env, Leaves, Shapes, part_field};
 use crate::names::{Field, Name, PathId, Role, Step, Sym, encode};
 use crate::tags::{self, Child, Info, Memory, Request};
-use crate::types::{Ty, TyId};
+use crate::types::{Ty, TyId, upward};
 use crate::value::{Value, copy_text, int_size};
 use crate::{Code, Error};
 use core_ir::ast::{
@@ -56,6 +56,7 @@ use parse::StackError;
 use parse::ast::{BinOp, Pos, UnOp};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+use std::num::NonZeroU32;
 
 /// The failure of a lowering or of its check: a source error, or a defect of this elaborator.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -223,6 +224,13 @@ impl<'a> Src<'a> {
             _ => Src::Missing,
         }
     }
+}
+
+/// A part of the write data of a memory (`word_parts`): a leaf with its type, its source, and
+/// its leaf fields, or the constant 0 of reserved bits of a width (ADR 0057).
+enum WordPart<'a> {
+    Leaf(TyId, Src<'a>, Vec<Field>),
+    Zero(u32),
 }
 
 /// The charge of a field: its length in bytes, at least 1. A made field that holds an
@@ -1379,25 +1387,126 @@ impl<'d> Lower<'d> {
         }
     }
 
-    /// The write data of a memory at `pos`: `(concat l_(n-1) (concat ... l_0))` over the leaves
-    /// of the word `a` of the type `t` (section 7.6). The loop starts at `l_0` in packing order.
-    /// Each step binds the chain so far to a temporary of the target `m` when its effective
-    /// height reaches 64, then charges its `concat` node, then lowers its leaf. A word with one
-    /// leaf is that leaf. The chain is the value of the statement, so its top never binds. The
-    /// result also has the lowered value of each leaf in packing order, the request values of
-    /// the tag check.
+    /// The type of the part `k` of the container type `t`.
+    fn part_type(&self, t: TyId, k: u64) -> Option<TyId> {
+        let tys = &self.design.tys;
+        let k = usize::try_from(k).ok()?;
+        match tys.get(t) {
+            Ty::Array(elem, _) => Some(*elem),
+            Ty::Tuple(ts) => ts.get(k).copied(),
+            _ => tys.parts(t)?.types.get(k).copied(),
+        }
+    }
+
+    /// The parts of the pack of the word `src` of the type `root` in packing order (Lean
+    /// `Agg.packLeaves`): each leaf with its type, its source, and its leaf fields, and the
+    /// constant 0 of each reserved range of a layout record and of each part with bits and no
+    /// leaf (ADR 0057). A layout record gives its parts from the bit 0 up. The walk keeps its own
+    /// stack, and it gives the parts with no charge, as the walk of a hardware pack does.
+    fn word_parts<'s>(&self, root: TyId, src: Src<'s>) -> R<Vec<WordPart<'s>>> {
+        let design = self.design;
+        let env = Env {
+            tys: &design.tys,
+            order: &design.field_order,
+            texts: &design.texts,
+        };
+        let tys = &design.tys;
+        let mut parts = Vec::new();
+        let mut work = vec![WordPart::Leaf(root, src, Vec::new())];
+        while let Some(item) = work.pop() {
+            let (t, src, fields) = match item {
+                WordPart::Leaf(t, src, fields) => (t, src, fields),
+                zero @ WordPart::Zero(_) => {
+                    parts.push(zero);
+                    continue;
+                }
+            };
+            let meta = tys.meta(t);
+            if meta.leaves.is_zero() {
+                if let Some(w) = meta.width.to_u64().filter(|w| *w > 0) {
+                    parts.push(WordPart::Zero(u32::try_from(w).unwrap_or(u32::MAX)));
+                }
+                continue;
+            }
+            // The parts of a container in packing order: the number and the leaf field of a part,
+            // or the width of reserved bits.
+            let kids: Vec<Result<(u64, Field), u32>> = match tys.get(t) {
+                Ty::Bool | Ty::UInt(_) | Ty::SInt(_) => {
+                    parts.push(WordPart::Leaf(t, src, fields));
+                    continue;
+                }
+                Ty::Array(_, n) => (0..n.to_u64().unwrap_or(0))
+                    .map(|k| Ok((k, Field::Elem(crate::int::Int::from_u64(k)))))
+                    .collect(),
+                Ty::Tuple(ts) => (0..ts.len())
+                    .map(|k| Ok((k as u64, Field::Elem(crate::int::Int::from_u64(k as u64)))))
+                    .collect(),
+                Ty::Struct(_) | Ty::Enum(_) => {
+                    if let Some(spans) = tys.layout(t) {
+                        upward(spans)
+                            .into_iter()
+                            .map(|(k, span)| match k {
+                                Some(k) => part_field(env, t, k)
+                                    .map(|f| (k as u64, f))
+                                    .ok_or(span.width),
+                                None => Err(span.width),
+                            })
+                            .collect()
+                    } else {
+                        let n = tys.parts(t).map_or(0, |p| p.types.len());
+                        (0..n)
+                            .map(|k| part_field(env, t, k).map(|f| (k as u64, f)).ok_or(0))
+                            .collect()
+                    }
+                }
+                _ => return defect("a memory word is not hardware data"),
+            };
+            for kid in kids.into_iter().rev() {
+                match kid {
+                    Ok((k, field)) => {
+                        let Some(u) = self.part_type(t, k) else {
+                            return defect("a part of a memory word has no type");
+                        };
+                        let child = src.part(k, fields.len() + 1, tys.offset(t, k));
+                        let mut below = fields.clone();
+                        below.push(field);
+                        work.push(WordPart::Leaf(u, child, below));
+                    }
+                    Err(w) => work.push(WordPart::Zero(w)),
+                }
+            }
+        }
+        Ok(parts)
+    }
+
+    /// The write data of a memory at `pos`: `(concat l_(n-1) (concat ... l_0))` over the parts
+    /// of the pack of the word `a` of the type `t` (section 7.6, `word_parts`). The parts are the
+    /// leaves in packing order and the constant 0 of each reserved range (ADR 0057). The loop
+    /// starts at `l_0`. Each step binds the chain so far to a temporary of the target `m` when
+    /// its effective height reaches 64, then charges its `concat` node, then lowers its part. A
+    /// word of one part is that part. The chain is the value of the statement, so its top never
+    /// binds. The result also has the lowered value of each part in packing order, the request
+    /// values of the tag check.
     fn mem_data(&mut self, pos: Pos, m: Target, word: TyId, a: &Agg) -> R<(Expr, Vec<Expr>)> {
         let design = self.design;
-        let one = design.tys.meta(word).leaves.cmp_u64(1).is_eq();
-        let ty = design.tys.get(word).clone();
+        let parts = self.word_parts(word, Src::of(a, 0))?;
+        let one = parts.len() == 1;
         let mut chain: Option<(Low, u32)> = None;
         let mut leaves = Vec::new();
-        let mut cursor = self.leaves(&ty, Src::of(a, 0))?;
-        while let Some((t, src)) = self.next_leaf(&mut cursor, parts)? {
-            let w = width(t);
+        for part in parts {
+            let (t, src, fields, zero) = match part {
+                WordPart::Leaf(t, src, fields) => (design.tys.get(t), src, fields, None),
+                WordPart::Zero(w) => (&Ty::Bool, Src::Missing, Vec::new(), Some(w)),
+            };
+            let zero = zero.and_then(NonZeroU32::new).map(Bits::zero);
+            let src = match &zero {
+                Some(bits) => Src::Bits(bits),
+                None => src,
+            };
+            let w = zero.as_ref().map_or_else(|| width(t), Bits::width);
             chain = Some(match chain.take() {
                 None => {
-                    let low = self.leaf_low(m, one, pos, cursor.fields(), (t, &src))?;
+                    let low = self.leaf_low(m, one, pos, &fields, (t, &src))?;
                     leaves.push(low.expr.clone());
                     (low, w)
                 }
@@ -1406,7 +1515,7 @@ impl<'d> Lower<'d> {
                     #[cfg(test)]
                     crate::counters::add(crate::counters::Count::Chained, 1);
                     self.charge(pos, 1)?;
-                    let high = self.leaf_low(m, false, pos, cursor.fields(), (t, &src))?;
+                    let high = self.leaf_low(m, false, pos, &fields, (t, &src))?;
                     leaves.push(high.expr.clone());
                     let height = up(high.height.max(low.height));
                     let expr = bin(span(pos), CBin::Concat, high.expr, low.expr);

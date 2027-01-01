@@ -133,7 +133,7 @@ impl Evaluator<'_> {
             );
         };
         let arg = Out::Made(Val::Static(Value::Type(word)));
-        let ty = self.spec_of(pos, (i, name, params, members), vec![arg])?;
+        let ty = self.spec_of(pos, (i, name, params, None, members), vec![arg])?;
         self.bounded(pos, self.tys.zero_depth(ty))?;
         self.fuel
             .pay_int(&self.tys.meta(ty).zero_size)

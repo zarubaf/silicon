@@ -284,11 +284,31 @@ impl Walk<'_> {
                 }
             }
             Item::Struct {
-                params, members, ..
+                params,
+                word,
+                members,
+                ..
             } => {
                 for p in params {
                     self.binder(&p.name);
                     self.ty(&p.ty, 1);
+                }
+                // The word type and the bounds of a layout record (ADR 0057), as Lean
+                // `scanItem`.
+                if let Some(word) = word {
+                    self.ty(word, 1);
+                    for member in members {
+                        let range = match member {
+                            Member::Field(f) => f.range.as_ref(),
+                            Member::Reserved { range, .. } => Some(&**range),
+                        };
+                        if let Some(range) = range {
+                            self.expr(&range.hi, 1);
+                            if let Some(lo) = &range.lo {
+                                self.expr(lo, 1);
+                            }
+                        }
+                    }
                 }
                 let mut numbers = BTreeMap::new();
                 for (k, f) in members.iter().filter_map(Member::field).enumerate() {

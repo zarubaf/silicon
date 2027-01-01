@@ -35,6 +35,7 @@ mod hwops;
 mod infer;
 mod info;
 mod inst;
+mod layout;
 mod list;
 mod matching;
 mod mem;

@@ -209,7 +209,7 @@ impl Evaluator<'_> {
                 let mut buf = BitBuf::new(widths.payload);
                 for v in &vals {
                     if let Val::Static(v) = v {
-                        v.pack_into(&mut buf);
+                        v.pack_into(&self.tys, &mut buf);
                     }
                 }
                 buf.finish(widths.payload)

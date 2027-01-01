@@ -730,8 +730,17 @@ impl Evaluator<'_> {
     /// `parts`, as Lean `sums`. The sums read the four integers of each part, so they charge
     /// their sizes first. Then they charge the sizes of the four new integers.
     pub(super) fn sums(&mut self, pos: Pos, parts: &[TyId], depth: u64) -> Res<Meta> {
+        self.sums_of(pos, parts, depth, None)
+    }
+
+    /// `sums`, with the width `W` of the word of a layout record (ADR 0057) in the place of the
+    /// sum of the widths. The charge of the new integers reads that width.
+    fn sums_of(&mut self, pos: Pos, parts: &[TyId], depth: u64, word: Option<u32>) -> Res<Meta> {
         self.charge(pos, self.tys.read_charge(parts))?;
-        let meta = self.tys.sum(parts);
+        let mut meta = self.tys.sum(parts);
+        if let Some(w) = word {
+            meta.width = Int::from_u64(u64::from(w));
+        }
         self.charge(pos, meta.int_charge(depth))?;
         Ok(meta)
     }
@@ -792,6 +801,7 @@ impl Evaluator<'_> {
         let Some(Item::Struct {
             name,
             params,
+            word,
             members,
             ..
         }) = file.ast().get(i)
@@ -809,7 +819,7 @@ impl Evaluator<'_> {
             self.store.park(o);
         }
         let args = self.store.resume(base);
-        self.spec_of(pos, (i, name, params, members), args)
+        self.spec_of(pos, (i, name, params, word.as_ref(), members), args)
     }
 
     /// The use at `pos` of the struct item `i`, with the name, the parameters, and the fields of
@@ -818,7 +828,7 @@ impl Evaluator<'_> {
     pub(super) fn spec_of(
         &mut self,
         pos: Pos,
-        (i, name, params, members): (usize, &Ident, &[Param], &[Member]),
+        (i, name, params, word, members): (usize, &Ident, &[Param], Option<&TypeExpr>, &[Member]),
         args: Vec<Out>,
     ) -> Res<TyId> {
         let file = self.file;
@@ -848,19 +858,19 @@ impl Evaluator<'_> {
                 ),
             );
         }
-        let work = self.nested(pos, |ev| {
+        let outcome = self.nested(pos, |ev| {
             ev.in_frame(None, |ev| {
                 ev.in_item(i, ROOT, |ev| {
-                    ev.specialize(pos, name, i, params, members, args)
+                    ev.specialize(pos, name, i, params, (word, members), args)
                 })
             })
         });
         // The prelude struct has no source position, so each error of its work reports at the
         // use (section 6.2).
         if file.is_prelude_item(i) {
-            at_use(pos, work)
+            at_use(pos, outcome)
         } else {
-            work
+            outcome
         }
     }
 
@@ -873,7 +883,7 @@ impl Evaluator<'_> {
         name: &Ident,
         i: usize,
         params: &[Param],
-        members: &[Member],
+        members: (Option<&TypeExpr>, &[Member]),
         args: Vec<Out>,
     ) -> Res<TyId> {
         self.binding.push(i);
@@ -1174,7 +1184,7 @@ impl Evaluator<'_> {
         name: &Ident,
         i: usize,
         keys: &[Out],
-        members: &[Member],
+        (word, members): (Option<&TypeExpr>, &[Member]),
     ) -> Res<TyId> {
         let values: Vec<&Value> = keys.iter().map(|o| self.store.value(o)).collect();
         let sizes = values
@@ -1203,19 +1213,27 @@ impl Evaluator<'_> {
             args,
             prelude,
         );
-        let mut types = Vec::with_capacity(members.len());
-        for f in members.iter().filter_map(Member::field) {
-            let t = self.type_expr(&f.ty)?;
-            if self.holds_domain(&[t]) {
-                return self.domain_inside(type_pos(&f.ty), &Ty::Struct(s));
+        // A layout record runs the checks of its layout (ADR 0057).
+        let (types, word) = if let Some(word) = word {
+            let (types, w, spans) = self.layout_of(&name.name, &Ty::Struct(s), word, members)?;
+            self.tys.set_layout(s, spans);
+            (types, Some(w))
+        } else {
+            let mut types = Vec::with_capacity(members.len());
+            for f in members.iter().filter_map(Member::field) {
+                let t = self.type_expr(&f.ty)?;
+                if self.holds_domain(&[t]) {
+                    return self.domain_inside(type_pos(&f.ty), &Ty::Struct(s));
+                }
+                types.push(t);
             }
-            types.push(t);
-        }
+            (types, None)
+        };
         limit::metadata(limit::sum_bits(types.iter().map(|p| self.tys.meta(*p))))
             .map_err(at(pos))?;
         let depth = self.tys.struct_depth(s, &types);
         self.bounded(pos, depth)?;
-        let meta = self.sums(pos, &types, depth)?;
+        let meta = self.sums_of(pos, &types, depth, word)?;
         Ok(self.tys.finish_spec(s, types, meta, depth))
     }
 }
