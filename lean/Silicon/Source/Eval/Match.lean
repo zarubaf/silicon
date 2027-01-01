@@ -219,7 +219,8 @@ def coverCheck (p : Pos) (t : Ty) (c : Cover) : M Unit := do
 /-!
 The arm checks of each pattern of the arms `as`, in arm order and in list order (`coverArm`).
 Then the coverage check of the `match` at `p` with the scrutinee type `t` (`coverCheck`). They all
-run before an arm evaluates (section 5.6). The result is the ordered map.
+run before an arm evaluates (section 5.6). The result is the ordered map. An arm without a
+pattern is a defect at `p`, with the text of a missing select.
 -/
 def matchArms (p : Pos) (t : Ty) (as : List Resolve.Arm) : M Cover := do
   let others (qs : List Resolve.Pattern) := (qs.filter fun | .wild _ => false | _ => true).length
@@ -231,6 +232,9 @@ def matchArms (p : Pos) (t : Ty) (as : List Resolve.Arm) : M Cover := do
   let mut i := 0
   for a in as do
     let .mk qs _ := a
+    -- The parser makes a list of one or more patterns, so an empty list is a defect. It never
+    -- acts as `_`.
+    if qs.isEmpty then fail .S010 p "an arm has no select"
     let mut ks := #[]
     for q in qs do
       let (d, k) ← coverArm t log tagSize c i q
