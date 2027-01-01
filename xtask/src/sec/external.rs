@@ -191,7 +191,11 @@ pub(crate) fn files_digest(files: &[(PathBuf, Vec<u8>)]) -> String {
 /// audit of the normal run compares that inventory with the lines of the
 /// run, so a proof that fails in the run also fails the run.
 pub(crate) fn unproven(set: &Path, chain: &Chain, inventory: &str) -> Option<String> {
-    let name = chain.proof.file_name().unwrap_or_default().to_string_lossy();
+    let name = chain
+        .proof
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy();
     let pass = format!("PASS {name}:");
     if inventory.lines().any(|line| line.starts_with(&pass)) {
         return None;
@@ -584,7 +588,8 @@ mod tests {
         };
         let ours = "# a comment\nport io_a a\ndrop subject b\ntie subject c 0\nfree subject d\n\
                     shared r q\ndrop reference e\n";
-        let theirs = "port a_flat  a\nfree subject d\ntie subject c 0\ndrop subject b\nshared s q\n";
+        let theirs =
+            "port a_flat  a\nfree subject d\ntie subject c 0\ndrop subject b\nshared s q\n";
         assert_eq!(other_ports(&chain, ours, theirs), None);
         let weaker = theirs.replace("port a_flat  a", "drop subject a");
         assert_eq!(

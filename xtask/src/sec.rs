@@ -1362,10 +1362,10 @@ fn guard(
     for map in pairs.iter().filter_map(|(_, pair)| pair.map.as_deref()) {
         named.push(from_root(repo, map)?);
     }
-    if let Some(chain) = chain {
-        if let Some(map) = &proof_pair(repo, chain)?.map {
-            named.push(from_root(repo, map)?);
-        }
+    if let Some(chain) = chain
+        && let Some(map) = &proof_pair(repo, chain)?.map
+    {
+        named.push(from_root(repo, map)?);
     }
     let mut files = Vec::new();
     for path in pinned(repo, set, chain.map(|c| c.proof.as_path()), &named) {
@@ -1409,8 +1409,11 @@ fn pinned(repo: &Repo, set: &Path, proof: Option<&Path>, named: &[PathBuf]) -> V
 /// The path from the root of `repo` of the map `map` of a pair.
 fn from_root(repo: &Repo, map: &Path) -> Result<PathBuf> {
     let root = std::fs::canonicalize(&repo.root)?;
-    let map = std::fs::canonicalize(map).with_context(|| format!("cannot read {}", map.display()))?;
-    let below = map.strip_prefix(&root).with_context(|| format!("{} is outside the repository", map.display()))?;
+    let map =
+        std::fs::canonicalize(map).with_context(|| format!("cannot read {}", map.display()))?;
+    let below = map
+        .strip_prefix(&root)
+        .with_context(|| format!("{} is outside the repository", map.display()))?;
     Ok(below.to_owned())
 }
 
@@ -1930,7 +1933,11 @@ mod tests {
         });
         let repo = Repo::from_parts(PathBuf::from("/"), files.to_vec());
         let set = Path::new("tests/sec/x");
-        let named = ["tests/sec/x/a/map.txt", "tests/sec/s/map.txt", "tests/sec/r/map.txt"];
+        let named = [
+            "tests/sec/x/a/map.txt",
+            "tests/sec/s/map.txt",
+            "tests/sec/r/map.txt",
+        ];
         let named = named.map(PathBuf::from);
         let found = pinned(&repo, set, Some(Path::new("tests/sec/r")), &named);
         let expected = [
@@ -1956,14 +1963,18 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         };
-        let manifest = "variable = \"REF\"\njoined = \"{d}\"\n[[file]]\nname = \"a.sv\"\nsha256 = \"{d}\"\n\
+        let manifest =
+            "variable = \"REF\"\njoined = \"{d}\"\n[[file]]\nname = \"a.sv\"\nsha256 = \"{d}\"\n\
                         [chain]\npair = \"absent\"\nproof = \"tests/sec/r\"\n"
-            .replace("{d}", &"a".repeat(64));
+                .replace("{d}", &"a".repeat(64));
         let reference = "[reference]\nfile = \"../reference.toml\"\ntop = \"m\"\n";
         let files = [
             ("lib/a.si", "let a = 1;\n".to_owned()),
             ("tests/inventory/sec-x.txt", String::new()),
-            ("tests/sec/r/pair.toml", format!("{reference}[subject]\nfile = \"a.sv\"\ntop = \"m\"\n")),
+            (
+                "tests/sec/r/pair.toml",
+                format!("{reference}[subject]\nfile = \"a.sv\"\ntop = \"m\"\n"),
+            ),
             (
                 "tests/sec/x/mutant/pair.toml",
                 format!(
@@ -1972,7 +1983,10 @@ mod tests {
                 ),
             ),
             ("tests/sec/x/reference.toml", manifest.clone()),
-            ("tests/sec/x/sv/pair.toml", format!("{reference}[subject]\nfile = \"a.sv\"\ntop = \"m\"\n")),
+            (
+                "tests/sec/x/sv/pair.toml",
+                format!("{reference}[subject]\nfile = \"a.sv\"\ntop = \"m\"\n"),
+            ),
         ];
         for (path, text) in &files {
             write(path, text);
@@ -1986,8 +2000,15 @@ mod tests {
         let manifest = external::manifest(&manifest).unwrap();
         let set = Path::new("tests/sec/x");
         let work = root.path().join("work");
-        let (found, problems) =
-            guard(&repo, Path::new("silicon"), &work, set, &manifest, String::new()).unwrap();
+        let (found, problems) = guard(
+            &repo,
+            Path::new("silicon"),
+            &work,
+            set,
+            &manifest,
+            String::new(),
+        )
+        .unwrap();
         assert!(found.subjects.is_empty());
         assert_eq!(
             problems,
