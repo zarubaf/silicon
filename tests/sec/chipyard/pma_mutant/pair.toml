@@ -1,0 +1,19 @@
+# A mutant of the wrapper of the `PMAChecker` of the package, against the Chipyard reference. It
+# must fail. The wrapper shows the permission to read as the permission to fetch. An edit changes
+# only a file of the root directory of the subject, the wrapper, not the package (#678).
+# A change of the text of `find` in `pma.si` breaks the edit, and the pair is then an error.
+map = "../pma/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "PMAChecker"
+
+[subject]
+file = "../../designs/tile_leaves/"
+deps = "../../../../lib/rocket.deps"
+top = "TilePMAChecker"
+
+[[subject.edit]]
+file = "pma.si"
+find = 'resp := pma.resp;'
+replace = 'resp := r::PMAProperties { x: pma.resp.r, ..pma.resp };'
