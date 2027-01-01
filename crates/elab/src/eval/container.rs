@@ -478,27 +478,43 @@ impl Evaluator<'_> {
                 Ok(Some(Out::Made(a.into_val())))
             }
             Expr::Array { pos, elems } if elems.is_empty() => {
-                self.charge(*pos, 1)?;
-                let part = Box::new(Part::Empty(*pos));
-                Ok(Some(Out::Made(Val::Pending(*pos, part))))
+                self.array_join(*pos, Vec::new(), None)
             }
             Expr::Array { pos, elems } => {
                 let (outs, waiting) = self.elements(elems)?;
-                if let Some(q) = waiting {
-                    // Only selects wait, next to an element of another type: the operand rule.
-                    if self.joins_now(&outs) {
-                        let a = self.array_parts(*pos, outs)?;
-                        return Ok(Some(Out::Made(a.into_val())));
-                    }
-                    let parts = outs.into_iter().map(|o| self.store.part(o)).collect();
-                    let part = Box::new(Part::Array(*pos, parts));
-                    return Ok(Some(Out::Made(Val::Pending(q, part))));
-                }
-                let a = self.array_piece(*pos, Piece::of_outs(outs))?;
-                Ok(Some(Out::Made(a.into_val())))
+                self.array_join(*pos, outs, waiting)
             }
             _ => fail(Code::S010, e.pos(), "not a container expression".to_owned()),
         }
+    }
+
+    /// The join of an array literal at `pos` with the elements `outs`, after they evaluate (Lean
+    /// `arrayJoin`). `waiting` is the position of the first element that waits. `[]` charges 1
+    /// and waits for a type. A literal with an element that waits joins at once only when the
+    /// operand rule applies, else it waits. Each other literal joins at once.
+    pub(super) fn array_join(
+        &mut self,
+        pos: Pos,
+        outs: Vec<Out>,
+        waiting: Option<Pos>,
+    ) -> Res<Option<Out>> {
+        if outs.is_empty() {
+            self.charge(pos, 1)?;
+            let part = Box::new(Part::Empty(pos));
+            return Ok(Some(Out::Made(Val::Pending(pos, part))));
+        }
+        if let Some(q) = waiting {
+            // Only selects wait, next to an element of another type: the operand rule.
+            if self.joins_now(&outs) {
+                let a = self.array_parts(pos, outs)?;
+                return Ok(Some(Out::Made(a.into_val())));
+            }
+            let parts = outs.into_iter().map(|o| self.store.part(o)).collect();
+            let part = Box::new(Part::Array(pos, parts));
+            return Ok(Some(Out::Made(Val::Pending(q, part))));
+        }
+        let a = self.array_piece(pos, Piece::of_outs(outs))?;
+        Ok(Some(Out::Made(a.into_val())))
     }
 
     /// A typed use of the type `t` at `pos` gives a literal that waits its type.
