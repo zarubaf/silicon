@@ -22,8 +22,7 @@ use sha2::{Digest as _, Sha256};
 /// The file name of the manifest of a set.
 pub(crate) const MANIFEST: &str = "reference.toml";
 
-/// The manifest of a set: the files of the reference, and the record of the
-/// last run with it.
+/// The manifest of a set: the files of the reference.
 #[derive(Debug)]
 pub(crate) struct Manifest {
     /// The environment variable that names the directory of the files.
@@ -32,7 +31,6 @@ pub(crate) struct Manifest {
     files: Vec<(String, String)>,
     /// The SHA-256 of the join.
     joined: String,
-    pub(crate) record: Record,
 }
 
 /// The record of the last run of a set with its reference.
@@ -68,26 +66,30 @@ pub(crate) fn guard_digest(text: &str) -> String {
     sha256(PACKAGE_DIGEST.replace_all(text, "${1}$$0h$$").as_bytes())
 }
 
+/// The text of the key `key` of `table`.
+fn string(table: &toml::Table, key: &str) -> Result<String> {
+    let value = table.get(key).and_then(toml::Value::as_str);
+    value
+        .map(str::to_owned)
+        .with_context(|| format!("no text `{key}`"))
+}
+
+/// The SHA-256 of the key `key` of `table`.
+fn digest(table: &toml::Table, key: &str) -> Result<String> {
+    let value = string(table, key)?;
+    let hex = value
+        .bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    ensure!(
+        value.len() == 64 && hex,
+        "`{key}` is no SHA-256 of 64 hexadecimal digits"
+    );
+    Ok(value)
+}
+
 /// Reads the text `text` of a manifest.
 pub(crate) fn manifest(text: &str) -> Result<Manifest> {
     let table: toml::Table = text.parse()?;
-    let string = |table: &toml::Table, key: &str| {
-        let value = table.get(key).and_then(toml::Value::as_str);
-        value
-            .map(str::to_owned)
-            .with_context(|| format!("no text `{key}`"))
-    };
-    let digest = |table: &toml::Table, key: &str| {
-        let value = string(table, key)?;
-        let hex = value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        ensure!(
-            value.len() == 64 && hex,
-            "`{key}` is no SHA-256 of 64 hexadecimal digits"
-        );
-        Ok(value)
-    };
     let list = table.get("file").and_then(toml::Value::as_array);
     let list = list.context("no list `file`")?;
     let mut files = Vec::new();
@@ -96,20 +98,27 @@ pub(crate) fn manifest(text: &str) -> Result<Manifest> {
         files.push((string(file, "name")?, digest(file, "sha256")?));
     }
     ensure!(!files.is_empty(), "the list `file` is empty");
+    Ok(Manifest {
+        variable: string(&table, "variable")?,
+        files,
+        joined: digest(&table, "joined")?,
+    })
+}
+
+/// Reads the record of the last run, the table `run` of the text `text` of
+/// a manifest. Only the guard reads it: a run with the reference makes a
+/// new record.
+pub(crate) fn record(text: &str) -> Result<Record> {
+    let table: toml::Table = text.parse()?;
     let run = table.get("run").and_then(toml::Value::as_table);
     let run = run.context("no table `run`")?;
     // A person reads the date and the commit of the run; the tool needs them present.
     string(run, "date")?;
     string(run, "commit")?;
-    Ok(Manifest {
-        variable: string(&table, "variable")?,
-        files,
-        joined: digest(&table, "joined")?,
-        record: Record {
-            pair: string(run, "pair")?,
-            sha256: digest(run, "sha256")?,
-            result: string(run, "result")?,
-        },
+    Ok(Record {
+        pair: string(run, "pair")?,
+        sha256: digest(run, "sha256")?,
+        result: string(run, "result")?,
     })
 }
 
@@ -216,10 +225,8 @@ mod tests {
                 ("b.v".to_owned(), B.to_owned())
             ]
         );
-        assert_eq!(
-            (&*manifest.record.pair, &*manifest.record.result),
-            ("p", "1 pairs")
-        );
+        let record = record(&text(AB)).unwrap();
+        assert_eq!((&*record.pair, &*record.result), ("p", "1 pairs"));
         let error = |text: &str| super::manifest(text).unwrap_err().to_string();
         assert_eq!(
             error(&text("AB")),
@@ -231,10 +238,8 @@ mod tests {
         );
         assert_eq!(error("variable = \"REF\"\n"), "no list `file`");
         assert_eq!(error("file = []\n"), "the list `file` is empty");
-        assert_eq!(
-            error(&text(AB).replace("[run]", "[other]")),
-            "no table `run`"
-        );
+        let error = super::record(&text(AB).replace("[run]", "[other]")).unwrap_err();
+        assert_eq!(error.to_string(), "no table `run`");
     }
 
     #[test]
@@ -328,7 +333,7 @@ mod tests {
 
     #[test]
     fn a_new_subject_or_a_new_inventory_needs_a_new_record() {
-        let record = manifest(&text(AB)).unwrap().record;
+        let record = record(&text(AB)).unwrap();
         let set = Path::new("tests/sec/x");
         assert_eq!(stale(set, &record, A, "1 pairs"), [""; 0]);
         let problems = stale(set, &record, B, "2 pairs");
