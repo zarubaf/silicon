@@ -1,0 +1,11 @@
+// S003: a bound of reserved bits resolves as a bound of a field, so an undeclared name is `S003` at
+// the name (ADR 0057).
+// TOP M()
+// expected-error S003 @+2
+// expected-message: `Q` is not declared
+struct S: UInt[8] { a[7:4]: UInt[4], _[3:Q] }
+module M() domains() {
+    input x: S;
+    output y: UInt[1];
+    y := 0;
+}
