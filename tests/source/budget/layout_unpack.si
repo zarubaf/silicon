@@ -1,0 +1,13 @@
+// The exact fuel of a hardware unpack of a layout record with one field (ADR 0057). Reserved bits
+// are no leaf, so the unpack has one leaf, and its operand `x & y` gets no share mark: the fuel
+// pays no share of the operand. The total succeeds, and one unit less gives `S015`, in both front
+// ends.
+// FUEL 128
+// TOP M()
+struct P: UInt[8] { a[7:4]: UInt[4], _[3:0] }
+module M() {
+  input x: UInt[8];
+  input y: UInt[8];
+  output v: P;
+  v := reinterpret(P, x & y);
+}
