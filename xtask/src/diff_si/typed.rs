@@ -100,6 +100,9 @@ pub(super) struct Counts {
     domains: u64,
     /// The empty, single, and full events (`events`).
     events: [u64; 3],
+    /// The programs with a list of patterns, and the lists (ADR 0054).
+    listed: u64,
+    lists: u64,
 }
 
 impl Counts {
@@ -113,6 +116,11 @@ impl Counts {
                 .for_each(|(e, c)| *e += c);
         }
         self.root_frames += u64::from(root_frame(case));
+        if let (Ok(program), _, _) = case {
+            let lists = program.pattern_lists() as u64;
+            self.listed += u64::from(lists > 0);
+            self.lists += lists;
+        }
         if let Some((deps, domain)) = extern_forms(case) {
             self.externs[0][deps] += 1;
             self.externs[1][domain] += 1;
@@ -122,7 +130,7 @@ impl Counts {
     pub(super) fn line(&self, count: u64, seed: u64, last: u64) -> String {
         let (e, v) = (self.externs, self.events);
         format!(
-            "diff-si: {count} typed programs agree (seeds {seed} to {last}), each with its schema and an attachment, {} with a dependency, {} with a frame from the root into it, externs with deps (y (a)) {}, (y ()) {}, no entry {}, with a domain {}, with no domain in a clocked top {}, with no domain in a top with no clock {}, {} with two or more domains, with events empty {}, single {}, full {}",
+            "diff-si: {count} typed programs agree (seeds {seed} to {last}), each with its schema and an attachment, {} with a dependency, {} with a frame from the root into it, externs with deps (y (a)) {}, (y ()) {}, no entry {}, with a domain {}, with no domain in a clocked top {}, with no domain in a top with no clock {}, {} with two or more domains, with events empty {}, single {}, full {}, {} with lists of patterns ({} lists)",
             self.workspaces,
             self.root_frames,
             e[0][0],
@@ -134,7 +142,9 @@ impl Counts {
             self.domains,
             v[0],
             v[1],
-            v[2]
+            v[2],
+            self.listed,
+            self.lists
         )
     }
 }
