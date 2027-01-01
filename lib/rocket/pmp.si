@@ -61,12 +61,10 @@ fn tor_bottom(comptime N: Nat, pmp: [PMP; N], comptime i: Nat) -> config::PAddr 
 fn hit(entry: PMP, bottom: config::PAddr, addr: config::PAddr) -> Bool {
     let top = address_of(entry);
     let in_region = ((addr ^ top) & ~entry.mask) == 0;
-    // TODO(#936): one arm for NA4 and NAPOT.
     return match (entry.cfg.a) {
         PMPAddressMatch::Off => false,
         PMPAddressMatch::Tor => bottom <= addr && addr < top,
-        PMPAddressMatch::Na4 => in_region,
-        PMPAddressMatch::Napot => in_region,
+        PMPAddressMatch::Na4 | PMPAddressMatch::Napot => in_region,
     };
 }
 
@@ -94,10 +92,8 @@ pub module PMPChecker(comptime N: Nat) domains() {
     static_assert(config::XLEN / 8 <= config::PMP_GRANULARITY, "PMPChecker has no size port");
 
     // Upstream compares `prv > PRV.S`, so the reserved level acts as machine mode.
-    // TODO(#936): one arm for user and supervisor mode.
     let machine = match (prv) {
-        isa::Privilege::User => false,
-        isa::Privilege::Supervisor => false,
+        isa::Privilege::User | isa::Privilege::Supervisor => false,
         _ => true,
     };
     // The element `N` is the result when no entry matches.

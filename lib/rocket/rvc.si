@@ -155,12 +155,10 @@ fn expand(x: isa::InstructionWord) -> ExpandedInstruction {
     // `funct3` of SLT and SLTU on OP-32, which is no instruction. A subtract has `FUNCT7_ALT`.
     let ca_opcode = if (c[12]) { isa::OP_OP_32 } else { isa::OP_OP };
     let ca_funct3 = match (c[12] ## c[6:5]) {
-        0b0_00 => isa::F3_ADD,
+        0b0_00 | 0b1_00 | 0b1_01 => isa::F3_ADD,
         0b0_01 => isa::F3_XOR,
         0b0_10 => isa::F3_OR,
         0b0_11 => isa::F3_AND,
-        0b1_00 => isa::F3_ADD,
-        0b1_01 => isa::F3_ADD,
         0b1_10 => isa::F3_SLT,
         0b1_11 => isa::F3_SLTU,
     };

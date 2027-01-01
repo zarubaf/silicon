@@ -177,12 +177,7 @@ pub module MulDiv(comptime MUL_UNROLL: Nat, comptime DIV_UNROLL: Nat) {
         Phase::Ready => true,
         _ => false,
     };
-    // TODO(#936): one arm for the two states.
-    let done = match (state) {
-        Phase::DoneMultiply => true,
-        Phase::DoneDivide => true,
-        _ => false,
-    };
+    let done = match (state) { Phase::DoneMultiply | Phase::DoneDivide => true, _ => false };
 
     // The result is the low half, or the high half above the bit between the halves.
     let remainder = work.remainder;

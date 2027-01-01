@@ -48,35 +48,29 @@ pub enum MemoryCommand: UInt[5] {
 // Whether the command `cmd` is an AMO, reads memory, or writes memory: `isAMO`, `isRead`, and
 // `isWrite` upstream. An AMO reads and writes, and so does SC. A code with no variant does
 // neither.
-// TODO(#936): one arm for each group of commands.
 fn is_amo(cmd: MemoryCommand) -> Bool {
     return match (cmd) {
-        MemoryCommand::XaSwap => true,
-        MemoryCommand::XaAdd => true,
-        MemoryCommand::XaXor => true,
-        MemoryCommand::XaOr => true,
-        MemoryCommand::XaAnd => true,
-        MemoryCommand::XaMin => true,
-        MemoryCommand::XaMax => true,
-        MemoryCommand::XaMinu => true,
-        MemoryCommand::XaMaxu => true,
+        MemoryCommand::XaSwap
+            | MemoryCommand::XaAdd
+            | MemoryCommand::XaXor
+            | MemoryCommand::XaOr
+            | MemoryCommand::XaAnd
+            | MemoryCommand::XaMin
+            | MemoryCommand::XaMax
+            | MemoryCommand::XaMinu
+            | MemoryCommand::XaMaxu => true,
         _ => false,
     };
 }
 fn is_read(cmd: MemoryCommand) -> Bool {
     return match (cmd) {
-        MemoryCommand::Xrd => true,
-        MemoryCommand::Hlvx => true,
-        MemoryCommand::Xlr => true,
-        MemoryCommand::Xsc => true,
+        MemoryCommand::Xrd | MemoryCommand::Hlvx | MemoryCommand::Xlr | MemoryCommand::Xsc => true,
         _ => is_amo(cmd),
     };
 }
 fn is_write(cmd: MemoryCommand) -> Bool {
     return match (cmd) {
-        MemoryCommand::Xwr => true,
-        MemoryCommand::Pwr => true,
-        MemoryCommand::Xsc => true,
+        MemoryCommand::Xwr | MemoryCommand::Pwr | MemoryCommand::Xsc => true,
         _ => is_amo(cmd),
     };
 }
