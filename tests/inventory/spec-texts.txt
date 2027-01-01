@@ -335,3 +335,5 @@ lean | S003 Import alias as a value | 354
 unlisted | S010 `{}` is not a function | 354
 # The text "Bit range of a type" names no fix after a `; ` in ADR 0049 (#835).
 fix | S010 Bit range of a type | 835
+rust | S001 Comprehension without `comptime` | 924
+pin | S001 Comprehension without `comptime` | 924
