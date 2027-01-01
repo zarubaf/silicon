@@ -1,0 +1,13 @@
+// The twin of `match_pattern_list_bool.si` with one arm for each pattern: the same vectors.
+// TOP M()
+module M() domains() {
+    input a: UInt[4];
+    input b: UInt[4];
+    input c: Bool;
+    output y: UInt[4];
+    output z: UInt[4];
+    y := match (c) { true => a +% b, false => a +% b };
+    z := match (c) { false => a, _ => b };
+}
+// STEP in=(a 3 b 4 c false) out=(y 7 z 3)
+// STEP in=(a 3 b 4 c true) out=(y 7 z 4)
