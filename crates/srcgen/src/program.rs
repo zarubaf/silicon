@@ -885,7 +885,33 @@ pub struct Program {
     pub(crate) contexts: Vec<(String, Vec<Vec<Value>>)>,
 }
 
+/// Whether the pattern part of the arm that ends the text `before` holds a
+/// `|` outside parentheses. The part starts after the last `{` or `,` outside
+/// parentheses.
+fn listed_arm(before: &str) -> bool {
+    let mut depth = 0i32;
+    for c in before.bytes().rev() {
+        match c {
+            b')' | b']' => depth += 1,
+            b'(' | b'[' | b'{' | b',' if depth == 0 => return false,
+            b'(' | b'[' => depth -= 1,
+            b'|' if depth == 0 => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 impl Program {
+    /// The number of arms with a list of patterns (ADR 0054) in the text.
+    #[must_use]
+    pub fn pattern_lists(&self) -> usize {
+        let text = self.text();
+        text.match_indices(" => ")
+            .filter(|&(i, _)| listed_arm(&text[..i]))
+            .count()
+    }
+
     /// The source text.
     #[must_use]
     pub fn text(&self) -> String {
