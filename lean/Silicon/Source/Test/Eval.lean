@@ -5106,8 +5106,8 @@ def memMod : String := lay ++ "module M() {\n  input d: S;\n  input a: UInt[2];\
 A nested layout packs inside the range of its field: the chain lists the inner parts in their
 declaration order too. A generic layout runs the start check at each specialization, also for its
 first member. A last range that ends at the bit 1 leaves the bit 0 with no field. The module
-`layMod` costs exactly 180 units: its reserved range is one `const` node of the pack, which charges
-1 (cost spec, **`reinterpret` of hardware data**), and one unit less is `S015`.
+`layMod` costs exactly 180 units, and one unit less is `S015`. Its reserved range is one `const`
+node of the pack, which charges 1 (cost spec, **`reinterpret` of hardware data**).
 -/
 def nestMod : String := nestL ++ "module M() {\n  input o: Out;\n  output w: UInt[8];\n" ++
   "  w := reinterpret(UInt[8], o);\n}\n"
