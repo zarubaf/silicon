@@ -1,28 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The source printer of Lean `Source.Print` (`Expr.print`), for the base of an `@field` in the
-//! text "Family as a value" (design section 6.2). The text of an error prints the expression as
-//! the source form writes it, not as a slice of the source. It runs once, at the winning error.
-//! The evaluator runs on a stack that fits the height of the AST, and the walk recurses over that
-//! height only.
+//! The source printer of Lean `Source.Print` (`Expr.print` and `TypeExpr.print`), for the texts
+//! of section 6.2 of the design that print a part of the source. Examples are the base of an
+//! `@field` in the text "Family as a value" and the word type of a layout record (ADR 0057). The
+//! text of an error prints the expression as the source form writes it, not as a slice of the
+//! source. It runs once, at the winning error. The caller runs on a stack that fits the height of
+//! the AST, and the walk recurses over that height only.
 
-use crate::ops::binop_text;
-use parse::ast::{Arm, BinOp, BuiltinArgs, Expr, FnParam, Pattern, TypeExpr, UnOp};
+use crate::ast::{Arm, BinOp, BuiltinArgs, Expr, FnParam, Pattern, TypeExpr, UnOp};
 
 /// The level of a postfix form or a primary: the context of a base.
-pub(super) const POSTFIX: u8 = 12;
+pub const POSTFIX: u8 = 12;
 
 /// The level of a prefix operator and of a function type.
 const UNARY: u8 = 11;
 
 /// The text of `e` in a context that needs at least the level `ctx`.
-pub(super) fn print(e: &Expr, ctx: u8) -> String {
+#[must_use]
+pub fn print(e: &Expr, ctx: u8) -> String {
     let mut out = String::new();
     expr(e, ctx, &mut out);
     out
 }
 
 /// The text of the type expression `t` in its source form (Lean `TypeExpr.print`).
-pub(super) fn print_type(t: &TypeExpr) -> String {
+#[must_use]
+pub fn print_type(t: &TypeExpr) -> String {
     let mut out = String::new();
     type_expr(t, &mut out);
     out
@@ -110,7 +112,7 @@ fn expr(e: &Expr, ctx: u8, out: &mut String) {
     match e {
         Expr::Num { value, .. } => out.push_str(value.as_str()),
         Expr::Bool { value, .. } => out.push_str(if *value { "true" } else { "false" }),
-        Expr::Str { value, .. } => parse::quote(value, out),
+        Expr::Str { value, .. } => crate::quote(value, out),
         Expr::Name { name, .. } => out.push_str(name),
         Expr::Unary { op, arg, .. } => {
             out.push_str(match op {
@@ -128,7 +130,7 @@ fn expr(e: &Expr, ctx: u8, out: &mut String) {
             // A comparison is not associative, so neither of its operands is a comparison.
             expr(lhs, if own == 6 { own + 1 } else { own }, out);
             out.push(' ');
-            out.push_str(binop_text(*op));
+            out.push_str(op.text());
             out.push(' ');
             expr(rhs, own + 1, out);
         }
@@ -409,7 +411,7 @@ mod tests {
 
     /// The text of the expression `e` after a parse, at the context 0.
     fn printed(e: &str) -> String {
-        let parsed = parse::parse_expr(e, 64, 0).unwrap().unwrap();
+        let parsed = crate::parse_expr(e, 64, 0).unwrap().unwrap();
         print(parsed.expr(), 0)
     }
 
@@ -430,11 +432,11 @@ mod tests {
         ] {
             let text = printed(e);
             assert_eq!(text, want, "{e}");
-            assert!(parse::parse_expr(&text, 64, 0).unwrap().is_ok(), "{text}");
+            assert!(crate::parse_expr(&text, 64, 0).unwrap().is_ok(), "{text}");
         }
         assert_eq!(
             print(
-                parse::parse_expr("-(1.u(8))", 64, 0)
+                crate::parse_expr("-(1.u(8))", 64, 0)
                     .unwrap()
                     .unwrap()
                     .expr(),
@@ -460,7 +462,7 @@ mod tests {
         ] {
             let text = printed(e);
             assert_eq!(text, want, "{e}");
-            assert!(parse::parse_expr(&text, 64, 0).unwrap().is_ok(), "{text}");
+            assert!(crate::parse_expr(&text, 64, 0).unwrap().is_ok(), "{text}");
         }
     }
 }

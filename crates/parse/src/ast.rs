@@ -286,6 +286,37 @@ pub enum BinOp {
     Mulw,
 }
 
+impl BinOp {
+    /// The source text of the operator, for example `+%` for `Addw`.
+    #[must_use]
+    pub fn text(self) -> &'static str {
+        match self {
+            BinOp::Lor => "||",
+            BinOp::Land => "&&",
+            BinOp::Or => "|",
+            BinOp::Xor => "^",
+            BinOp::And => "&",
+            BinOp::Eq => "==",
+            BinOp::Ne => "!=",
+            BinOp::Lt => "<",
+            BinOp::Le => "<=",
+            BinOp::Gt => ">",
+            BinOp::Ge => ">=",
+            BinOp::Concat => "##",
+            BinOp::Shl => "<<",
+            BinOp::Shr => ">>",
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Addw => "+%",
+            BinOp::Subw => "-%",
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Rem => "%",
+            BinOp::Mulw => "*%",
+        }
+    }
+}
+
 /// An expression. A type in an expression position, such as `UInt[8]`, is an `Index`. An array
 /// type `[T; N]` is an `ArrayType`. Its element is a type expression, so `Expr` and
 /// `TypeExpr` are mutually recursive, as in Lean.

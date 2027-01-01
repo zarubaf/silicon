@@ -13,7 +13,6 @@
 //! notes of step 7 build their words only when an error needs them.
 
 use super::call::Actual;
-use super::source::print_type;
 use super::{Evaluator, Out, Res, fail};
 use crate::Code;
 use crate::hw::{Handle, Part, Seen, Val};
@@ -22,6 +21,7 @@ use crate::ops::Note;
 use crate::types::{Ty, TyId, Types};
 use crate::value::{Value, copy_list, copy_text};
 use parse::ast::{Expr, NodeId, Param, ParamMode, Pos, TypeExpr};
+use parse::print::print_type;
 use resolve::{DeclId, Form, Kind, Prelude, Resolved, Target};
 use std::collections::BTreeMap;
 

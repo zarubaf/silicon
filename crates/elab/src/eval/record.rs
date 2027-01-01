@@ -323,7 +323,7 @@ impl Evaluator<'_> {
         let ty = match self.store.seen(&callee) {
             Seen::Static(Value::Type(t)) if matches!(self.tys.get(*t), Ty::Struct(_)) => *t,
             _ => {
-                let x = str_text(&super::source::print(head, super::source::POSTFIX));
+                let x = str_text(&parse::print::print(head, parse::print::POSTFIX));
                 return fail(
                     Code::S010,
                     head.pos(),
