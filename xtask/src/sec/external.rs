@@ -209,14 +209,15 @@ pub(crate) fn unproven(set: &Path, chain: &Chain, inventory: &str) -> Option<Str
 }
 
 /// The lines of the map text `text` that give the ports of the subject: each
-/// `drop`, `free`, and `tie` line of the subject, and the subject port of
-/// each `port` line, with no comment and single spaces.
+/// `drop`, `free`, `tie`, and `constant` line of the subject, and the subject
+/// port of each `port` line, with no comment and single spaces. A `constant`
+/// line counts with its value, so the two maps of a chain claim one value.
 fn subject_lines(text: &str) -> BTreeSet<String> {
     let mut lines = BTreeSet::new();
     for line in text.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
         match words.as_slice() {
-            ["drop" | "free" | "tie", "subject", ..] => {
+            ["drop" | "free" | "tie" | "constant", "subject", ..] => {
                 lines.insert(words.join(" "));
             }
             ["port", _, port, ..] => {
