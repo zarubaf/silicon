@@ -1,0 +1,10 @@
+// An element `_` of an array literal at a hole position is a hole (ADR 0056): the element `0` has no reset, and the
+// element `1` resets to 0. Before ADR 0056, the `_` was a name, which was `S003` with no binding.
+// TOP M()
+// CHECK: (reg r$0e (bits 8) clock$0clk){{$}}
+// CHECK: (reg r$1e (bits 8) clock$0clk (reset sync clock$0rst (const 8 0)))
+module M() {
+    input x: [UInt[8]; 2];
+    reg r: [UInt[8]; 2] = [_, 0];
+    r := x;
+}

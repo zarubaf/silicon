@@ -1,0 +1,12 @@
+// S010: the struct `E` has no field `zz`, so the hole of that entry has no part (ADR 0056).
+// TOP M()
+struct E {
+    l: Bool,
+    a: UInt[2],
+}
+module M() {
+    input x: E;
+    // expected-error S010 @+1
+    reg r: E = E { l: false, zz: _ };
+    r := x;
+}

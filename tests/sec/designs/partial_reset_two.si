@@ -1,0 +1,12 @@
+// Two counters: `k` resets to 0, and `c` has no reset value (ADR 0047). The reference of the pair `partial_reset`.
+module Count() {
+    input en: Bool;
+    output m: UInt[4];
+    output n: UInt[4];
+    reg k: UInt[4] = 0;
+    reg c: UInt[4] = _;
+    k := if (en) { k +% 1 } else { k };
+    c := if (en) { c +% 1 } else { c };
+    m := k;
+    n := c;
+}

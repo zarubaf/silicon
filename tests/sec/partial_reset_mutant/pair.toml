@@ -1,0 +1,15 @@
+# `partial_reset` against a subject that also resets the free leaf `c`. A reset then clears `c` on
+# the subject only, so the pair must fail.
+map = "map.txt"
+
+[reference]
+file = "../designs/partial_reset_two.si"
+top = "Count()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/partial_reset_mutant.si"
+top = "Count()"
+clock = "clock$0clk"
+reset = "clock$0rst"

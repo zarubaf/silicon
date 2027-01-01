@@ -1,0 +1,22 @@
+// `let _ = e;` evaluates `e` and discards its value (ADR 0056): it binds nothing and gives no core `let`. The value
+// still evaluates, so the register of the helper `keep` exists, and the typed use of `let _: T = e;` still runs. A
+// second `let _` in one scope is no second declaration.
+// TOP M()
+// CHECK-NOT: (let _
+// CHECK: (reg keep${{[0-9]+}}c$h (bits 8) clock$0clk (reset sync clock$0rst (const 8 0)))
+// CHECK-NOT: (let _
+fn keep(v: UInt[8]) -> UInt[8] {
+    reg h: UInt[8] = 0;
+    h := v;
+    return h;
+}
+module M() {
+    input d: UInt[8];
+    output q: UInt[8];
+    let _ = d;
+    let _: UInt[8] = d +% 1;
+    let mut _ = d;
+    let _ = keep(d);
+    let _ = 0;
+    q := d;
+}

@@ -1,0 +1,14 @@
+// S003: a function result has no hole position (ADR 0056), so its `_` is `_` as a value.
+// TOP M()
+struct E {
+    l: Bool,
+    a: UInt[2],
+}
+fn f() -> E {
+    // expected-error S003 @+1
+    return E { l: false, a: _ };
+}
+module M() {
+    output y: E;
+    y := f();
+}

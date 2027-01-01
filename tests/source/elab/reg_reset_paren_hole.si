@@ -1,0 +1,9 @@
+// `= (_)` is a hole at the whole reset value (ADR 0056). The AST keeps no parentheses, so it gives the register of
+// `= _`: no `reset` form. Before ADR 0056, it read a name `_`, which was `S003` with no binding.
+// TOP M()
+// CHECK: (reg r (bits 8) clock$0clk){{$}}
+module M() {
+    input x: UInt[8];
+    reg r: UInt[8] = (_);
+    r := x;
+}
