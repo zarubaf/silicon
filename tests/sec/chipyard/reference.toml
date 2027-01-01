@@ -94,9 +94,9 @@ proof = "tests/sec/rocket_records"
 # of that inventory.
 [run]
 date = "2027-01-01"
-commit = "4fc2534c9395bb7f13b969ba4bdcc7a277c067f1"
-result = "27 pairs: 11 PASS, 16 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
-files = "24f7022c6394cb55bc9ef2c5c10f4a0967ac0ae3a079edd6e83d713c284336d5"
+commit = "84a70473c8203aa4a12196401b354be39cde56af"
+result = "30 pairs: 11 PASS, 19 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
+files = "82c7dccd895acc6323903a5bf836d6fb3de743d4d472074a68cf374733947a11"
 
 [run.subjects]
 alu = "c2fb53c0f32bd9b3204f774ae7938cb94b6cef3d86674c68bfcde5742e7aa35d"
