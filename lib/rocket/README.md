@@ -628,6 +628,6 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of the three fi
 - The decode rows of A and M, the expander, and the instance of `MulDiv` do not read the extension flags of `config.si`. `CSRFile` thus rejects a false flag ([issue #966](https://github.com/zarubaf/silicon/issues/966)).
 - The counts of breakpoints and of PMP entries are constants of `config.si`, not parameters of `CSRFile`. Thus no vector test runs at another count ([issue #968](https://github.com/zarubaf/silicon/issues/968)).
 - The time of `smtbmc yices` on the pairs of `Rocket` changes much for small changes of the structure ([issue #978](https://github.com/zarubaf/silicon/issues/978)).
-- The `TODO` lines of `core.si` name the gaps of the language that make its text longer: #785, #924, #936, and #954.
+- The `TODO` lines of `core.si` name the gaps of the language that make its text longer: #785, #924, and #954.
 - The vectors of `ibuf.si` and `arbiter.si` keep the flat names, and a wrapper maps them to the records.
 - CI runs no pair of `Rocket` with the reference (#673). It checks only the guard of `tests/sec/chipyard/` and the edits of its mutants. After a change of `core.si`, the recorded lines of `library` and of the mutants of the core can be stale. Then the claim for the package `Rocket` rests on the chain through `rocket_records`. The vectors of the core check the end state of a program, not the cycle of each instruction.
