@@ -330,7 +330,7 @@ A `UInt[2]` has four values, and four arms name them. This `match` needs no `_`.
 // STEP in=(a 3 b 5 invert true mode 3) out=(y 255)
 ```
 
-A pattern is a literal, a variant path, or `_`. It is not an expression, a range, or a list of values. A literal pattern must fit the type of the scrutinee. A pattern has no width call: write `3`, not `3.u(2)`.
+A pattern is a literal, a variant path, or `_`. It is not an expression or a range. One arm can hold a list of patterns, as a later section shows. A literal pattern must fit the type of the scrutinee. A pattern has no width call: write `3`, not `3.u(2)`.
 
 The arms of a `match` can all be literals, as the arms of an `if` can. Such a `match` waits for its type, and its use gives the type, as chapter 2 shows for the `if`. [`sizes.si`](../../tests/source/book/ch07/sizes.si) decodes a size code into a number of bytes:
 
@@ -402,6 +402,51 @@ module Pick() domains() {
 ```
 
 A `default` that no value reaches is a habit from SystemVerilog, where it protects against `X`. Silicon has no `X`, so the arm is dead code. The rule has a benefit: when a `match` has a `_` arm, you know that some value reaches it.
+
+### A list of patterns
+
+Often, a group of values has one result. [`decode.si`](../../tests/source/book/ch07/decode.si) decodes an opcode of 3 bits, and each unit executes a group of opcodes:
+
+```si ch07/decode.si#decode
+module Decode() domains() {
+    // 0 ADD, 1 SUB, 2 AND, 3 OR, 4 LOAD, 5 STORE, 6 BRANCH, 7 JUMP.
+    input op: UInt[3];
+    // 0 the ALU, 1 the memory, 2 the branch unit.
+    output unit: UInt[2];
+    // The instruction writes a register.
+    output writes: Bool;
+    unit := match (op) {
+        0 | 1 | 2 | 3 => 0,
+        4 | 5 => 1,
+        6 | 7 => 2,
+    };
+    writes := match (op) {
+        0 | 1 | 2 | 3 | 4 | 7 => true,
+        5 | 6 => false,
+    };
+}
+```
+
+An arm can hold a list of patterns, with a `|` between two patterns. The arm matches each value that a pattern of its list matches. Thus `4 | 5 => 1` gives the memory unit to LOAD and STORE. A `|` after the `=>` is the bit OR of chapter 2, so `0 | 1 => a | b` has two patterns and one value.
+
+The coverage rule counts each pattern of a list. The three arms of `unit` name the eight values of `UInt[3]`, so the `match` needs no `_`. A value in two patterns is the error `S021`, also when the two patterns are in one list.
+
+A list of patterns cannot hold `_` or a binder, and the compiler rejects each of them with the error `S001`.
+
+The source vectors give each opcode one time, so each pattern of each list matches one time:
+
+```si ch07/decode.si#steps
+// STEP in=(op 0) out=(unit 0 writes true)
+// STEP in=(op 1) out=(unit 0 writes true)
+// STEP in=(op 2) out=(unit 0 writes true)
+// STEP in=(op 3) out=(unit 0 writes true)
+// STEP in=(op 4) out=(unit 1 writes true)
+// STEP in=(op 5) out=(unit 1 writes false)
+// STEP in=(op 6) out=(unit 2 writes false)
+// STEP in=(op 7) out=(unit 2 writes true)
+```
+
+In the circuit, an arm with a list has one select: the OR of the compares of its patterns. The arm then has one AND with its value, not one for each pattern. The list also tells the reader that the values share one result. With one arm for each value, the reader must compare the values of eight arms.
 
 ### A static scrutinee
 
