@@ -897,6 +897,57 @@ mod tests {
     }
 
     #[test]
+    fn the_lines_of_a_proof_and_of_each_proof_below_it_pair_the_start_state() {
+        let root = tempfile::tempdir().unwrap();
+        let sec = root.path().join("tests/sec");
+        let side = "file = \"a.sv\"\ntop = \"m\"\n";
+        for (name, map) in [
+            ("t", "child p p1 pp\n"),
+            ("pp", "child q q qq\nshared c d\n"),
+            ("qq", "child u u\nshared h h\n"),
+            ("ring", "child r r ring\n"),
+        ] {
+            let dir = sec.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let text = format!("map = \"map.txt\"\n[reference]\n{side}[subject]\n{side}");
+            std::fs::write(dir.join("pair.toml"), text).unwrap();
+            std::fs::write(dir.join("map.txt"), map).unwrap();
+        }
+        let budget = Budget {
+            seed: 1,
+            seeds: 1,
+            cycles: 10,
+            reset_percent: 5,
+        };
+        let run = Run {
+            silicon: Path::new("silicon"),
+            runtime: &[],
+            budget,
+            waves: root.path(),
+            sec: &sec,
+        };
+        let work = root.path().join("work");
+        let top = map::parse("child p p1 pp\n").unwrap().pairs;
+        let found = proof_lines(&top, &run, &work, &sec.join("t"), &[]).unwrap();
+        let shown: Vec<[String; 2]> = found
+            .iter()
+            .map(|p| p.parts.each_ref().map(|parts| parts[0].register.clone()))
+            .collect();
+        // The one-text child `u` of the lowest map pairs no state.
+        assert_eq!(
+            shown,
+            [["p.c", "p1.d"], ["p.q.h", "p1.q.h"]].map(|l| l.map(str::to_owned))
+        );
+        let ring = map::parse("child r r ring\n").unwrap().pairs;
+        assert_eq!(
+            proof_lines(&ring, &run, &work, &sec.join("t"), &[])
+                .err()
+                .as_deref(),
+            Some("the proof `ring` is in a cycle of the proofs")
+        );
+    }
+
+    #[test]
     fn a_port_of_one_side_needs_its_line_and_a_constant_must_hold() {
         // Each port: its name, its width, and an `i` for an input.
         let ports = |text: &str| -> Vec<Port> {
