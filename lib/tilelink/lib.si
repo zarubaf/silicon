@@ -111,42 +111,24 @@ pub struct E(comptime P: Params) {
 // The opcodes with a data payload.
 pub fn has_data_a(op: OpA) -> Bool {
     return match (op) {
-        OpA::PutFullData => true,
-        OpA::PutPartialData => true,
-        OpA::ArithmeticData => true,
-        OpA::LogicalData => true,
-        OpA::Get => false,
-        OpA::Intent => false,
-        OpA::AcquireBlock => false,
-        OpA::AcquirePerm => false,
+        OpA::PutFullData | OpA::PutPartialData | OpA::ArithmeticData | OpA::LogicalData => true,
+        OpA::Get | OpA::Intent | OpA::AcquireBlock | OpA::AcquirePerm => false,
     };
 }
 pub fn has_data_b(op: OpB) -> Bool {
     return match (op) {
-        OpB::PutFullData => true,
-        OpB::PutPartialData => true,
-        OpB::ArithmeticData => true,
-        OpB::LogicalData => true,
-        OpB::Get => false,
-        OpB::Intent => false,
-        OpB::ProbeBlock => false,
-        OpB::ProbePerm => false,
+        OpB::PutFullData | OpB::PutPartialData | OpB::ArithmeticData | OpB::LogicalData => true,
+        OpB::Get | OpB::Intent | OpB::ProbeBlock | OpB::ProbePerm => false,
     };
 }
 pub fn has_data_c(op: OpC) -> Bool {
     return match (op) {
-        OpC::AccessAckData => true,
-        OpC::ProbeAckData => true,
-        OpC::ReleaseData => true,
+        OpC::AccessAckData | OpC::ProbeAckData | OpC::ReleaseData => true,
         _ => false,
     };
 }
 pub fn has_data_d(op: OpD) -> Bool {
-    return match (op) {
-        OpD::AccessAckData => true,
-        OpD::GrantData => true,
-        _ => false,
-    };
+    return match (op) { OpD::AccessAckData | OpD::GrantData => true, _ => false };
 }
 
 // The base-2 logarithm of the bytes of one beat, and of the largest message that `size` can name.
@@ -338,14 +320,10 @@ fn decode(comptime W: Nat, comptime r: Range, address: UInt[W]) -> Bool {
 // TL-C, and it gets a `Grant`.
 fn error_opcode(op: OpA) -> OpD {
     return match (op) {
-        OpA::PutFullData => OpD::AccessAck,
-        OpA::PutPartialData => OpD::AccessAck,
-        OpA::ArithmeticData => OpD::AccessAckData,
-        OpA::LogicalData => OpD::AccessAckData,
-        OpA::Get => OpD::AccessAckData,
+        OpA::PutFullData | OpA::PutPartialData => OpD::AccessAck,
+        OpA::ArithmeticData | OpA::LogicalData | OpA::Get => OpD::AccessAckData,
         OpA::Intent => OpD::HintAck,
-        OpA::AcquireBlock => OpD::Grant,
-        OpA::AcquirePerm => OpD::Grant,
+        OpA::AcquireBlock | OpA::AcquirePerm => OpD::Grant,
     };
 }
 // A manager of TL-UH that denies each request. It takes each beat of a request, then it gives the

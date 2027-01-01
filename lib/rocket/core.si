@@ -164,13 +164,8 @@ struct LLWB {
 const LLWB_SOURCES: Nat = 3;
 
 // Whether the CSR command `c` sets or clears bits. With `rs1` x0, such an instruction only reads.
-// TODO(#936): one arm for the two commands.
 fn sets_or_clears(c: csr::CSRCommand) -> Bool {
-    return match (c) {
-        csr::CSRCommand::Set => true,
-        csr::CSRCommand::Clear => true,
-        _ => false,
-    };
+    return match (c) { csr::CSRCommand::Set | csr::CSRCommand::Clear => true, _ => false };
 }
 
 // The CSR command of the write-back stage, `CSR.maskCmd` upstream: an empty stage clears the bit 2
@@ -187,29 +182,25 @@ fn inst_bytes(rvc: Bool) -> config::XWord {
 
 // The immediate of an instruction in the format `sel`: the Chisel object `ImmGen`. Each part is a
 // field of the instruction, the sign, or 0, by the format. A code with no variant takes `_`.
-// TODO(#936): one arm for two formats with one value.
 fn imm_gen(sel: decode::ImmSel, inst: isa::InstructionWord) -> config::XWord {
     let sign = match (sel) { decode::ImmSel::Z => false, _ => inst[31] };
     // The sign in each bit of the widest field that it fills, the bits 30:20.
     let fill: UInt[11] = if (sign) { 0x7FF } else { 0 };
     let b30_20 = match (sel) { decode::ImmSel::U => inst[30:20], _ => fill };
     let b19_12 = match (sel) {
-        decode::ImmSel::U => inst[19:12],
-        decode::ImmSel::Uj => inst[19:12],
+        decode::ImmSel::U | decode::ImmSel::Uj => inst[19:12],
         _ => fill[7:0],
     };
     let b11 = match (sel) {
-        decode::ImmSel::U => false,
-        decode::ImmSel::Z => false,
+        decode::ImmSel::U | decode::ImmSel::Z => false,
         decode::ImmSel::Uj => inst[20],
         decode::ImmSel::Sb => inst[7],
         _ => sign,
     };
-    let b10_5 = match (sel) { decode::ImmSel::U => 0, decode::ImmSel::Z => 0, _ => inst[30:25] };
+    let b10_5 = match (sel) { decode::ImmSel::U | decode::ImmSel::Z => 0, _ => inst[30:25] };
     let b4_1 = match (sel) {
         decode::ImmSel::U => 0,
-        decode::ImmSel::S => inst[11:8],
-        decode::ImmSel::Sb => inst[11:8],
+        decode::ImmSel::S | decode::ImmSel::Sb => inst[11:8],
         decode::ImmSel::Z => inst[19:16],
         _ => inst[24:21],
     };
@@ -708,12 +699,11 @@ pub module Rocket() {
     };
     // A command that fences the TLB or flushes the data cache has no size. Its size holds whether
     // `rs2` and `rs1` are other than x0.
-    // TODO(#936): one arm for the four commands.
     let id_fence_cmd = match (id_ctrl.mem_cmd) {
-        hellacache::MemoryCommand::Sfence => true,
-        hellacache::MemoryCommand::Hfencev => true,
-        hellacache::MemoryCommand::Hfenceg => true,
-        hellacache::MemoryCommand::FlushAll => true,
+        hellacache::MemoryCommand::Sfence
+            | hellacache::MemoryCommand::Hfencev
+            | hellacache::MemoryCommand::Hfenceg
+            | hellacache::MemoryCommand::FlushAll => true,
         _ => false,
     };
     let id_mem_size = if (id_fence_cmd) {

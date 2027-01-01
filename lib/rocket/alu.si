@@ -92,13 +92,7 @@ pub module RocketALU() domains() {
     let cmp = cmp_inverted(func) != (if (cmp_eq(func)) { in1_xor_in2 == 0 } else { slt });
 
     let shamt = in2[b::index_width(config::XLEN) - 1:0];
-    // TODO(#936): one arm for the three functions.
-    let shift_right = match (func) {
-        ALUFn::Sr => true,
-        ALUFn::Sra => true,
-        ALUFn::Bext => true,
-        _ => false,
-    };
+    let shift_right = match (func) { ALUFn::Sr | ALUFn::Sra | ALUFn::Bext => true, _ => false };
     let shin = if (shift_right) { in1 } else { b::reverse(in1) };
     // A sign bit above the operand makes the shift arithmetic for SRA.
     let shin_ext = reinterpret(SInt[config::XLEN + 1], (shift_arithmetic(func) && shin[MSB]) ## shin);
@@ -109,35 +103,22 @@ pub module RocketALU() domains() {
     };
 
     let use_xor = match (func) {
-        ALUFn::Xor => true,
-        ALUFn::Or => true,
-        ALUFn::Orn => true,
-        ALUFn::Xnor => true,
+        ALUFn::Xor | ALUFn::Or | ALUFn::Orn | ALUFn::Xnor => true,
         _ => false,
     };
     let use_and = match (func) {
-        ALUFn::Or => true,
-        ALUFn::And => true,
-        ALUFn::Andn => true,
-        ALUFn::Orn => true,
+        ALUFn::Or | ALUFn::And | ALUFn::Andn | ALUFn::Orn => true,
         _ => false,
     };
     let logic = (if (use_xor) { in1_xor_in2 } else { 0 }) | (if (use_and) { in1_and_in2 } else { 0 });
 
     let is_cmp = match (func) {
-        ALUFn::Slt => true,
-        ALUFn::Sge => true,
-        ALUFn::Sltu => true,
-        ALUFn::Sgeu => true,
+        ALUFn::Slt | ALUFn::Sge | ALUFn::Sltu | ALUFn::Sgeu => true,
         _ => false,
     };
     let shift_logic = word_of(is_cmp && slt) | logic | shout;
 
-    out := match (func) {
-        ALUFn::Add => sum,
-        ALUFn::Sub => sum,
-        _ => shift_logic,
-    };
+    out := match (func) { ALUFn::Add | ALUFn::Sub => sum, _ => shift_logic };
     adder_out := sum;
     cmp_out := cmp;
 }
