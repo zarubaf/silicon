@@ -227,6 +227,13 @@ enum NotFn {
     Local,
 }
 
+/// The name `_`: a hole in a reset value, and no name elsewhere (ADR 0056).
+const WILD: &str = "_";
+
+/// The `S003` text "`_` as a value" of section 6.2 (F91).
+pub(crate) const WILD_TEXT: &str = "`_` is no name: `let _ = e;` discards `e`, and in a reset value `_` \
+                         means no reset for a part; name a value";
+
 /// The `S003` texts "Receiver call of" a kind of section 6.2, for the name or path `x`: a struct,
 /// a constant, a type, a module, a variant, an import alias, a hidden import alias, and a local.
 fn not_fn_text(x: &str, kind: &NotFn) -> String {
@@ -1002,7 +1009,7 @@ impl Walker {
                 self.ty(ty);
                 self.domain(domain.as_ref());
                 if let Some(init) = init {
-                    self.expr(init);
+                    self.reset_expr(init);
                 }
                 self.declare(name, Kind::Reg);
             }
@@ -1053,7 +1060,12 @@ impl Walker {
                     self.ty(ty);
                 }
                 self.expr(value);
-                self.declare(name, Kind::Local);
+                // A `let` with the binder `_` discards its value, so it binds no name (F91).
+                if name.name == WILD {
+                    self.new_decl(name, Kind::Local, None);
+                } else {
+                    self.declare(name, Kind::Local);
+                }
             }
             Stmt::Assign { target, value, .. } | Stmt::Connect { target, value, .. } => {
                 self.expr(target);
@@ -1116,6 +1128,46 @@ impl Walker {
                 self.ty(ty);
                 self.declare(name, Kind::Alias);
             }
+        }
+    }
+
+    /// The reset value of a `reg` (ADR 0056, F92, Lean `resetExpr`). The name `_` at a hole
+    /// position is a hole, and it binds to nothing. The hole positions are the value itself, the
+    /// value of an entry and the base of a record literal at a hole position, an element of an
+    /// array or a tuple literal at a hole position, and the body of an array comprehension at a
+    /// hole position. Each other form resolves as an expression does, so a `_` there is `S003`
+    /// "`_` as a value". The parts resolve in the order of `expr`.
+    fn reset_expr(&mut self, expr: &mut Expr) {
+        match expr {
+            Expr::Name { name, .. } if name == WILD => {}
+            Expr::Record {
+                head, fields, base, ..
+            } => {
+                self.expr(head);
+                for value in fields
+                    .iter_mut()
+                    .map(|f| &mut f.value)
+                    .chain(base.as_deref_mut())
+                {
+                    self.reset_expr(value);
+                }
+            }
+            Expr::Tuple { elems, .. } | Expr::Array { elems, .. } => {
+                for elem in elems {
+                    self.reset_expr(elem);
+                }
+            }
+            Expr::Compr {
+                var, lo, hi, body, ..
+            } => {
+                self.expr(lo);
+                self.expr(hi);
+                self.scopes.open();
+                self.declare(var, Kind::Loop);
+                self.reset_expr(body);
+                self.scopes.close();
+            }
+            _ => self.expr(expr),
         }
     }
 
@@ -1830,8 +1882,12 @@ impl Walker {
     }
 
     /// A name in an expression is anything but a module. The package `std` gets the text of an
-    /// import alias.
+    /// import alias. The name `_` is no name, so it reads no declaration (F91).
     fn value_name(&mut self, pos: Pos, id: NodeId, name: &str) {
+        if name == WILD {
+            self.reject(pos, WILD_TEXT.to_owned());
+            return;
+        }
         match self.lookup(name) {
             Some(target) if self.is_module(target) => self.reject(
                 pos,
