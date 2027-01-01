@@ -84,6 +84,8 @@ The cost model:
   Each iteration then charges the size of its loop value before it binds it, and its body block charges once.
 - An array comprehension (F90) charges as a `comptime for` with the same header.
   Each pass charges 1 for its element in the place of the body block, and the join charges as the join of an array literal.
+- A hole of a reset value (F92) charges 1 for its node, then the zero size of the type of its part.
+  This is the charge of the zero `T()` after its node.
 - A call charges its expression node.
   The body block of the callee charges as a statement.
 - A type expression charges as an expression.
@@ -376,6 +378,7 @@ Each charge is known before its work, by the principle above:
   Each emitted core node charges one unit, so an aggregate pays for each of its leaves.
   The lowering of a port charges each leaf before it makes that leaf: 1 for the port node, plus the bytes of the leaf name.
   The lowering makes no list of the leaves before their charges.
+  A leaf of a register with a reset value charges 1 for each path of a hole of its register, before its reset node (F92).
 - **`mem` statement.**
   The statement charges 1, and its type expression and its depth expression charge as expressions.
   Nothing else charges.
