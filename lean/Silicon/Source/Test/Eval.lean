@@ -4853,8 +4853,8 @@ def heldSrc : String :=
     "let a = [comptime for i in n..inc(n) { i }]; return a[0] + n; }"
 #guard out heldSrc "first()" == "(int 5)"
 #guard exact heldSrc "first()" 45
--- A pass keeps the value of a `let mut` local at the end of the pass, also when a later pass changes
--- it through a `mut` argument, and the change of the held local charges its size.
+-- A pass keeps the value of a `let mut` local at the end of the pass, also when a later pass
+-- changes it through a `mut` argument, and the change of the held local charges its size.
 def snapSrc : String :=
   "fn set_first(mut a: [Int; 2], k: Int) -> Int { a[0] = k; return k; }\n" ++
     "fn snapshots() -> Int { let mut a = [0, 0]; let s = [comptime for i in 0..3 { " ++
