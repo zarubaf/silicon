@@ -1,0 +1,17 @@
+# The `ShiftQueue(FrontendResp, 5, true, false)` of the package `util` against the `ShiftQueue` of
+# the Chipyard reference, the fetch queue of the `Frontend`, in each cycle from the reset on. A top
+# selection takes no type, so the subject is the root directory `fetch_queue`, which names it.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "ShiftQueue"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../designs/fetch_queue/"
+deps = "../../../../lib/rocket.deps"
+top = "FetchQueue"
+clock = "clock$0clk"
+reset = "clock$0rst"

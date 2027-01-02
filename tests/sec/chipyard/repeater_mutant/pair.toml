@@ -1,0 +1,23 @@
+# A mutant of the wrapper of the repeater, against the Chipyard reference. It must fail. The
+# wrapper never asks for a repeat, so the repeater sends each element once. An edit changes only a
+# file of the root directory of the subject, the wrapper, not the package (#1048).
+# A change of the text of `find` in `repeater.si` breaks the edit, and the pair is then an error.
+map = "../repeater/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "Repeater_TLBundleA_a32d32s7k1z3u"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../designs/fragmenter_repeater/"
+deps = "../../../../lib/tilelink.deps"
+top = "FragmenterRepeater"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "repeater.si"
+find = 'repeater.repeat := repeat;'
+replace = 'repeater.repeat := false;'
