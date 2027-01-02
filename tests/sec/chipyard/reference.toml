@@ -116,9 +116,9 @@ proof = "tests/sec/rocket_records"
 # of that inventory.
 [run]
 date = "2027-01-02"
-commit = "b59f8298655358f88231eba7a64c2ae40e6cad0e"
-result = "36 pairs: 14 PASS, 22 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
-files = "3fc2ca7439ba373c4e728bd55c4e29b6206b758c903888ff2661975d1a6ee282"
+commit = "06de22d645ac67cb9c036208515ababd2bc5f4c1"
+result = "40 pairs: 16 PASS, 24 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
+files = "2492f76590514fdabd0bc9a048a24373af050afb1b7429af1785225efc4e04d2"
 
 [run.subjects]
 alu = "c2fb53c0f32bd9b3204f774ae7938cb94b6cef3d86674c68bfcde5742e7aa35d"
@@ -133,4 +133,6 @@ intxbar = "6dd04f016a4fc78bb3651bb26384a52d3cd9324a3b8feb24da33faee60020b34"
 muldiv = "5230c7d1f18d043b97f0baf8abff6901b9a1098a5d0ef7efca718a8f431372f9"
 pma = "b79ed99cc487f6325962f8bc3e0ceb45104ba1ef7f85aaf43d3ea674a45b8ad5"
 pmp = "0bd51194f982ffb76b2cefe6494191ae38713cc916117f612d161ce5c1385d5b"
+repeater = "f58dd32f5d00fb8d67dbab11485c480650c2ca3f1fba6f74628bc2c8659bcb7f"
 rvc = "db299f3e3a77bd9ba0c45ff83a02ff84804416b5d0cd146932b95fa51876c90e"
+shift_queue = "d3e460053278b230665a881f88969b87252310367af5bda102f22b248ab90424"
