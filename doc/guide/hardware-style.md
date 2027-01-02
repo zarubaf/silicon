@@ -70,7 +70,14 @@ reg buf_valid: Bool = false;
 reg buf: Parcel = _;
 ```
 
-A register has one reset value for all its fields. A flag with a reset and data without a reset are thus two registers.
+A register can leave a part without a reset. Write `_` for that part of its reset value ([ADR 0056](../adr/0056-a-record-register-can-leave-a-part-without-a-reset.md)). Keep one register for each upstream register. `IBuf` keeps `buf_valid` and `buf`, because upstream has two registers. `CSRFile` keeps one register `state`, and each `_` is a part with no reset in the reference. This example shows two of its fields:
+
+```text
+reg_dpc: _,
+reg_pmp: [comptime for i in 0..config::PMP_ENTRIES {
+    PMPEntry { l: false, a: 0, x: _, w: _, r: _, addr: _ }
+}],
+```
 
 Write the next value of a record register in one statement. A pipeline stage of Rocket takes the instruction of the stage before it, or it keeps its own. Write each event as an update form, with the result of the event before it as its base. The last event wins, as the later `when` block of Chisel does. This example shortens the record literal of `core.si` to two of its seven fields, as short entries:
 
@@ -250,6 +257,23 @@ Write a field with the bounds of the data sheet (ADR 0049):
 Before: `remainder.b::bits(33, 32)`. After: `remainder[64:33]`.
 
 Before: `reinterpret(UInt[6], (c.b::bits(2, 5), c.b::bit(12)))`. After: `c[12] ## c[6:2]`.
+
+Give a view of a word of the specification a layout record ([ADR 0057](../adr/0057-a-record-can-state-the-bit-range-of-each-field-of-a-word.md)). Write its ranges from the high bit down, as the specification does. Write reserved bits as `_[hi:lo]`. Keep plain records for groups of signals.
+
+```text
+struct PMPConfigBits: UInt[8] {
+    l[7]: Bool,
+    _[6:5],
+    a[4:3]: UInt[2],
+    x[2]: Bool,
+    w[1]: Bool,
+    r[0]: Bool,
+}
+```
+
+A reserved range reads 0 after a read-modify-write through the layout. A register that stores the whole word needs a named field for bits it must keep. Thus `MisaBits` of `CSRFile` names its bits 29 to 26 `zero26`, because `reg_misa` keeps them.
+
+A layout register has one leaf for each field, so each field gets its own cells of a word. Judge a layout register by bit-level cells, not word cells.
 
 ## Constants and enums
 
