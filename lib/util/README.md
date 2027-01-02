@@ -6,8 +6,10 @@
 - A delay line with an enable.
 - A priority arbiter and a round-robin arbiter.
 - A queue with a static depth and a type parameter.
+- A queue whose entries shift to the head, with a flush.
+- A repeater, which sends one value again.
 
-The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). The Chisel standard library and the `util` package of Rocket Chip have helpers with the same behavior. This file states the contract of each helper, so you do not need those sources.
+The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). The Chisel standard library and the `util` package of Rocket Chip have helpers with the same behavior. This file states the contract of each helper, so you do not need those sources. `ShiftQueue` and `Repeater` are ports of the algorithm of `src/main/scala/util/ShiftQueue.scala` and `src/main/scala/util/Repeater.scala` of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. The license of both upstream files is `Apache-2.0` (`LICENSE.SiFive`), the expression of the SPDX line of `lib.si`. [`../NOTICE`](../NOTICE) holds the license text.
 
 The version is 0.1.0. The contract of an item can change until the version 1.0.
 
@@ -164,6 +166,50 @@ This is the `Queue` of Chisel, with the same names `flow`, `pipe`, and `count`.
 
 The queue keeps its entries in a register array, not in a `mem`. A `mem` gives the read data one cycle late, and the output of the queue needs it in the same cycle. The register array has no reset value (`= _`), as the memory of a Chisel queue. Thus `deq.data` of an empty queue shows the word at the head, also after a reset, as in Chisel.
 
+## `ShiftQueue`
+
+```text
+module ShiftQueue(comptime T: Type, comptime N: Nat, comptime Flow: Bool, comptime Pipe: Bool) {
+    input enq: b::Valid[T];
+    output enq_ready: Bool;
+    output deq: b::Valid[T];
+    input deq_ready: Bool;
+    output count: UInt[b::index_width(N + 1)];
+    output mask: UInt[N];
+    input flush: Bool;
+}
+```
+
+`ShiftQueue` is a queue of `N` slots with the channels, the options, and the count of `Queue`. Its slots shift: the slot 0 holds the oldest value, and the slots with a value come first. A transfer at the output moves each slot one place to the head. A transfer at the input writes the first empty slot. `mask` has the bit `i` set when the slot `i` holds a value, so its set bits are always the low bits. `N` is at least 1.
+
+This is the `ShiftQueue` of Rocket Chip, with the same names `flow`, `pipe`, `mask`, and `count`. The front end of Rocket has one for its fetch responses, with 5 slots and `flow`. `Queue` reads its head through a multiplexer of the slots. `ShiftQueue` reads the slot 0 only, so its output has no multiplexer. It has more writes: each slot takes the slot after it at each transfer at the output.
+
+`flush` empties the queue in the next cycle, as the reset does: it clears each valid flag, and it clears no value. The front end of Rocket resets its queue for a redirect, with a reset that the module computes. A Silicon module cannot compute the reset of a child, so the port has the input `flush` in place of that reset. A user with no flush ties it to `false`.
+
+The register `slots` is an array of `b::Valid[T]`, the registers `valid` and `elts` upstream. Each flag has the reset value `false`, and each value has no reset value (ADR 0056), as in Chisel.
+
+## `Repeater`
+
+```text
+module Repeater(comptime T: Type) {
+    input repeat: Bool;
+    output full: Bool;
+    input enq: b::Valid[T];
+    output enq_ready: Bool;
+    output deq: b::Valid[T];
+    input deq_ready: Bool;
+}
+```
+
+`Repeater` is a stage of a channel that can send one value again. These rules hold:
+
+- With `full` false, the repeater passes the channel through: `deq` is `enq`, and `enq_ready` is `deq_ready`.
+- A transfer at the input with `repeat` true keeps the value, and `full` becomes true.
+- With `full` true, `deq` holds the kept value, and `enq_ready` is false. A transfer at the output with `repeat` false makes `full` false.
+- The reset makes `full` false. It does not clear the kept value.
+
+This is the `Repeater` of Rocket Chip. The TileLink fragmenter uses it to send one request in many fragments. The register `held` is a `b::Valid[T]`, the registers `full` and `saved` upstream. Its flag has a reset value, and its value has none (ADR 0056), as in Chisel.
+
 ## Differences from Chisel
 
 These differences remain:
@@ -180,11 +226,12 @@ These differences remain:
 | `delay` with a reset value | `ShiftRegister(in, n, resetData, en)` | `delay_init`, a function of its own |
 | Arbiter inputs | `Decoupled` ports with `ready` inside | The forward halves and `out_ready`, with `ready` in the result |
 | Locking arbiter | `LockingArbiter` and `LockingRRArbiter` | None |
+| The flush of `ShiftQueue` | A reset of the instance | The input `flush`. A reset of the instance is the reset of its domain |
 
 ## Tests
 
-The tests of the package are the files of [`tests/source/lib/util/`](../../tests/source/lib/util). The suite `lib` runs each file in both front ends, and `cargo xtask svsim` simulates the emitted SystemVerilog of each file with a `STEP` line. A file with `expected-error` pins the error for a bound of 0.
+The tests of the package are the files of [`tests/source/lib/util/`](../../tests/source/lib/util). The suite `lib` runs each file in both front ends, and `cargo xtask svsim` simulates the emitted SystemVerilog of each file with a `STEP` line. A file with `expected-error` pins the error for a bound of 0. A model of a queue as a list of values gives the vectors of the three files `shift_queue*.si`. One file has the depth and the option of the front end of Rocket, and the two others have other values. A model of the channel gives the vectors of `repeater.si`.
 
 Each file names the map `lib/util.deps` in its `DEPS` line. A change of `lib.si` needs the new digest in that map.
 
-The queue, the delay line, and the round-robin arbiter have registers without a reset value. Their tests thus depend on the zero start of `run` (ADR 0047). `tests/sec/` also compares the queue and the arbiters with queues and arbiters in SystemVerilog that have the rules of Chisel (`util_*` pairs). Scratch runs compared the library with each queue and arbiter of the Chipyard reference of `TinyRocketConfig` ([issue #666](https://github.com/zarubaf/silicon/issues/666)). The 27 queues pass. The 2 arbiters of the reference are degenerate after `firtool`, so they test only the arbitration that is left. The reference has no `RRArbiter`, so `round_robin_arbiter` is compared only with the SystemVerilog of `tests/sec/`.
+The queue, the delay line, and the round-robin arbiter have registers without a reset value. Their tests thus depend on the zero start of `run` (ADR 0047). `tests/sec/` also compares the queue and the arbiters with queues and arbiters in SystemVerilog that have the rules of Chisel (`util_*` pairs). Scratch runs compared the library with each queue and arbiter of the Chipyard reference of `TinyRocketConfig` ([issue #666](https://github.com/zarubaf/silicon/issues/666)). The 27 queues pass. The 2 arbiters of the reference are degenerate after `firtool`, so they test only the arbitration that is left. The reference has no `RRArbiter`, so `round_robin_arbiter` is compared only with the SystemVerilog of `tests/sec/`. `just sec-chipyard` compares `ShiftQueue` with the fetch queue of the reference in the pair `shift_queue` of `tests/sec/chipyard/`. The pair `repeater` compares `Repeater` with the repeater of the fragmenter of the scratchpad port. A top selection takes no type, so the subject of each pair is a wrapper in a root directory of `tests/sec/designs/` that names the type. An edit reaches only that root directory, so each mutant pair changes the wrapper. It shows that the pair can fail, not that the pair guards the package ([issue #1048](https://github.com/zarubaf/silicon/issues/1048)). The pair `shift_queue` ties `flush` to 0, and the reference has no `count`, so only the vectors test these two. The repeater of the reference has no field `data` and no field `corrupt`, so the pair leaves them out of its claim.
