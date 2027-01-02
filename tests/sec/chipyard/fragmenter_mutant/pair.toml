@@ -1,0 +1,23 @@
+# A mutant of the wrapper of the fragmenter, against the Chipyard reference. It must fail. The
+# wrapper drops a response on D when the client is not ready and A is valid. An edit changes only a
+# file of the root directory of the subject, the wrapper, not the package (#1048). A change of the
+# text of `find` in `fragmenter.si` breaks the edit, and the pair is then an error.
+map = "../fragmenter/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "TLFragmenter_1"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../designs/fragmenter/"
+deps = "../../../../lib/tilelink.deps"
+top = "ScratchpadFragmenter"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "fragmenter.si"
+find = 'fragmenter.in_d_ready := in_d_ready;'
+replace = 'fragmenter.in_d_ready := in_d_ready || in_a.valid;'
