@@ -17,22 +17,6 @@ enum ScratchpadState: UInt[3] {
     Grant = 5,
 }
 
-// The `param` of an `ArithmeticData` and of a `LogicalData` request, `TLAtomics` upstream, with
-// the codes of the TileLink specification.
-enum ArithmeticParam: UInt[3] {
-    Min = 0,
-    Max = 1,
-    Minu = 2,
-    Maxu = 3,
-    Add = 4,
-}
-enum LogicalParam: UInt[3] {
-    Xor = 0,
-    Or = 1,
-    And = 2,
-    Swap = 3,
-}
-
 // The command of the data cache for a TileLink request, `formCacheReq` upstream. A `param` with no
 // variant, and each opcode that no manager of TL-UH takes, reads. A `PutPartialData` whose mask
 // holds each byte of its size writes as a `PutFullData`, so that the cache does no read, and in
@@ -41,19 +25,19 @@ fn cache_command(comptime P: tl::Params, a: tl::A[P], init: Bool) -> hellacache:
     let cmd = match (a.opcode) {
         tl::OpA::PutFullData => hellacache::MemoryCommand::Xwr,
         tl::OpA::PutPartialData => hellacache::MemoryCommand::Pwr,
-        tl::OpA::ArithmeticData => match (reinterpret(ArithmeticParam, a.param)) {
-            ArithmeticParam::Min => hellacache::MemoryCommand::XaMin,
-            ArithmeticParam::Max => hellacache::MemoryCommand::XaMax,
-            ArithmeticParam::Minu => hellacache::MemoryCommand::XaMinu,
-            ArithmeticParam::Maxu => hellacache::MemoryCommand::XaMaxu,
-            ArithmeticParam::Add => hellacache::MemoryCommand::XaAdd,
+        tl::OpA::ArithmeticData => match (reinterpret(tl::ArithmeticParam, a.param)) {
+            tl::ArithmeticParam::Min => hellacache::MemoryCommand::XaMin,
+            tl::ArithmeticParam::Max => hellacache::MemoryCommand::XaMax,
+            tl::ArithmeticParam::Minu => hellacache::MemoryCommand::XaMinu,
+            tl::ArithmeticParam::Maxu => hellacache::MemoryCommand::XaMaxu,
+            tl::ArithmeticParam::Add => hellacache::MemoryCommand::XaAdd,
             _ => hellacache::MemoryCommand::Xrd,
         },
-        tl::OpA::LogicalData => match (reinterpret(LogicalParam, a.param)) {
-            LogicalParam::Xor => hellacache::MemoryCommand::XaXor,
-            LogicalParam::Or => hellacache::MemoryCommand::XaOr,
-            LogicalParam::And => hellacache::MemoryCommand::XaAnd,
-            LogicalParam::Swap => hellacache::MemoryCommand::XaSwap,
+        tl::OpA::LogicalData => match (reinterpret(tl::LogicalParam, a.param)) {
+            tl::LogicalParam::Xor => hellacache::MemoryCommand::XaXor,
+            tl::LogicalParam::Or => hellacache::MemoryCommand::XaOr,
+            tl::LogicalParam::And => hellacache::MemoryCommand::XaAnd,
+            tl::LogicalParam::Swap => hellacache::MemoryCommand::XaSwap,
             _ => hellacache::MemoryCommand::Xrd,
         },
         tl::OpA::Get
@@ -85,13 +69,14 @@ pub module ScratchpadSlavePort(comptime P: tl::Params) {
     input in_d_ready: Bool;
     output dmem: hellacache::ToHellaCache;
     input dmem_back: hellacache::FromHellaCache;
-    reg state: ScratchpadState = ScratchpadState::Init;
-    // The request that the port serves.
     static_assert(tl::valid_params(P) && !P.cached, "ScratchpadSlavePort needs valid Params without TL-C");
     // A beat is a word of the data cache, as upstream requires, and an address and a size fit a
     // request of the cache.
     static_assert(P.data == hellacache::DATA_BITS, "ScratchpadSlavePort: a beat is a word of the data cache");
     static_assert(P.address == config::PADDR_BITS && P.size == data_bits(hellacache::Size), "ScratchpadSlavePort: the address or the size does not fit a request of the cache");
+    // The state, `s_*` upstream.
+    reg state: ScratchpadState = ScratchpadState::Init;
+    // The request that the port serves.
     reg acq: tl::A[P] = _;
     // The data of the response of the cache, kept after `Wait2` (`holdUnless` upstream).
     reg resp_data: hellacache::Data = _;
