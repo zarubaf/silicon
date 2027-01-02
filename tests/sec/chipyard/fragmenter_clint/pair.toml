@@ -1,0 +1,18 @@
+# The fragmenter of the CLINT against the Chipyard reference, in each cycle from the reset on. It
+# shows the generator at a second value of its parameters: beats of 8 bytes and no early
+# acknowledge. A top selection takes only literals, so the subject is the root directory
+# `fragmenter_clint`, which passes the `Params`.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "TLFragmenter_CLINT"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../designs/fragmenter_clint/"
+deps = "../../../../lib/tilelink.deps"
+top = "ClintFragmenter"
+clock = "clock$0clk"
+reset = "clock$0rst"
