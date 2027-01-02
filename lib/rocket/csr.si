@@ -703,8 +703,7 @@ fn status_of(s: MachineStatus, debug: Bool, cease: Bool, wfi: Bool, misa: config
     };
 }
 
-// The registers of a trigger, `reg_bp` upstream. The reset clears each field but `tmatch` and
-// `address`.
+// The registers of a trigger, `reg_bp` upstream.
 struct BP {
     dmode: Bool,
     // `breakpoint::BreakpointAction`.
@@ -717,8 +716,7 @@ struct BP {
     address: config::XWord,
 }
 
-// The registers of a PMP entry, `reg_pmp` upstream: the fields of `cfg`, and `addr`. The reset
-// clears `l` and `a`.
+// The registers of a PMP entry, `reg_pmp` upstream: the fields of `cfg`, and `addr`.
 struct PMPEntry {
     l: Bool,
     // `pmp::PMPAddressMatch`.
@@ -900,7 +898,6 @@ fn pmpcfg_write(base: CSRState, index: PMPCfgIndex, wdata: config::XWord) -> CSR
 // A write of a `pmpaddr` CSR. A locked entry keeps its address, and a locked TOR entry also keeps
 // the address of the entry before it, its lower bound.
 fn pmpaddr_write(base: CSRState, index: PMPIndex, wdata: config::XWord) -> CSRState {
-    let locks = base.reg_pmp;
     let mut entries = base.reg_pmp;
     comptime for i in 0..config::PMP_ENTRIES {
         // The entry after the last is the last itself, as in the Chisel source.
@@ -908,8 +905,9 @@ fn pmpaddr_write(base: CSRState, index: PMPIndex, wdata: config::XWord) -> CSRSt
         comptime if (i < config::PMP_ENTRIES - 1) {
             next = i + 1;
         }
-        let next_tor = locks[next].l && locks[next].a == 1;
-        let written = index == i && !(locks[i].l || next_tor);
+        // The locks of `base`: a write of an address changes no lock.
+        let next_tor = base.reg_pmp[next].l && base.reg_pmp[next].a == 1;
+        let written = index == i && !(base.reg_pmp[i].l || next_tor);
         let addr = resize(UInt[config::PADDR_BITS - pmp::ADDRESS_SHIFT], wdata);
         let entry = PMPEntry { addr, ..entries[i] };
         entries[i] = if (written) { entry } else { entries[i] };
@@ -1102,16 +1100,19 @@ pub module CSRFile() {
     output custom_csrs: [CustomCSR; CUSTOM_CSRS];
     input custom_csrs_back: [CustomCSRRequest; CUSTOM_CSRS];
 
-    // As in the reference, the registers of `dpc`, `dscratch0`, `mie`, `mepc`, `mtval`, and
-    // `mscratch`, the flag of a single step, and some fields of each trigger and PMP entry have no
-    // reset. Each other register resets to 0 or to the value of its CSR.
+    // Each `_` is a register that has no reset in the reference. Each other register resets to 0
+    // or to the value of its CSR.
     reg state: CSRState = CSRState {
         reg_mstatus: MachineStatus { mpp: MACHINE, ..MachineStatus() },
         reg_dpc: _,
         reg_dscratch0: _,
         reg_single_stepped: _,
-        reg_bp: [comptime for i in 0..config::BREAKPOINTS { BP { tmatch: _, address: _, ..BP() } }],
-        reg_pmp: [comptime for i in 0..config::PMP_ENTRIES { PMPEntry { l: false, a: 0, .._ } }],
+        reg_bp: [comptime for i in 0..config::BREAKPOINTS {
+            BP { dmode: false, action: false, x: false, w: false, r: false, tmatch: _, address: _ }
+        }],
+        reg_pmp: [comptime for i in 0..config::PMP_ENTRIES {
+            PMPEntry { l: false, a: 0, x: _, w: _, r: _, addr: _ }
+        }],
         reg_mie: _,
         reg_mepc: _,
         reg_mtval: _,
@@ -1307,15 +1308,15 @@ pub module CSRFile() {
 
     // The next state: a trap, a return, the events of each cycle, a write of a CSR, and a set of
     // the chicken bits from outside the core. Each step wins over the steps before it.
-    let s = state;
     let taken = CoreException { cause, tval, gva: exception.data.gva };
-    let trapped = if (machine_trap) { take_trap(s, s, taken, epc) } else { s };
-    let entered = if (debug_entry) { enter_debug(s, trapped, debug_cause, epc) } else { trapped };
-    let returned = if (insn_ret) { take_return(s, entered, dret) } else { entered };
-    let waited = wait_or_cease(s, returned, insn_wfi, insn_cease, stepping, wake);
-    let stepped = record_step(s, waited, stepping, retire || any_exception);
-    let events = tick(s, stepped, retire, stall);
-    let written = csr_write(s, events, address, rw.addr, wdata, pc);
+    let trapped = if (machine_trap) { take_trap(state, state, taken, epc) } else { state };
+    let entered =
+        if (debug_entry) { enter_debug(state, trapped, debug_cause, epc) } else { trapped };
+    let returned = if (insn_ret) { take_return(state, entered, dret) } else { entered };
+    let waited = wait_or_cease(state, returned, insn_wfi, insn_cease, stepping, wake);
+    let stepped = record_step(state, waited, stepping, retire || any_exception);
+    let events = tick(state, stepped, retire, stall);
+    let written = csr_write(state, events, address, rw.addr, wdata, pc);
     let csr = if (write.valid) { written } else { events };
     let chicken = custom_csrs_back[0];
     let next = if (chicken.set) { set_chicken(csr, chicken.sdata) } else { csr };
