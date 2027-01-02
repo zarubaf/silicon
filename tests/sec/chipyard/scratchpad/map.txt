@@ -1,6 +1,7 @@
 # The `ScratchpadSlavePort` of the Chipyard reference against the wrapper
-# `TileScratchpadSlavePort` of the `ScratchpadSlavePort` of the package. A code pairs with the tag of its enum. A `shared` line pairs each of the 9 registers of
-# the reference with its leaf: the state, the fields of the request, and the kept response data.
+# `TileScratchpadSlavePort` of the `ScratchpadSlavePort` of the package. A code pairs with the
+# tag of its enum. A `shared` line pairs each of the 9 registers of the reference with its leaf:
+# the state, the fields of the request, and the kept response data.
 port auto_in_a_ready in_a_ready
 port auto_in_a_valid in_a$valid
 port auto_in_a_bits_opcode in_a$data$opcode$tag
