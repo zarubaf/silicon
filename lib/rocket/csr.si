@@ -246,8 +246,9 @@ const CUSTOM_CSRS: Nat = 4;
 // reserved range is `_`, and a field with no name in the specification takes its upstream name.
 
 // `misa`: the width MXL of XLEN, and one bit for each extension from A to Z. The bits between them
-// are 0 in the specification. They have a name, not `_`, because `reg_misa` holds them, and a
-// write keeps each bit that it does not change.
+// are 0 in the specification and in each reachable state. They have a name, not `_`, because the
+// `shared` pair of `reg_misa` in the maps compares each bit: with `_` a write clears them, equal to
+// the reference only in the reachable states.
 struct MisaBits: UInt[config::XLEN] {
     mxl[config::XLEN - 1:config::XLEN - 2]: UInt[2],
     zero26[config::XLEN - 3:26]: UInt[config::XLEN - 28],
