@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
 // A member of the package `rocket`. Each section names its upstream file of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
+import base as b;
 
 // `StoreGen`: a port of src/main/scala/rocket/AMOALU.scala (Apache-2.0 AND BSD-3-Clause).
 
@@ -13,6 +14,21 @@ fn store_data(size: hellacache::Size, x: hellacache::Data) -> hellacache::Data {
         1 => half ## half,
         _ => x,
     };
+}
+
+// The bytes that an aligned access of `2^size` bytes at `addr` writes: the Chisel
+// `StoreGen(size, addr, _, 4).mask`. Each step doubles the width of the mask: a set bit of the
+// address moves the mask to the upper half, and a size that covers the upper half fills it.
+pub fn store_mask(size: hellacache::Size, addr: config::PAddr) -> hellacache::ByteMask {
+    let mut mask: hellacache::ByteMask = 1;
+    comptime for i in 0..b::log2_ceil(hellacache::DATA_BITS / 8) {
+        let half = 1 << i;
+        let fill: hellacache::ByteMask = if (size > i) { (1 << half) - 1 } else { 0 };
+        let upper = (if (addr[i]) { mask } else { 0 }) | fill;
+        let lower = if (addr[i]) { 0 } else { mask };
+        mask = (upper << half) | lower;
+    }
+    return mask;
 }
 
 // `AMOALU`: a port of the same file.
