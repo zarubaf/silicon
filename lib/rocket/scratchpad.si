@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+// A member of the package `rocket`. Each section names its upstream file of Rocket Chip
+// (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
+import base as b;
+import tilelink as tl;
+
+// `ScratchpadSlavePort`: a port of src/main/scala/rocket/ScratchpadSlavePort.scala (Apache-2.0).
+
+// The states of the port, `s_*` upstream, with the codes of the Chisel `Enum`. The codes 6 and 7
+// have no variant.
+enum ScratchpadState: UInt[3] {
+    Ready = 0,
+    Wait1 = 1,
+    Wait2 = 2,
+    Replay = 3,
+    Init = 4,
+    Grant = 5,
+}
+
+// The `param` of an `ArithmeticData` and of a `LogicalData` request, `TLAtomics` upstream, with
+// the codes of the TileLink specification.
+enum ArithmeticParam: UInt[3] {
+    Min = 0,
+    Max = 1,
+    Minu = 2,
+    Maxu = 3,
+    Add = 4,
+}
+enum LogicalParam: UInt[3] {
+    Xor = 0,
+    Or = 1,
+    And = 2,
+    Swap = 3,
+}
+
+// The command of the data cache for a TileLink request, `formCacheReq` upstream. A `param` with no
+// variant, and each opcode that no manager of TL-UH takes, reads. A `PutPartialData` whose mask
+// holds each byte of its size writes as a `PutFullData`, so that the cache does no read, and in
+// `Init` each request writes: upstream, this keeps the command free of an `x` after the reset.
+fn cache_command(comptime P: tl::Params, a: tl::A[P], init: Bool) -> hellacache::MemoryCommand {
+    let cmd = match (a.opcode) {
+        tl::OpA::PutFullData => hellacache::MemoryCommand::Xwr,
+        tl::OpA::PutPartialData => hellacache::MemoryCommand::Pwr,
+        tl::OpA::ArithmeticData => match (reinterpret(ArithmeticParam, a.param)) {
+            ArithmeticParam::Min => hellacache::MemoryCommand::XaMin,
+            ArithmeticParam::Max => hellacache::MemoryCommand::XaMax,
+            ArithmeticParam::Minu => hellacache::MemoryCommand::XaMinu,
+            ArithmeticParam::Maxu => hellacache::MemoryCommand::XaMaxu,
+            ArithmeticParam::Add => hellacache::MemoryCommand::XaAdd,
+            _ => hellacache::MemoryCommand::Xrd,
+        },
+        tl::OpA::LogicalData => match (reinterpret(LogicalParam, a.param)) {
+            LogicalParam::Xor => hellacache::MemoryCommand::XaXor,
+            LogicalParam::Or => hellacache::MemoryCommand::XaOr,
+            LogicalParam::And => hellacache::MemoryCommand::XaAnd,
+            LogicalParam::Swap => hellacache::MemoryCommand::XaSwap,
+            _ => hellacache::MemoryCommand::Xrd,
+        },
+        tl::OpA::Get
+            | tl::OpA::Intent
+            | tl::OpA::AcquireBlock
+            | tl::OpA::AcquirePerm => hellacache::MemoryCommand::Xrd,
+    };
+    let partial = match (a.opcode) { tl::OpA::PutPartialData => true, _ => false };
+    let mask_full = ~(a.mask | ~amoalu::store_mask(a.size, a.address)) == 0;
+    return if (init || partial && mask_full) { hellacache::MemoryCommand::Xwr } else { cmd };
+}
+
+// The scratchpad port of the tile: a manager of TileLink that serves each request of the other
+// clients of the system with the data cache, whose data array is the scratchpad. It takes one
+// request at a time, and it gives the request to the cache as a requestor of the arbiter of the
+// cache.
+//
+// The port sends a request to the cache in stage 0, and in the state `Wait1` it keeps the request
+// of stage 1 alive: in each other state it kills stage 1. In `Wait2` the response of the cache
+// comes, and it goes out on D in the same cycle. When D is not ready, the port keeps the data
+// and waits in `Grant`. A nack of the cache sends the kept request again from `Replay`. In
+// `Ready` and in `Wait2` the port requests before it knows that it can take the request: when the
+// cache has no response in `Wait2`, the kill of stage 1 ends that request.
+pub module ScratchpadSlavePort(comptime P: tl::Params) {
+    // The manager port of TileLink, the node `in` upstream: `in` is a keyword.
+    input in_a: b::Valid[tl::A[P]];
+    output in_a_ready: Bool;
+    output in_d: b::Valid[tl::D[P]];
+    input in_d_ready: Bool;
+    output dmem: hellacache::ToHellaCache;
+    input dmem_back: hellacache::FromHellaCache;
+    reg state: ScratchpadState = ScratchpadState::Init;
+    // The request that the port serves.
+    static_assert(tl::valid_params(P) && !P.cached, "ScratchpadSlavePort needs valid Params without TL-C");
+    // A beat is a word of the data cache, as upstream requires, and an address and a size fit a
+    // request of the cache.
+    static_assert(P.data == hellacache::DATA_BITS, "ScratchpadSlavePort: a beat is a word of the data cache");
+    static_assert(P.address == config::PADDR_BITS && P.size == data_bits(hellacache::Size), "ScratchpadSlavePort: the address or the size does not fit a request of the cache");
+    reg acq: tl::A[P] = _;
+    // The data of the response of the cache, kept after `Wait2` (`holdUnless` upstream).
+    reg resp_data: hellacache::Data = _;
+
+    let ready_state = match (state) { ScratchpadState::Ready => true, _ => false };
+    let wait1 = match (state) { ScratchpadState::Wait1 => true, _ => false };
+    let wait2 = match (state) { ScratchpadState::Wait2 => true, _ => false };
+    let replay = match (state) { ScratchpadState::Replay => true, _ => false };
+    let init = match (state) { ScratchpadState::Init => true, _ => false };
+    let grant = match (state) { ScratchpadState::Grant => true, _ => false };
+    let resp_valid = dmem_back.resp.valid;
+
+    // `ready_likely` assumes a response in `Wait2`, the common case.
+    let ready_likely = ready_state || wait2;
+    let ready = ready_state || wait2 && resp_valid && in_d_ready;
+    let req_fire = (in_a.valid && ready || replay) && dmem_back.req_ready;
+    let a_ready = dmem_back.req_ready && ready;
+    let d_valid = resp_valid || grant;
+
+    state := if (req_fire) {
+        ScratchpadState::Wait1
+    } else if (dmem_back.s2_nack) {
+        ScratchpadState::Replay
+    } else if (d_valid && in_d_ready) {
+        ScratchpadState::Ready
+    } else if (resp_valid) {
+        ScratchpadState::Grant
+    } else if (init && in_a.valid) {
+        ScratchpadState::Ready
+    } else if (wait1) {
+        ScratchpadState::Wait2
+    } else {
+        state
+    };
+    acq := if (in_a.valid && a_ready) { in_a.data } else { acq };
+    resp_data := if (wait2) { dmem_back.resp.data.data_raw } else { resp_data };
+
+    let request = if (replay) { acq } else { in_a.data };
+    let req = hellacache::HellaCacheReq {
+        addr: request.address,
+        tag: 0,
+        cmd: cache_command(request, init),
+        size: request.size,
+        signed: false,
+        dprv: isa::Privilege::User,
+        dv: false,
+        phys: true,
+        no_resp: false,
+        no_alloc: false,
+        no_xcpt: true,
+        data: 0,
+        mask: 0,
+    };
+    let put = match (acq.opcode) { tl::OpA::PutFullData | tl::OpA::PutPartialData => true, _ => false };
+    let response = tl::D[P] {
+        opcode: if (put) { tl::OpD::AccessAck } else { tl::OpD::AccessAckData },
+        param: 0,
+        size: acq.size,
+        source: acq.source,
+        sink: 0,
+        denied: false,
+        data: if (wait2) { dmem_back.resp.data.data_raw } else { resp_data },
+        corrupt: false,
+    };
+
+    in_a_ready := a_ready;
+    in_d := b::Valid[tl::D[P]](response, d_valid);
+    dmem := hellacache::ToHellaCache {
+        req: b::Valid[hellacache::HellaCacheReq](req, in_a.valid && ready_likely || replay),
+        s1_kill: !wait1,
+        s1_data: hellacache::HellaCacheWriteData { data: acq.data, mask: acq.mask },
+        s2_kill: false,
+        keep_clock_enabled: false,
+    };
+}

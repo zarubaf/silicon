@@ -104,3 +104,10 @@ comptime fn tile_interrupts() -> List[Nat] {
     return nums;
 }
 pub const TILE_INTERRUPTS: List[Nat] = tile_interrupts();
+
+// The TileLink manager port of the scratchpad, behind its fragmenter: a physical address, a beat of
+// the data of the data cache, a size field for the sizes up to that beat, and the source of the
+// fragmenter, 13 bits. The port has no channel of TL-C. Diplomacy gives these widths upstream.
+pub const SCRATCHPAD_TL: tl::Params = tl::Params {
+    address: PADDR_BITS, data: XLEN, source: 13, sink: 1, size: 2, cached: false,
+};
