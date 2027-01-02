@@ -541,7 +541,7 @@ struct AState(comptime C: Nat) {
 pub module Fragmenter(comptime P: Params, comptime MaxSize: Nat, comptime Early: EarlyAck) {
     static_assert(valid_params(P) && !P.cached, "Fragmenter needs valid Params without TL-C");
     static_assert(beat_log(P) >= 1, "Fragmenter needs a beat of 2 bytes or more");
-    static_assert(b::is_power_of_two(MaxSize) && MaxSize > P.data / 8, "Fragmenter needs a MaxSize of 2^k bytes above one beat");
+    static_assert(above_one_beat(P, MaxSize), "Fragmenter needs a MaxSize of 2^k bytes above one beat");
     let Q = fragmented(P, MaxSize, Early);
     let L = beat_log(P);
     let F = fragment_bits(P, MaxSize);
@@ -636,4 +636,10 @@ pub module Fragmenter(comptime P: Params, comptime MaxSize: Nat, comptime Early:
     in_d := b::Valid[D[P]](message, out_d.valid && !drop);
     out_a := b::Valid[A[Q]](fragment, repeater.deq.valid);
     out_d_ready := d_ready;
+}
+
+// A largest message of `MaxSize` bytes is a power of two above one beat, so the index of its last
+// beat has `fragment_bits(P, MaxSize)` bits, at least 1.
+comptime fn above_one_beat(P: Params, MaxSize: Nat) -> Bool {
+    return b::is_power_of_two(MaxSize) && MaxSize > P.data / 8;
 }
