@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The package `util`, version 0.1.0: a counter, a delay line, arbiters, and a queue for ready and
+// The package `util`, version 0.1.0: a counter, a delay line, arbiters, and two queues for ready and
 // valid channels. `README.md` in this directory gives the contract of each item.
 import base as b;
 
@@ -167,4 +167,82 @@ pub module Queue(comptime T: Type, comptime Depth: Nat, comptime Flow: Bool, com
     let C = b::index_width(Depth + 1);
     let size = resize(UInt[C], tail) -% resize(UInt[C], head);
     count := if (full || head > tail) { size +% Depth } else { size };
+}
+
+// `ShiftQueue`: a port of src/main/scala/util/ShiftQueue.scala of Rocket Chip
+// (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d,
+// Apache-2.0).
+
+// The flag of the slot after the slot `i`: a slot after the last one is empty.
+fn valid_after(comptime T: Type, comptime N: Nat, slots: [b::Valid[T]; N], comptime i: Nat) -> Bool {
+    comptime if (i + 1 == N) {
+        return false;
+    }
+    return slots[i + 1].valid;
+}
+// The flag of the slot before the slot `i`: a slot before the first one is full.
+fn valid_before(comptime T: Type, comptime N: Nat, slots: [b::Valid[T]; N], comptime i: Nat) -> Bool {
+    comptime if (i == 0) {
+        return true;
+    }
+    return slots[i - 1].valid;
+}
+// The element of the slot after the slot `i` when that slot holds one, else `x`.
+fn data_after(comptime T: Type, comptime N: Nat, slots: [b::Valid[T]; N], comptime i: Nat, x: T) -> T {
+    comptime if (i + 1 == N) {
+        return x;
+    }
+    return if (slots[i + 1].valid) { slots[i + 1].data } else { x };
+}
+
+// A queue of `N` elements of the type `T`, first in and first out, as the Chisel `ShiftQueue`. The
+// slot 0 holds the oldest element, and the valid slots come first. A dequeue moves each slot one
+// place to the head, so the head is always the slot 0 and needs no multiplexer. An enqueue writes
+// the first empty slot, or the last valid one when a dequeue frees a place in the same cycle. `mask`
+// has the bit `i` set when the slot `i` holds an element, and `count` is the number of elements.
+// `Flow` and `Pipe` have the meaning of `Queue`.
+//
+// `flush` empties the queue in the next cycle, as a reset does: it clears each valid flag and no
+// element. The Chisel users of the queue reset it for such an event, and a module here cannot
+// compute the reset of a child.
+pub module ShiftQueue(comptime T: Type, comptime N: Nat, comptime Flow: Bool, comptime Pipe: Bool) {
+    input enq: b::Valid[T];
+    output enq_ready: Bool;
+    output deq: b::Valid[T];
+    input deq_ready: Bool;
+    output count: UInt[b::index_width(N + 1)];
+    output mask: UInt[N];
+    input flush: Bool;
+    static_assert(N >= 1, "ShiftQueue needs N of at least 1");
+    // `valid` and `elts` upstream. The flags reset, and the elements do not, as upstream.
+    reg slots: [b::Valid[T]; N] = [comptime for i in 0..N { b::Valid[T] { valid: false, .._ } }];
+
+    let ready = if (Pipe) { !slots[N - 1].valid || deq_ready } else { !slots[N - 1].valid };
+    let enq_fire = enq.valid && ready;
+    let mut next = [b::Valid[T]; N]();
+    let mut valid = [Bool; N]();
+    comptime for i in 0..N {
+        let after = valid_after(slots, i);
+        // With a dequeue, the slot takes the slot after it, or the new element when it is the last
+        // valid one or, without `Flow`, the head.
+        let shift = after || enq_fire && ((i == 0 && !Flow) || slots[i].valid);
+        let fill = enq_fire && valid_before(slots, i);
+        let write = if (deq_ready) { shift } else { fill && !slots[i].valid };
+        let data = if (write) { data_after(slots, i, enq.data) } else { slots[i].data };
+        let flag = if (deq_ready) { shift } else { fill || slots[i].valid };
+        next[i] = b::Valid[T](data, flag && !flush);
+        valid[i] = slots[i].valid;
+    }
+    let C = b::index_width(N + 1);
+    let mut elements: UInt[C] = 0;
+    comptime for i in 0..N {
+        elements = elements +% (if (valid[i]) { 1 } else { 0 });
+    }
+
+    slots := next;
+
+    enq_ready := ready;
+    deq := if (Flow && !slots[0].valid) { enq } else { slots[0] };
+    mask := reinterpret(UInt[N], valid);
+    count := elements;
 }
