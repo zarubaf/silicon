@@ -1,0 +1,19 @@
+// The package `tilelink`: `ClientXbar` rejects one client. One client needs no crossbar, and Rocket Chip connects it with no arbiter.
+// TOP M()
+// DEPS ../../../../lib/tilelink.deps
+// expected-error S014 @tilelink/lib.si:681
+// expected-message: static assertion failed: ClientXbar needs two or more clients
+import base as b;
+import tilelink as tl;
+const P: tl::Params = tl::Params(8, 16, 2, 1, 3, false);
+const S: List[tl::Range] = tl::ranges(1, [tl::Range(0, 4)]);
+module M() {
+    input a: b::Valid[tl::A[P]];
+    output ready: Bool;
+    instance xbar = tl::ClientXbar(P, 16, S);
+    xbar.in_a := [comptime for i in 0..1 { a }];
+    xbar.in_d_ready := [comptime for i in 0..1 { true }];
+    xbar.out_a_ready := true;
+    xbar.out_d := b::Valid[tl::D[tl::merged(P, S)]]();
+    ready := xbar.in_a_ready[0];
+}

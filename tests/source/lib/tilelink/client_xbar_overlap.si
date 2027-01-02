@@ -1,0 +1,19 @@
+// The package `tilelink`: `ClientXbar` rejects two source ranges that overlap. The ids 2 and 3 are in both ranges.
+// TOP M()
+// DEPS ../../../../lib/tilelink.deps
+// expected-error S014 @tilelink/lib.si:686
+// expected-message: static assertion failed: ClientXbar needs source ranges that do not overlap
+import base as b;
+import tilelink as tl;
+const P: tl::Params = tl::Params(8, 16, 2, 1, 3, false);
+const S: List[tl::Range] = tl::ranges(2, [tl::Range(0, 4), tl::Range(2, 2)]);
+module M() {
+    input a: b::Valid[tl::A[P]];
+    output ready: Bool;
+    instance xbar = tl::ClientXbar(P, 16, S);
+    xbar.in_a := [comptime for i in 0..2 { a }];
+    xbar.in_d_ready := [comptime for i in 0..2 { true }];
+    xbar.out_a_ready := true;
+    xbar.out_d := b::Valid[tl::D[tl::merged(P, S)]]();
+    ready := xbar.in_a_ready[0];
+}
