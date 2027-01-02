@@ -1,0 +1,104 @@
+# The `ScratchpadSlavePort` of the Chipyard reference against the wrapper
+# `TileScratchpadSlavePort` of the `ScratchpadSlavePort` of the package. A code pairs with the tag of its enum. A `shared` line pairs each of the 9 registers of
+# the reference with its leaf: the state, the fields of the request, and the kept response data.
+port auto_in_a_ready in_a_ready
+port auto_in_a_valid in_a$valid
+port auto_in_a_bits_opcode in_a$data$opcode$tag
+port auto_in_a_bits_param in_a$data$param
+port auto_in_a_bits_size in_a$data$size
+port auto_in_a_bits_source in_a$data$source
+port auto_in_a_bits_address in_a$data$address
+port auto_in_a_bits_mask in_a$data$mask
+port auto_in_a_bits_data in_a$data$data
+port auto_in_d_ready in_d_ready
+port auto_in_d_valid in_d$valid
+port auto_in_d_bits_opcode in_d$data$opcode$tag
+port auto_in_d_bits_size in_d$data$size
+port auto_in_d_bits_source in_d$data$source
+port auto_in_d_bits_data in_d$data$data
+port io_dmem_req_ready dmem_back$req_ready
+port io_dmem_req_valid dmem$req$valid
+port io_dmem_req_bits_addr dmem$req$data$addr
+port io_dmem_req_bits_cmd dmem$req$data$cmd$tag
+port io_dmem_req_bits_size dmem$req$data$size
+port io_dmem_s1_kill dmem$s1_kill
+port io_dmem_s1_data_data dmem$s1_data$data
+port io_dmem_s1_data_mask dmem$s1_data$mask
+port io_dmem_s2_nack dmem_back$s2_nack
+port io_dmem_resp_valid dmem_back$resp$valid
+port io_dmem_resp_bits_data_raw dmem_back$resp$data$data_raw
+shared state spad.reg$$state$tag
+shared acq_opcode spad.reg$$acq$opcode$tag
+shared acq_param spad.reg$$acq$param
+shared acq_size spad.reg$$acq$size
+shared acq_source spad.reg$$acq$source
+shared acq_address spad.reg$$acq$address
+shared acq_mask spad.reg$$acq$mask
+shared acq_data spad.reg$$acq$data
+shared nodeIn_d_bits_data_r spad.reg$$resp_data
+# The reference has no input for the field `corrupt` of A, and no input for these fields of the
+# data cache: the port does not read them. Each line gives the input a free value in each cycle, so
+# the claim holds for each value of it.
+free subject in_a$data$corrupt
+free subject dmem_back$s2_nack_cause_raw
+free subject dmem_back$s2_uncached
+free subject dmem_back$s2_paddr
+free subject dmem_back$resp$data$addr
+free subject dmem_back$resp$data$tag
+free subject dmem_back$resp$data$cmd$tag
+free subject dmem_back$resp$data$size
+free subject dmem_back$resp$data$signed
+free subject dmem_back$resp$data$dprv$tag
+free subject dmem_back$resp$data$dv
+free subject dmem_back$resp$data$data
+free subject dmem_back$resp$data$mask
+free subject dmem_back$resp$data$replay
+free subject dmem_back$resp$data$has_data
+free subject dmem_back$resp$data$data_word_bypass
+free subject dmem_back$resp$data$store_data
+free subject dmem_back$replay_next
+free subject dmem_back$s2_xcpt$ma_ld
+free subject dmem_back$s2_xcpt$ma_st
+free subject dmem_back$s2_xcpt$pf_ld
+free subject dmem_back$s2_xcpt$pf_st
+free subject dmem_back$s2_xcpt$gf_ld
+free subject dmem_back$s2_xcpt$gf_st
+free subject dmem_back$s2_xcpt$ae_ld
+free subject dmem_back$s2_xcpt$ae_st
+free subject dmem_back$s2_gpa
+free subject dmem_back$s2_gpa_is_pte
+free subject dmem_back$ordered
+free subject dmem_back$store_pending
+free subject dmem_back$perf$acquire
+free subject dmem_back$perf$release
+free subject dmem_back$perf$grant
+free subject dmem_back$perf$tlb_miss
+free subject dmem_back$perf$blocked
+free subject dmem_back$perf$can_accept_store_then_load
+free subject dmem_back$perf$can_accept_store_then_rmw
+free subject dmem_back$perf$can_accept_load_then_load
+free subject dmem_back$perf$store_buffer_empty_after_load
+free subject dmem_back$perf$store_buffer_empty_after_store
+free subject dmem_back$clock_enabled
+# The reference has no output for these fields: each is a constant of the Chisel source, and
+# `firtool` removed it. An `AccessAck` has the `param` 0, the `sink` 0, and no `denied` and no
+# `corrupt`. A request of the port has the tag 0, is not signed, has the privilege 0 of the
+# Chisel source, is physical, wants a response, and has no data and no mask in stage 0; the port
+# never kills stage 2, and it gives the hint `keep_clock_enabled` no meaning (`DontCare`) and the
+# value 0 here. Each line claims the value in each step. No output of the reference is left out.
+constant subject in_d$data$param 0
+constant subject in_d$data$sink 0
+constant subject in_d$data$denied 0
+constant subject in_d$data$corrupt 0
+constant subject dmem$req$data$tag 0
+constant subject dmem$req$data$signed 0
+constant subject dmem$req$data$dprv$tag 0
+constant subject dmem$req$data$dv 0
+constant subject dmem$req$data$phys 1
+constant subject dmem$req$data$no_resp 0
+constant subject dmem$req$data$no_alloc 0
+constant subject dmem$req$data$no_xcpt 1
+constant subject dmem$req$data$data 0
+constant subject dmem$req$data$mask 0
+constant subject dmem$s2_kill 0
+constant subject dmem$keep_clock_enabled 0

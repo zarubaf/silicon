@@ -1,10 +1,10 @@
 # The reference of the pairs of this directory: the `Rocket` of the Chipyard configuration
 # `TinyRocketConfig` with its children, and the `PMPChecker_s2`, the `HellaCacheArbiter`, the
-# `AMOALU`, the `PMAChecker`, and the `IntXbar_i3_o1` of that configuration, the join of the 16
-# files below in their order. The repository holds no text of these files (#673), only their
-# names and their SHA-256. `cargo xtask sec --external tests/sec/chipyard` reads them from the
-# directory that the variable `variable` names, and it checks the SHA-256 of each file and of the
-# join before a tool reads them.
+# `AMOALU`, the `PMAChecker`, the `IntXbar_i3_o1`, and the `ScratchpadSlavePort` of that
+# configuration, the join of the 17 files below in their order. The repository holds no text of
+# these files (#673), only their names and their SHA-256. `cargo xtask sec --external
+# tests/sec/chipyard` reads them from the directory that the variable `variable` names, and it
+# checks the SHA-256 of each file and of the join before a tool reads them.
 #
 # The recipe that makes the files, on a host with a JDK 17 and the `firtool` below:
 # 1. Clone `repository` at `commit`, and update each submodule that the commit records, with
@@ -16,7 +16,7 @@
 #    `chipyard.harness.TestHarness.TinyRocketConfig/gen-collateral/` of the clone. Point the
 #    variable at it.
 variable = "SILICON_CHIPYARD_REFERENCE"
-joined = "5a3f0983c023ecdb8d9532ccb1f613113c2751a6cec0dfaccabb6c8aa550a7fe"
+joined = "0e54482482293e0be491cf273cb42c1f634fd9ecf6b98ff139c808438ddc41b3"
 
 [source]
 repository = "https://github.com/ucb-bar/chipyard.git"
@@ -87,6 +87,10 @@ sha256 = "1519c8501ab4e832eaa8e333e3c3915c8256b8bfbbfe94c57329e2d574f32f0e"
 [[file]]
 name = "IntXbar_i3_o1.sv"
 sha256 = "e10f71dcfb421aa0aef42464bba70603c3177358dd4e1348e5d0d8f5f6c0433b"
+
+[[file]]
+name = "ScratchpadSlavePort.sv"
+sha256 = "fc565d45f539c416c255f1a558aa03e08b69dcd16cddb611a8d4862b98f44e41"
 
 # The pair `library` has the `Rocket` of the package as its subject, and the guard does not build
 # it. The pair `proof` runs in each normal run of `cargo xtask sec`, and it proves that subject

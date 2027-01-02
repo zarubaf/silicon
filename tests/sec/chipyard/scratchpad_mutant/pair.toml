@@ -1,0 +1,23 @@
+# A mutant of the wrapper of the `ScratchpadSlavePort` of the package, against the Chipyard
+# reference. It must fail. The wrapper tells the port that D is always ready. An edit changes only a
+# file of the root directory of the subject, the wrapper, not the package (#1048).
+# A change of the text of `find` in `scratchpad.si` breaks the edit, and the pair is then an error.
+map = "../scratchpad/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "ScratchpadSlavePort"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../designs/tile_leaves/"
+deps = "../../../../lib/rocket.deps"
+top = "TileScratchpadSlavePort"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "scratchpad.si"
+find = 'spad.in_d_ready := in_d_ready;'
+replace = 'spad.in_d_ready := true;'
