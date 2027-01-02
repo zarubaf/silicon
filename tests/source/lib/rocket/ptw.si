@@ -8,6 +8,7 @@ module Ptw() domains() {
     input prv: UInt[2];
     input pmp_r: Bool;
     input pmp_addr: UInt[30];
+    input pmp_mask: UInt[32];
     input chicken: UInt[32];
     input wdata: UInt[32];
     output debug_out: [Bool; 2];
@@ -15,12 +16,13 @@ module Ptw() domains() {
     output prv_out: [UInt[2]; 2];
     output pmp_r_out: [Bool; 2];
     output pmp_addr_out: [UInt[30]; 2];
+    output pmp_mask_out: [UInt[32]; 2];
     output chicken_out: [UInt[32]; 2];
     output wdata_out: [UInt[32]; 2];
     instance ptw = r::PTW(2);
     let status = r::MStatus { debug, mie, prv: reinterpret(r::Privilege, prv), ..r::MStatus() };
     let mut pmp = [r::PMP; 8]();
-    pmp[7] = r::PMP { cfg: r::PMPConfig { r: pmp_r, ..r::PMPConfig() }, addr: pmp_addr, mask: 0 };
+    pmp[7] = r::PMP { cfg: r::PMPConfig { r: pmp_r, ..r::PMPConfig() }, addr: pmp_addr, mask: pmp_mask };
     let mut custom_csrs = [r::CustomCSR; 4]();
     custom_csrs[0] = r::CustomCSR { value: chicken, ..r::CustomCSR() };
     custom_csrs[3] = r::CustomCSR { wdata, ..r::CustomCSR() };
@@ -32,15 +34,16 @@ module Ptw() domains() {
         prv_out[i] := reinterpret(UInt[2], out.status.prv);
         pmp_r_out[i] := out.pmp[7].cfg.r;
         pmp_addr_out[i] := out.pmp[7].addr;
+        pmp_mask_out[i] := out.pmp[7].mask;
         chicken_out[i] := out.custom_csrs[0].value;
         wdata_out[i] := out.custom_csrs[3].wdata;
     }
 }
-// STEP in=(chicken 2201334758 debug false mie false pmp_addr 889828527 pmp_r false prv 1 wdata 3613091684) out=(chicken_out.0 2201334758 chicken_out.1 2201334758 debug_out.0 false debug_out.1 false mie_out.0 false mie_out.1 false pmp_addr_out.0 889828527 pmp_addr_out.1 889828527 pmp_r_out.0 false pmp_r_out.1 false prv_out.0 1 prv_out.1 1 wdata_out.0 3613091684 wdata_out.1 3613091684)
-// STEP in=(chicken 3474463018 debug false mie false pmp_addr 337781923 pmp_r false prv 3 wdata 3399322107) out=(chicken_out.0 3474463018 chicken_out.1 3474463018 debug_out.0 false debug_out.1 false mie_out.0 false mie_out.1 false pmp_addr_out.0 337781923 pmp_addr_out.1 337781923 pmp_r_out.0 false pmp_r_out.1 false prv_out.0 3 prv_out.1 3 wdata_out.0 3399322107 wdata_out.1 3399322107)
-// STEP in=(chicken 2205453085 debug true mie false pmp_addr 619927486 pmp_r false prv 3 wdata 2745068373) out=(chicken_out.0 2205453085 chicken_out.1 2205453085 debug_out.0 true debug_out.1 true mie_out.0 false mie_out.1 false pmp_addr_out.0 619927486 pmp_addr_out.1 619927486 pmp_r_out.0 false pmp_r_out.1 false prv_out.0 3 prv_out.1 3 wdata_out.0 2745068373 wdata_out.1 2745068373)
-// STEP in=(chicken 2815379853 debug false mie true pmp_addr 989426257 pmp_r false prv 2 wdata 3786904709) out=(chicken_out.0 2815379853 chicken_out.1 2815379853 debug_out.0 false debug_out.1 false mie_out.0 true mie_out.1 true pmp_addr_out.0 989426257 pmp_addr_out.1 989426257 pmp_r_out.0 false pmp_r_out.1 false prv_out.0 2 prv_out.1 2 wdata_out.0 3786904709 wdata_out.1 3786904709)
-// STEP in=(chicken 379143877 debug false mie false pmp_addr 930100730 pmp_r false prv 2 wdata 4259742140) out=(chicken_out.0 379143877 chicken_out.1 379143877 debug_out.0 false debug_out.1 false mie_out.0 false mie_out.1 false pmp_addr_out.0 930100730 pmp_addr_out.1 930100730 pmp_r_out.0 false pmp_r_out.1 false prv_out.0 2 prv_out.1 2 wdata_out.0 4259742140 wdata_out.1 4259742140)
-// STEP in=(chicken 4148254503 debug false mie false pmp_addr 632348732 pmp_r true prv 2 wdata 2519866264) out=(chicken_out.0 4148254503 chicken_out.1 4148254503 debug_out.0 false debug_out.1 false mie_out.0 false mie_out.1 false pmp_addr_out.0 632348732 pmp_addr_out.1 632348732 pmp_r_out.0 true pmp_r_out.1 true prv_out.0 2 prv_out.1 2 wdata_out.0 2519866264 wdata_out.1 2519866264)
-// STEP in=(chicken 3913364195 debug false mie true pmp_addr 845050486 pmp_r true prv 2 wdata 2108910782) out=(chicken_out.0 3913364195 chicken_out.1 3913364195 debug_out.0 false debug_out.1 false mie_out.0 true mie_out.1 true pmp_addr_out.0 845050486 pmp_addr_out.1 845050486 pmp_r_out.0 true pmp_r_out.1 true prv_out.0 2 prv_out.1 2 wdata_out.0 2108910782 wdata_out.1 2108910782)
-// STEP in=(chicken 206636397 debug true mie false pmp_addr 351658723 pmp_r false prv 0 wdata 1086023863) out=(chicken_out.0 206636397 chicken_out.1 206636397 debug_out.0 true debug_out.1 true mie_out.0 false mie_out.1 false pmp_addr_out.0 351658723 pmp_addr_out.1 351658723 pmp_r_out.0 false pmp_r_out.1 false prv_out.0 0 prv_out.1 0 wdata_out.0 1086023863 wdata_out.1 1086023863)
+// STEP in=(chicken 2201334758 debug false mie false pmp_addr 889828527 pmp_mask 2237456376 pmp_r false prv 1 wdata 3613091684) out=(chicken_out.0 2201334758 chicken_out.1 2201334758 debug_out.0 false debug_out.1 false mie_out.0 false mie_out.1 false pmp_addr_out.0 889828527 pmp_addr_out.1 889828527 pmp_mask_out.0 2237456376 pmp_mask_out.1 2237456376 pmp_r_out.0 false pmp_r_out.1 false prv_out.0 1 prv_out.1 1 wdata_out.0 3613091684 wdata_out.1 3613091684)
+// STEP in=(chicken 3474463018 debug false mie false pmp_addr 337781923 pmp_mask 2558511390 pmp_r false prv 3 wdata 3399322107) out=(chicken_out.0 3474463018 chicken_out.1 3474463018 debug_out.0 false debug_out.1 false mie_out.0 false mie_out.1 false pmp_addr_out.0 337781923 pmp_addr_out.1 337781923 pmp_mask_out.0 2558511390 pmp_mask_out.1 2558511390 pmp_r_out.0 false pmp_r_out.1 false prv_out.0 3 prv_out.1 3 wdata_out.0 3399322107 wdata_out.1 3399322107)
+// STEP in=(chicken 2205453085 debug true mie false pmp_addr 619927486 pmp_mask 1809255817 pmp_r false prv 3 wdata 2745068373) out=(chicken_out.0 2205453085 chicken_out.1 2205453085 debug_out.0 true debug_out.1 true mie_out.0 false mie_out.1 false pmp_addr_out.0 619927486 pmp_addr_out.1 619927486 pmp_mask_out.0 1809255817 pmp_mask_out.1 1809255817 pmp_r_out.0 false pmp_r_out.1 false prv_out.0 3 prv_out.1 3 wdata_out.0 2745068373 wdata_out.1 2745068373)
+// STEP in=(chicken 2815379853 debug false mie true pmp_addr 989426257 pmp_mask 3862477988 pmp_r false prv 2 wdata 3786904709) out=(chicken_out.0 2815379853 chicken_out.1 2815379853 debug_out.0 false debug_out.1 false mie_out.0 true mie_out.1 true pmp_addr_out.0 989426257 pmp_addr_out.1 989426257 pmp_mask_out.0 3862477988 pmp_mask_out.1 3862477988 pmp_r_out.0 false pmp_r_out.1 false prv_out.0 2 prv_out.1 2 wdata_out.0 3786904709 wdata_out.1 3786904709)
+// STEP in=(chicken 379143877 debug false mie false pmp_addr 930100730 pmp_mask 948952291 pmp_r false prv 2 wdata 4259742140) out=(chicken_out.0 379143877 chicken_out.1 379143877 debug_out.0 false debug_out.1 false mie_out.0 false mie_out.1 false pmp_addr_out.0 930100730 pmp_addr_out.1 930100730 pmp_mask_out.0 948952291 pmp_mask_out.1 948952291 pmp_r_out.0 false pmp_r_out.1 false prv_out.0 2 prv_out.1 2 wdata_out.0 4259742140 wdata_out.1 4259742140)
+// STEP in=(chicken 4148254503 debug false mie false pmp_addr 632348732 pmp_mask 617616818 pmp_r true prv 2 wdata 2519866264) out=(chicken_out.0 4148254503 chicken_out.1 4148254503 debug_out.0 false debug_out.1 false mie_out.0 false mie_out.1 false pmp_addr_out.0 632348732 pmp_addr_out.1 632348732 pmp_mask_out.0 617616818 pmp_mask_out.1 617616818 pmp_r_out.0 true pmp_r_out.1 true prv_out.0 2 prv_out.1 2 wdata_out.0 2519866264 wdata_out.1 2519866264)
+// STEP in=(chicken 3913364195 debug false mie true pmp_addr 845050486 pmp_mask 559793506 pmp_r true prv 2 wdata 2108910782) out=(chicken_out.0 3913364195 chicken_out.1 3913364195 debug_out.0 false debug_out.1 false mie_out.0 true mie_out.1 true pmp_addr_out.0 845050486 pmp_addr_out.1 845050486 pmp_mask_out.0 559793506 pmp_mask_out.1 559793506 pmp_r_out.0 true pmp_r_out.1 true prv_out.0 2 prv_out.1 2 wdata_out.0 2108910782 wdata_out.1 2108910782)
+// STEP in=(chicken 206636397 debug true mie false pmp_addr 351658723 pmp_mask 1191619751 pmp_r false prv 0 wdata 1086023863) out=(chicken_out.0 206636397 chicken_out.1 206636397 debug_out.0 true debug_out.1 true mie_out.0 false mie_out.1 false pmp_addr_out.0 351658723 pmp_addr_out.1 351658723 pmp_mask_out.0 1191619751 pmp_mask_out.1 1191619751 pmp_r_out.0 false pmp_r_out.1 false prv_out.0 0 prv_out.1 0 wdata_out.0 1086023863 wdata_out.1 1086023863)
