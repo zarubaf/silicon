@@ -7,11 +7,12 @@
 - Helpers for the beats of a message.
 - A buffer with a queue on each channel.
 - A crossbar of TL-UH from one client to more than one manager.
+- A crossbar of TL-UH from more than one client to one manager.
 - A manager that denies each request, for the addresses that no other manager has.
 - A fragmenter that splits each request of TL-UH into requests of one beat.
 - A helper that binds the manager side of one widget to the client side of the next.
 
-The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packages [`base`](../base/README.md) and [`util`](../util/README.md). This file states the contract of each item from the public TileLink specification, so you do not need the Rocket Chip sources. `Fragmenter` is a port of `src/main/scala/tilelink/Fragmenter.scala` of Rocket Chip, under Apache-2.0, as [`../NOTICE`](../NOTICE) gives.
+The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packages [`base`](../base/README.md) and [`util`](../util/README.md). This file states the contract of each item from the public TileLink specification, so you do not need the Rocket Chip sources. `Fragmenter` is a port of `src/main/scala/tilelink/Fragmenter.scala` of Rocket Chip, under Apache-2.0, as [`../NOTICE`](../NOTICE) gives. `ClientXbar` is a port of `src/main/scala/tilelink/Xbar.scala` and `src/main/scala/tilelink/Arbiter.scala` of Rocket Chip, under the same license.
 
 The version is 0.1.0. The contract of an item can change until the version 1.0.
 
@@ -225,6 +226,27 @@ The ports are `in_a`, `in_a_ready`, `in_d`, and `in_d_ready` at the client, and 
 - **D.** A round-robin arbiter of `util` selects between the responses. `Error` is the input `N` of the arbiter. A response of more than one beat keeps D until its last beat, and the other managers wait. `beat` counts the beats at the output of the arbiter.
 
 The crossbar has one client, so it does not change the field `source`. It has no queue. Put a `Buffer` before or after it for a register stage.
+
+## `ClientXbar`
+
+```text
+pub comptime fn merged(P: Params, S: List[Range]) -> Params
+pub module ClientXbar(comptime P: Params, comptime MaxSize: Nat, comptime S: List[Range])
+```
+
+`ClientXbar` is the port of the `TLXbar` of Rocket Chip, in the form with one manager. It connects `N` clients of TL-UL or TL-UH to one manager, with `N` the length of `S`. The tile of the Chipyard `TinyRocketConfig` has this form as its master crossbar. It joins the data cache and the instruction cache. `MaxSize` is the largest message of the manager in bytes.
+
+The ports at the clients are the arrays `in_a`, `in_a_ready`, `in_d`, and `in_d_ready`, with the entry `i` for the client `i`. A parent binds each entry, because `connect` binds only single ports. The ports at the manager are `out_a`, `out_a_ready`, `out_d`, and `out_d_ready`. The client side has the `Params` `P`, and the manager side has `merged(P, S)`.
+
+- **Sources.** `S[i]` is the range of the source ids of the client `i` at the manager. A range is a `Range` of ids, as `Xbar` has a `Range` of addresses. The manager side has a `source` field that holds each id of each range. A request of the client `i` gets the id in `S[i]` that has the low bits of its own `source`.
+- **A.** The requests share the channel to the manager. In an idle cycle, a round-robin arbiter selects a winner. The winner keeps A until the last beat of its message, and the other clients wait. The search goes from the highest index down. It starts below the last winner, and it goes round to the highest client. After the reset, the highest client comes first.
+- **D.** A response goes to the client whose range holds its `source`, with the low bits of that `source`. `out_d_ready` is the ready of that client. A response whose `source` is in no range stays on D.
+
+A `static_assert` rejects a link of TL-C and fewer than two clients. It also rejects a range that is not aligned or that has more ids than `P` can name, and two ranges that overlap. A `MaxSize` must be a power of two above one beat, and the field `size` must name it.
+
+The arbiter is the arbiter of Rocket Chip, with its three registers. `beats_left` counts the beats of the message on A, and `mask` holds the last winner and each client above it. `state` is the one-hot winner of the message. `Xbar` has another arbiter on D: the round-robin arbiter of `util`, which searches up from the last winner. The two crossbars share the ranges, their checks, and `decode`.
+
+`just sec-chipyard` compares the crossbar with the master crossbar of the tile of the reference, in the pair `master_xbar` of [`tests/sec/chipyard/`](../../tests/sec/chipyard). `P` has 32 address bits, 64 data bits, 1 source bit, and 4 size bits. `MaxSize` is 4096, and the ranges are `(1, 1)` and `(0, 1)`. A top selection takes no list, so the subject is a wrapper in [`tests/sec/designs/tile_leaves/`](../../tests/sec/designs/tile_leaves). The wrapper also stands in for the instruction cache: it sends a `Get` of one block of 64 bytes. The two monitors of the reference are flat in the pair, and their registers have no line. The vectors test three clients too.
 
 ## `Error`
 
