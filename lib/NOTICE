@@ -32,6 +32,8 @@ Ported files:
   lib/rocket/amoalu.si     <-  src/main/scala/rocket/AMOALU.scala
   lib/rocket/pma.si        <-  src/main/scala/rocket/PMA.scala
   lib/rocket/interrupts.si <-  src/main/scala/interrupts/Xbar.scala
+  lib/rocket/tlb.si        <-  src/main/scala/rocket/TLB.scala
+  lib/rocket/ptw.si        <-  src/main/scala/rocket/PTW.scala
   lib/util/lib.si          <-  src/main/scala/util/ShiftQueue.scala
   lib/util/lib.si          <-  src/main/scala/util/Repeater.scala
   lib/rocket/scratchpad.si <-  src/main/scala/rocket/ScratchpadSlavePort.scala
@@ -39,12 +41,13 @@ Ported files:
 The upstream files Multiplier.scala, ALU.scala, HellaCache.scala,
 HellaCacheArbiter.scala, CSR.scala, Counters.scala, RocketCore.scala,
 IDecode.scala, Instructions.scala, Instructions32.scala,
-CustomInstructions.scala, AMOALU.scala, and PMA.scala have the header lines
+CustomInstructions.scala, AMOALU.scala, PMA.scala, TLB.scala, and PTW.scala
+have the header lines
   // See LICENSE.Berkeley for license details.
   // See LICENSE.SiFive for license details.
 (ALU.scala, HellaCache.scala, CSR.scala, IDecode.scala, AMOALU.scala,
-PMA.scala, and the three files of instructions have them in the other
-order). Thus their ports have the SPDX expression
+PMA.scala, TLB.scala, and the three files of instructions have them in the
+other order). Thus their ports have the SPDX expression
 "Apache-2.0 AND BSD-3-Clause". Consts.scala has only the line that names
 LICENSE.Berkeley. Thus its port is "BSD-3-Clause". The text of
 LICENSE.Berkeley is a BSD license with three clauses. BSD-3-Clause is the
