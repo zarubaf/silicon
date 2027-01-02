@@ -31,6 +31,22 @@ pub enum OpA: UInt[3] {
     AcquireBlock = 6,
     AcquirePerm = 7,
 }
+// The `param` of an `ArithmeticData` and of a `LogicalData` request: the atomic operation, with
+// the codes of the TileLink specification (`TLAtomics` upstream). The codes 5 to 7 of arithmetic
+// and 4 to 7 of logic have no variant.
+pub enum ArithmeticParam: UInt[3] {
+    Min = 0,
+    Max = 1,
+    Minu = 2,
+    Maxu = 3,
+    Add = 4,
+}
+pub enum LogicalParam: UInt[3] {
+    Xor = 0,
+    Or = 1,
+    And = 2,
+    Swap = 3,
+}
 pub enum OpB: UInt[3] {
     PutFullData = 0,
     PutPartialData = 1,
