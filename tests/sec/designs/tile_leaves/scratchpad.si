@@ -1,0 +1,21 @@
+// The `ScratchpadSlavePort` of the package `rocket` with the TileLink port of the scratchpad of
+// `TinyRocketConfig`, for the pair `scratchpad` of `tests/sec/chipyard/`. A top selection takes no
+// record, so this module names the parameters.
+import base as b;
+import tilelink as tl;
+import rocket as r;
+module TileScratchpadSlavePort() {
+    input in_a: b::Valid[tl::A[r::SCRATCHPAD_TL]];
+    output in_a_ready: Bool;
+    output in_d: b::Valid[tl::D[r::SCRATCHPAD_TL]];
+    input in_d_ready: Bool;
+    output dmem: r::ToHellaCache;
+    input dmem_back: r::FromHellaCache;
+    instance spad = r::ScratchpadSlavePort(r::SCRATCHPAD_TL);
+    spad.in_a := in_a;
+    spad.in_d_ready := in_d_ready;
+    spad.dmem_back := dmem_back;
+    in_a_ready := spad.in_a_ready;
+    in_d := spad.in_d;
+    dmem := spad.dmem;
+}
