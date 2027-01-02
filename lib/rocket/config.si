@@ -42,6 +42,9 @@ const USE_COMPRESSED: Bool = true;
 const USE_MULDIV: Bool = true;
 // Whether the core has a custom extension, `customIsaExt`. `misa` shows it as the extension X.
 const CUSTOM_ISA_EXTENSION: Bool = true;
+// Whether the core translates virtual addresses with page tables, `usingVM`. Without it, the TLBs
+// only check physical addresses, and the page-table walker walks no table.
+const USE_VM: Bool = false;
 
 // The types that follow from the values above. `XWord` has `XLEN` bits, the width of a register.
 // It is not `Word`: a word of the RISC-V specification has 32 bits at each XLEN.
@@ -54,6 +57,10 @@ const DEBUG_ENTRY: XWord = 0x800;
 const DEBUG_EXCEPTION: XWord = 0x808;
 // The value of `mtvec` at reset, `mtvecInit`.
 const MTVEC_INIT: XWord = 0;
+
+// The range of the debug module, `DebugModuleKey` upstream. Outside debug mode, no access may reach
+// it.
+const DEBUG_MODULE: tl::Range = tl::Range(0x0, 0x1000);
 
 // The managers that the tile reaches, the parameter `manager` of `PMAChecker` upstream: the address
 // map of `TinyRocketConfig` in the order of the bases. The memory map that Chipyard writes for the
@@ -71,7 +78,7 @@ const PMA_ROM: pma::PMAProperties = pma::PMAProperties { w: false, pp: false, al
 comptime fn address_map() -> List[pma::PMARegion] {
     let mut map = list(pma::PMARegion);
     // The debug module. The core fetches the code of debug mode from its ROM.
-    map.push(pma::PMARegion(tl::Range(0x0, 0x1000), pma::PMAProperties { x: true, ..PMA_DEVICE }));
+    map.push(pma::PMARegion(DEBUG_MODULE, pma::PMAProperties { x: true, ..PMA_DEVICE }));
     // The register of the boot address.
     map.push(pma::PMARegion(tl::Range(0x1000, 0x1000), PMA_DEVICE));
     // The error device, which denies each access. It takes each kind of access as a memory does.

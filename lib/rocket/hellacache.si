@@ -21,8 +21,8 @@ const DCACHE_TAG_BITS: Nat = config::CORE_TAG_BITS + b::index_width(config::DCAC
 type DCacheTag = UInt[DCACHE_TAG_BITS];
 
 // The code of a memory operation: the constants `M_*` of src/main/scala/rocket/Consts.scala
-// (BSD-3-Clause), with the upstream value as the tag. The enum has the codes that the decode and
-// the core of `Rocket` name. Upstream also names the code of `Hlvx` `M_FLUSH`.
+// (BSD-3-Clause), with the upstream value as the tag. The enum has the codes that the decode, the
+// core of `Rocket`, and `TLB` name. Upstream also names the code of `Hlvx` `M_FLUSH`.
 pub enum MemoryCommand: UInt[5] {
     Xrd = 0,
     Xwr = 1,
@@ -43,24 +43,39 @@ pub enum MemoryCommand: UInt[5] {
     Sfence = 20,
     Hfencev = 21,
     Hfenceg = 22,
+    Wok = 23,
 }
 
-// Whether the command `cmd` is an AMO, reads memory, or writes memory: `isAMO`, `isRead`, and
-// `isWrite` upstream. An AMO reads and writes, and so does SC. A code with no variant does
-// neither.
-fn is_amo(cmd: MemoryCommand) -> Bool {
+// Whether the command `cmd` is a logical AMO, an arithmetic AMO, an AMO, a read of memory, or a
+// write of memory: `isAMOLogical`, `isAMOArithmetic`, `isAMO`, `isRead`, and `isWrite` upstream.
+// An AMO reads and writes, and so does SC. A code with no variant does neither.
+fn is_amo_logical(cmd: MemoryCommand) -> Bool {
     return match (cmd) {
-        MemoryCommand::XaSwap
-            | MemoryCommand::XaAdd
-            | MemoryCommand::XaXor
-            | MemoryCommand::XaOr
-            | MemoryCommand::XaAnd
+        MemoryCommand::XaSwap | MemoryCommand::XaXor | MemoryCommand::XaOr | MemoryCommand::XaAnd => true,
+        _ => false,
+    };
+}
+fn is_amo_arithmetic(cmd: MemoryCommand) -> Bool {
+    return match (cmd) {
+        MemoryCommand::XaAdd
             | MemoryCommand::XaMin
             | MemoryCommand::XaMax
             | MemoryCommand::XaMinu
             | MemoryCommand::XaMaxu => true,
         _ => false,
     };
+}
+fn is_amo(cmd: MemoryCommand) -> Bool {
+    return is_amo_logical(cmd) || is_amo_arithmetic(cmd);
+}
+// Whether the command `cmd` is one of `codes`: `isOneOf` upstream.
+fn is_one_of(comptime N: Nat, cmd: MemoryCommand, codes: [MemoryCommand; N]) -> Bool {
+    let code = reinterpret(UInt[data_bits(MemoryCommand)], cmd);
+    let mut hits = [Bool; N]();
+    comptime for i in 0..N {
+        hits[i] = code == reinterpret(UInt[data_bits(MemoryCommand)], codes[i]);
+    }
+    return b::any(hits);
 }
 fn is_read(cmd: MemoryCommand) -> Bool {
     return match (cmd) {

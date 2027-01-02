@@ -1,12 +1,12 @@
 # The reference of the pairs of this directory: the `Rocket` of the Chipyard configuration
 # `TinyRocketConfig` with its children, and the `PMPChecker_s2`, the `HellaCacheArbiter`, the
 # `AMOALU`, the `PMAChecker`, the `IntXbar_i3_o1`, the `ShiftQueue`, the
-# `Repeater_TLBundleA_a32d32s7k1z3u`, the `ScratchpadSlavePort`, the `TLFragmenter_1`, and the
-# `TLFragmenter_CLINT` with its children of that configuration, the join of the 23 files below in
-# their order. The repository holds no text of these files (#673), only their names and their
-# SHA-256. `cargo xtask sec --external tests/sec/chipyard` reads them from the directory that the
-# variable `variable` names, and it checks the SHA-256 of each file and of the join before a tool
-# reads them.
+# `Repeater_TLBundleA_a32d32s7k1z3u`, the `ScratchpadSlavePort`, the `TLFragmenter_1`, the
+# `TLFragmenter_CLINT` with its children, the `ITLB`, and the `PTW` of that configuration, the join
+# of the 27 files below in their order. The repository holds no text of these files (#673), only
+# their names and their SHA-256. `cargo xtask sec --external tests/sec/chipyard` reads them from the
+# directory that the variable `variable` names, and it checks the SHA-256 of each file and of the
+# join before a tool reads them.
 #
 # The recipe that makes the files, on a host with a JDK 17 and the `firtool` below:
 # 1. Clone `repository` at `commit`, and update each submodule that the commit records, with
@@ -18,7 +18,7 @@
 #    `chipyard.harness.TestHarness.TinyRocketConfig/gen-collateral/` of the clone. Point the
 #    variable at it.
 variable = "SILICON_CHIPYARD_REFERENCE"
-joined = "a2332c5f9e395f48b15c1f2f145ebc95e977328bf2399a4f3719fdbf89774058"
+joined = "822a96f40abab5516440c4074575e515af7cf5956eb7a50e336f6eeb31fc4fc5"
 
 [source]
 repository = "https://github.com/ucb-bar/chipyard.git"
@@ -118,6 +118,22 @@ sha256 = "5a80604917dce8c604f9d4aa4e7b119105e81a501a4c9c7b6885cd253418ee10"
 name = "TLFragmenter_CLINT.sv"
 sha256 = "f2ca402acede7f2d1a1793c2da4099f38d08b8cc8626dff147d898f07f39dfdf"
 
+[[file]]
+name = "OptimizationBarrier_TLBEntryData.sv"
+sha256 = "e6ad8dff3836ff100c7dafb489540df083009df07442dbe76bbd816dca933d67"
+
+[[file]]
+name = "ITLB.sv"
+sha256 = "94ca23feb32e98ab2a5043336773d5e6aeaf3de141d8b705bc410379498f7fb9"
+
+[[file]]
+name = "Arbiter2_Valid_PTWReq.sv"
+sha256 = "35e5e3ff71c61ea27d9c112ea772874b9ba933dfaac5f9cf4bd0522e8a8a6dd7"
+
+[[file]]
+name = "PTW.sv"
+sha256 = "2e9dd632644d6bc025d407e7113bd444208c721e88e984f9819ac194439d9062"
+
 # The pair `library` has the `Rocket` of the package as its subject, and the guard does not build
 # it. The pair `proof` runs in each normal run of `cargo xtask sec`, and it proves that subject
 # equal to the subject of `frozen`, which the guard builds. The map of `library` has the `drop`,
@@ -137,9 +153,9 @@ proof = "tests/sec/rocket_records"
 # of that inventory.
 [run]
 date = "2027-01-02"
-commit = "c819151bc0524104f9005cf41ed239eea77aa33b"
-result = "46 pairs: 19 PASS, 27 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
-files = "0d6fca09b8057fb21b71e4be3bb1b7cd4e75420d134179f88d601950a0bcfa42"
+commit = "0ff875d7407676fbb78eeb810febcef9be800ea4"
+result = "50 pairs: 21 PASS, 29 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
+files = "a9a1be97a4068772b5355d1aa2f108788c29dbd64dea0d8d6ac5ff6fbcf32bc0"
 
 [run.subjects]
 alu = "c2fb53c0f32bd9b3204f774ae7938cb94b6cef3d86674c68bfcde5742e7aa35d"
@@ -152,11 +168,13 @@ fragmenter = "60d2b2278625fddc4af6097c4d213cda104dfd4ec28984ee47843a1ead038a6e"
 fragmenter_clint = "1109338df8bc3bcb5b4f758d84f4791cbcd89a9a847affae6b9b22f9faf372be"
 frozen = "4907b91bcc3c15afdc53445e67eda208a47bd39931399e0feed2c0cd158ce0ce"
 ibuf = "7972f57ab4830e29121e0facc6c55006f645aecb8026d830f4cd1bcd4581b611"
-intxbar = "843c9e975ef8cfc43f520a3386e74881da571d708be021b691bdde39f8faa795"
+intxbar = "615466aed594656bfb64d9a022e4edaca54fffc9be2b98c7234446216479b32f"
+itlb = "8637d4838dd30046cb8d65cbe7f7a083bbbc7fe378c6f2fff54741ddb0aeb7d0"
 muldiv = "5230c7d1f18d043b97f0baf8abff6901b9a1098a5d0ef7efca718a8f431372f9"
-pma = "18d2396f7c702e5a70de44108524e9138c88a1d2f69a958d8a74fb8ffcde346f"
+pma = "15698c76a48509fe69199ac07f2e83cdefafabbef3d0c14712406ccd43c941b2"
 pmp = "0bd51194f982ffb76b2cefe6494191ae38713cc916117f612d161ce5c1385d5b"
+ptw = "2bd155190458a1def6821f7667c246cfebfc7d1882d6902c98e56a1dd93a8f79"
 repeater = "1fbcfc7d002a0aa33219dcc1ac6d6125c41e0ba4b0650aeb7edcd906c199e14b"
 rvc = "db299f3e3a77bd9ba0c45ff83a02ff84804416b5d0cd146932b95fa51876c90e"
-scratchpad = "e91838f5d31588746624d8196e35e3c9ec1bba88073fe05848c477cc2c89d47d"
-shift_queue = "92ad609258586dd6f4e4d5a218c944b8e3f06d1e9ea1eb6f7b2be93cecf32d93"
+scratchpad = "698f65dde994af77ad74072687086875cd3caab8f88aef3238f880583259ee68"
+shift_queue = "abf71116efd3d884afeacd637c093118756a04d4c4bae2874c80976c5f0d1c60"

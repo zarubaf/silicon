@@ -15,8 +15,10 @@
 - `PMAChecker`, its check of the physical memory attributes (PMA)
 - `IntXbar`, the crossbar of the interrupts of its tile
 - `ScratchpadSlavePort`, the TileLink port of the scratchpad of its tile
+- `TLB`, the check of each fetch, load, and store of its tile without virtual memory
+- `PTW`, the page-table walker of its tile without virtual memory
 
-The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-package-is-a-directory-and-each-file-is-a-namespace.md)). Its members are [`muldiv.si`](muldiv.si) (`MulDiv`), [`alu.si`](alu.si) (`RocketALU`), [`breakpoint.si`](breakpoint.si) (`BreakpointUnit`), [`rvc.si`](rvc.si) (`RVCExpander`), [`pmp.si`](pmp.si) (`PMPChecker`), [`ibuf.si`](ibuf.si) (`IBuf`), [`hellacache.si`](hellacache.si) (the bundles of the data cache), [`arbiter.si`](arbiter.si) (`HellaCacheArbiter`), [`decode.si`](decode.si) (the decode of `Rocket`), [`csr.si`](csr.si) (`CSRFile`), [`core.si`](core.si) (`Rocket`), [`config.si`](config.si) (the configuration), and [`isa.si`](isa.si) (the widths and the encodings of the RISC-V specification). The members [`amoalu.si`](amoalu.si) (`AMOALU` and `StoreGen`), [`pma.si`](pma.si) (`PMAChecker`), [`interrupts.si`](interrupts.si) (`IntXbar`), and [`scratchpad.si`](scratchpad.si) (`ScratchpadSlavePort`) hold leaves of the tile. It uses the packages [`base`](../base/README.md), [`util`](../util/README.md), and [`tilelink`](../tilelink/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
+The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-package-is-a-directory-and-each-file-is-a-namespace.md)). Its members are [`muldiv.si`](muldiv.si) (`MulDiv`), [`alu.si`](alu.si) (`RocketALU`), [`breakpoint.si`](breakpoint.si) (`BreakpointUnit`), [`rvc.si`](rvc.si) (`RVCExpander`), [`pmp.si`](pmp.si) (`PMPChecker`), [`ibuf.si`](ibuf.si) (`IBuf`), [`hellacache.si`](hellacache.si) (the bundles of the data cache), [`arbiter.si`](arbiter.si) (`HellaCacheArbiter`), [`decode.si`](decode.si) (the decode of `Rocket`), [`csr.si`](csr.si) (`CSRFile`), [`core.si`](core.si) (`Rocket`), [`config.si`](config.si) (the configuration), and [`isa.si`](isa.si) (the widths and the encodings of the RISC-V specification). The members [`amoalu.si`](amoalu.si) (`AMOALU` and `StoreGen`), [`pma.si`](pma.si) (`PMAChecker`), [`interrupts.si`](interrupts.si) (`IntXbar`), [`scratchpad.si`](scratchpad.si) (`ScratchpadSlavePort`), [`tlb.si`](tlb.si) (`TLB`), and [`ptw.si`](ptw.si) (`PTW` and the record `DatapathPTW`) hold leaves of the tile. It uses the packages [`base`](../base/README.md), [`util`](../util/README.md), and [`tilelink`](../tilelink/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
 | Module | Upstream file | License files of its header | SPDX expression |
 | -- | -- | -- | -- |
@@ -36,6 +38,8 @@ The package is a directory of Silicon source ([ADR 0051](../../doc/adr/0051-a-pa
 | `PMAChecker` | `src/main/scala/rocket/PMA.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 | `IntXbar` | `src/main/scala/interrupts/Xbar.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 | `ScratchpadSlavePort` | `src/main/scala/rocket/ScratchpadSlavePort.scala` | `LICENSE.SiFive` | `Apache-2.0` |
+| `TLB` | `src/main/scala/rocket/TLB.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
+| `PTW`, and the record `DatapathPTW` | `src/main/scala/rocket/PTW.scala` | `LICENSE.Berkeley`, `LICENSE.SiFive` | `Apache-2.0 AND BSD-3-Clause` |
 | The encodings of the decode | `src/main/scala/rocket/Instructions.scala`, `Instructions32.scala`, and `CustomInstructions.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 
 Each member that holds a port has the union of the expressions in its SPDX line: `Apache-2.0 AND BSD-3-Clause`. `config.si` and `isa.si` are not ports. They are the own text of the project, and their SPDX line is `Apache-2.0`. `isa.si` holds the names of the RISC-V specification that two or more members read, for example `Privilege`. It also holds the encodings of the instruction set that the decode and the expander read. Each section of a member names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
@@ -499,7 +503,7 @@ The ports are records. Each bundle of the Chisel class is a port with the name o
 | `imem` | Out | `ToFrontend` | `io.imem`: the redirect `req`, `might_request`, the ready of the response, the flags of the two predictor updates, and `flush_icache` |
 | `imem_back` | In | `FromFrontend` | `io.imem.resp`, the fetch response |
 | `dmem`, `dmem_back` | Out, in | `hellacache::ToHellaCache`, `hellacache::FromHellaCache` | `io.dmem` |
-| `ptw` | Out | `DatapathPTW` | `io.ptw`: the status, the PMP entries, and the custom CSRs |
+| `ptw` | Out | `ptw::DatapathPTW` | `io.ptw`: the status, the PMP entries, and the custom CSRs |
 | `wfi` | Out | `Bool` | `io.wfi` |
 
 `dmem` and `dmem_back` have the full records of `hellacache.si`. `imem`, `imem_back`, and `ptw` hold the groups of their bundles that the reference has. The Chisel class has more ports: the other fields of `io_imem` and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector`. In `TinyRocketConfig`, no module reads them, or a parent drives them with a constant. Thus the port does not have them (see [Rules of a port](#rules-of-a-port)). The core reads some inputs of these groups. The port gives them the value that the tile gives them in this configuration:
@@ -635,6 +639,42 @@ A request becomes a command of the data cache: `PutFullData` a write, `PutPartia
 
 The reference has no output for the constant fields of a request to the cache and of a response on D. It also has no input for the fields of the cache that the port does not read. A top selection takes no record, so the pair `scratchpad` has the wrapper `TileScratchpadSlavePort` in [`tests/sec/designs/tile_leaves/`](../../tests/sec/designs/tile_leaves), which passes `config::SCRATCHPAD_TL`. An edit reaches only that root directory, so the mutant pair `scratchpad_mutant` changes the wrapper. It shows that the pair can fail, not that it guards the package ([issue #1048](https://github.com/zarubaf/silicon/issues/1048)).
 
+## `TLB`
+
+`TLB()` is the TLB of the Chisel class for a configuration without virtual memory. The front end has one for each fetch, `frontend.tlb` in the reference, and the data cache has one for each load and store. The reference puts the TLB of the data cache into `DCache`. The module has no register and no clock.
+
+| Port | Direction | Type | Meaning |
+| -- | -- | -- | -- |
+| `req` | In | `TLBReq` | The request: `vaddr`, `size` (the base-2 logarithm of the bytes), `cmd` (a `MemoryCommand`), and `prv` |
+| `ptw` | In | `ptw::DatapathPTW` | `io.ptw`: the status and the PMP entries of the core. The TLB reads `status.debug` and `pmp` |
+| `resp` | Out | `TLBResp` | `paddr`, and the faults `ae` and `ma`, each a `TLBExceptions` with `ld`, `st`, and `inst` |
+
+The parameters come from [`config.si`](config.si): `PMP_ENTRIES`, `PADDR_BITS`, `ADDRESS_MAP`, `DEBUG_MODULE`, and `USE_ATOMICS`. The children are `pmp`, a `PMPChecker(config::PMP_ENTRIES)`, and `pma`, a `PMAChecker` of `config::ADDRESS_MAP`, as in the reference.
+
+The rules:
+
+- The physical address is the virtual address.
+- The TLB lets an access through when the PMP and the attributes of its region allow it. Outside debug mode, each access to the debug module fails.
+- A fetch without the permission to execute is an access fault (`ae.inst`).
+- A misaligned load or store in a region with side effects is an access fault. An LR and an SC are access faults too. An LR or an SC needs a cacheable region.
+- A store, a flush, and `Wok` need the permission to write. A partial write, a logical AMO, and an arithmetic AMO also need the attributes `pp`, `al`, and `aa` of the region.
+- A misaligned load or store sets `ma.ld` or `ma.st`. The pipeline finds a misaligned fetch, so `ma.inst` is 0, as upstream.
+
+Two `static_assert` lines reject the configurations that the module cannot take. `config::USE_VM` must be false: the module has no page table and no TLB entry. No region of `config::ADDRESS_MAP` may be cacheable. Upstream, a cacheable region changes `cacheable`, the checks of an AMO and of a partial write, and the rule for an LR and an SC. These rules also depend on the kind of the data cache. Without a cacheable region, each data cache gets one result.
+
+Without virtual memory, the TLB never misses and finds no page fault, so `miss`, `pf`, and `gf` are 0. No region is cacheable, so `cacheable` and `prefetchable` are 0. `must_alloc` is not 0: it is 1 for each LR and SC, and for a partial write or an AMO to a region without the attribute. But no parent of a supported configuration reads it, and the data cache of the reference has no logic for it. Thus `TLBResp` has none of these fields. The TLB asks for no walk, so it has no port `ptw.req`.
+
+## `PTW`
+
+`PTW(N)` is the page-table walker of `N` TLBs, as the Chisel class with its parameter `n`. The tile has two: the TLB of the data cache is the requestor 0, and that of the front end is the requestor 1. Without virtual memory, there is no page table, and no TLB asks for a walk. The module gives each requestor a copy of the state of the core that the TLB reads. It has no register and no clock.
+
+| Port | Direction | Type | Meaning |
+| -- | -- | -- | -- |
+| `dpath` | In | `DatapathPTW` | The status, the PMP entries, and the custom CSRs of the core, `io.dpath` |
+| `requestor` | Out | `[DatapathPTW; N]` | The same fields for each TLB, `io.requestor` |
+
+`DatapathPTW` is the part of `DatapathPTWIO` that the core drives. Without virtual memory, the other fields of `TLBPTWIO` hold constants, so a requestor gets the same record. A `static_assert` rejects `config::USE_VM`. The reference has the child `arb`, an arbiter of the walk requests. Its inputs are the constant 0 of the two TLBs, and no cell reads its output. Thus the port has no arbiter.
+
 ## What is proven, and where
 
 | Claim | Evidence | Where |
@@ -702,6 +742,12 @@ The reference has no output for the constant fields of a request to the cache an
 | `ScratchpadSlavePort` with a source of 4 bits: the reference has no such port, so only the vectors test it. They run the streams of requests with the sources 0 and 15. The source is the only field whose width follows from the parameter | The vectors of [`scratchpad_source4.si`](../../tests/source/lib/rocket/scratchpad_source4.si) in both front ends and in Verilator | CI |
 | The bytes of `store_mask` for each size at each offset | The vectors of [`store_mask.si`](../../tests/source/lib/rocket/store_mask.si) in both front ends and in Verilator. The pair `scratchpad` reads only the full and partial masks of a put | CI |
 | `IntXbar` with two sources of 2 and 3 lines: the reference has no such crossbar, so only the vectors test it | The vectors of [`interrupts_23.si`](../../tests/source/lib/rocket/interrupts_23.si) in both front ends and in Verilator | CI |
+| `TLB()` is equal to the module `ITLB` of the Chipyard reference of `TinyRocketConfig`, for each input, with the children `pmp` and `pma` flat | `just sec-chipyard`: the pair `itlb` passes by `smtbmc yices`, and its mutant `itlb_mutant` fails. Its map has 60 `port`, 1 `tie`, 54 `free`, 4 `drop`, and 5 `constant` lines. The `tie` line gives `req.prv` the 3 of machine mode. The pair `csr` claims the constant 3 for `status.prv`, and the front end passes `status.prv` to `req.prv`. This link is an argument on paper: no check connects the tie to that claim. The `drop` lines name the faults of a load and a store, which only the data TLB reads | With the reference only. CI does not run it (#673) |
+| The faults of each command, each size and offset, the debug module, and the PMP for each privilege, with NA4, NAPOT, and TOR entries | The vectors of [`tlb.si`](../../tests/source/lib/rocket/tlb.si) in both front ends and in Verilator | CI |
+| `ae.ld`, `ae.st`, `ma.ld`, and `ma.st` of `TLB()` | Only the vectors of `tlb.si`, until a pair of `DCache` exists. The reference `ITLB` has no such output | CI |
+| The checks of the attributes `pp`, `al`, and `aa` for a partial write, a logical AMO, and an arithmetic AMO | Nothing. In `config::ADDRESS_MAP`, each of them is false only in a region where `w` is false, so the check of the write permission already gives the fault. A mutant that removes one of these checks is equal to the module for this map. A test needs `TLB` with another map, thus a map parameter and a wrapper ([issue #1048](https://github.com/zarubaf/silicon/issues/1048), [issue #1059](https://github.com/zarubaf/silicon/issues/1059)) | None |
+| `PTW(2)` is equal to the module `PTW` of the Chipyard reference of `TinyRocketConfig`, for each input | `just sec-chipyard`: the pair `ptw` passes by `smtbmc yices`, and its mutant `ptw_mutant` fails. Its map has 173 `port`, 56 `free`, and 103 `drop` lines. The `free` lines of the reference give free values to its clock and to the 4 inputs of `arb`. The `drop` lines name the copies of the fields that the reference does not have | With the reference only. CI does not run it (#673) |
+| `PTW(2)` and `PTW(3)`: a field of each kind for each requestor | The vectors of [`ptw.si`](../../tests/source/lib/rocket/ptw.si) and [`ptw_n3.si`](../../tests/source/lib/rocket/ptw_n3.si) in both front ends and in Verilator | CI |
 
 The first proof against the reference ran on the core text of commit `7871d8d4` (#832). The run at `cd354335` covers each change of the core between these two commits.
 
@@ -727,10 +773,11 @@ A change of `lib/rocket/` links to the reference through `rocket_records` and th
 
 The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket).
 
-Some vectors depend on the zero start of `run` (ADR 0047): those of the three files `muldiv*.si`, `arbiter.si`, `arbiter_n3.si`, and the four files `csr*.si`. The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. A cycle model of `MulDiv` gives the vectors of `muldiv_unroll_16_2.si` and `muldiv_unroll_4_3.si`, and a model of the RISC-V `M` extension checks each result. The model also gives the 586 vectors of `muldiv.si`. The vectors of `ibuf.si` come from a model of the behavior of `IBuf`. The vectors of `arbiter.si` and `arbiter_n3.si` come from a model of the behavior of `HellaCacheArbiter`. A model gives the vectors of the four files `csr*.si`. It has the rules of the privileged specification, the debug specification, and the Chisel source. The model has the choices of this configuration. The vectors of `decode.si` come from a model of the Chisel tables and encodings. That model gives 0 for each free column. A model of the AMOs of the RISC-V `A` extension gives the vectors of `amoalu.si` and `amoalu_64.si`. The memory map that Chipyard writes for the configuration gives the vectors of `pma.si`, not the Verilog of the reference. The vectors of `interrupts.si` and `interrupts_23.si` cover each value of the lines. A cycle model of the port of the Chisel source gives the vectors of `scratchpad.si` and `scratchpad_source4.si`, with a model of the data cache as the stimulus. A model of the algorithm of `StoreGen` gives the vectors of `store_mask.si`. The vectors of `core.si` and `core_trap.si` come from an ISA model of RV32IMC in machine mode and debug mode. A change of `lib.si` needs the new digest in `rocket.deps`.
+Some vectors depend on the zero start of `run` (ADR 0047): those of the three files `muldiv*.si`, `arbiter.si`, `arbiter_n3.si`, and the four files `csr*.si`. The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. A cycle model of `MulDiv` gives the vectors of `muldiv_unroll_16_2.si` and `muldiv_unroll_4_3.si`, and a model of the RISC-V `M` extension checks each result. The model also gives the 586 vectors of `muldiv.si`. The vectors of `ibuf.si` come from a model of the behavior of `IBuf`. The vectors of `arbiter.si` and `arbiter_n3.si` come from a model of the behavior of `HellaCacheArbiter`. A model gives the vectors of the four files `csr*.si`. It has the rules of the privileged specification, the debug specification, and the Chisel source. The model has the choices of this configuration. The vectors of `decode.si` come from a model of the Chisel tables and encodings. That model gives 0 for each free column. A model of the AMOs of the RISC-V `A` extension gives the vectors of `amoalu.si` and `amoalu_64.si`. The memory map that Chipyard writes for the configuration gives the vectors of `pma.si`, not the Verilog of the reference. The vectors of `interrupts.si` and `interrupts_23.si` cover each value of the lines. A model of the rules of the upstream TLB without virtual memory gives the vectors of `tlb.si`. It reads the attributes of the memory map and the PMP of the privileged specification. A cycle model of the port of the Chisel source gives the vectors of `scratchpad.si` and `scratchpad_source4.si`, with a model of the data cache as the stimulus. A model of the algorithm of `StoreGen` gives the vectors of `store_mask.si`. The vectors of `core.si` and `core_trap.si` come from an ISA model of RV32IMC in machine mode and debug mode. A change of `lib.si` needs the new digest in `rocket.deps`.
 
 ## Open
 
+- No test covers the checks of `pp`, `al`, and `aa` of `TLB`: the address map of the configuration cannot separate them from the check of the write permission. A test needs the map as a parameter of `TLB` and a wrapper ([issue #1048](https://github.com/zarubaf/silicon/issues/1048), [issue #1059](https://github.com/zarubaf/silicon/issues/1059)).
 - The interface has three gaps, see [Rules of a port](#rules-of-a-port). These are the features that `TinyRocketConfig` does not have, the second clock of `CSRFile`, and the outputs of the `drop` lines.
 - CI runs no pair with the reference, because its text is not in the repository (#673). `just sec-chipyard` runs them on a host with the files.
 - `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
