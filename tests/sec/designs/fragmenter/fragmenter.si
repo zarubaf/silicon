@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+// The fragmenter of the scratchpad port of the Chipyard `TinyRocketConfig` as the package
+// `tilelink` gives it: a `Fragmenter` of TL-UH with an address of 32 bits, data of 32 bits, a
+// source of 7 bits, a size of 3 bits, messages of at most 64 bytes, and the early acknowledge of a
+// `PutFullData`. A top selection takes only literals, so this root directory passes the `Params`
+// for the pair `fragmenter` of `tests/sec/chipyard/`.
+import base as b;
+import tilelink as tl;
+const P: tl::Params = tl::Params { address: 32, data: 32, source: 7, sink: 1, size: 3, cached: false };
+const MAX_SIZE: Nat = 64;
+const EARLY: tl::EarlyAck = tl::EarlyAck::PutFulls;
+const Q: tl::Params = tl::fragmented(P, MAX_SIZE, EARLY);
+module ScratchpadFragmenter() {
+    input in_a: b::Valid[tl::A[P]];
+    output in_a_ready: Bool;
+    output in_d: b::Valid[tl::D[P]];
+    input in_d_ready: Bool;
+    output out_a: b::Valid[tl::A[Q]];
+    input out_a_ready: Bool;
+    input out_d: b::Valid[tl::D[Q]];
+    output out_d_ready: Bool;
+    instance fragmenter = tl::Fragmenter(P, MAX_SIZE, EARLY);
+    fragmenter.in_a := in_a;
+    in_a_ready := fragmenter.in_a_ready;
+    in_d := fragmenter.in_d;
+    fragmenter.in_d_ready := in_d_ready;
+    out_a := fragmenter.out_a;
+    fragmenter.out_a_ready := out_a_ready;
+    fragmenter.out_d := out_d;
+    out_d_ready := fragmenter.out_d_ready;
+}
