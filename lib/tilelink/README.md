@@ -110,6 +110,8 @@ Each channel has an enum of its opcodes, with the tag type `UInt[3]` and the enc
 | `OpB` | `PutFullData` 0, `PutPartialData` 1, `ArithmeticData` 2, `LogicalData` 3, `Get` 4, `Intent` 5, `ProbeBlock` 6, `ProbePerm` 7 |
 | `OpC` | `AccessAck` 0, `AccessAckData` 1, `HintAck` 2, `ProbeAck` 4, `ProbeAckData` 5, `Release` 6, `ReleaseData` 7 |
 | `OpD` | `AccessAck` 0, `AccessAckData` 1, `HintAck` 2, `Grant` 4, `GrantData` 5, `ReleaseAck` 6 |
+| `ArithmeticParam` | The `param` of `ArithmeticData`: `Min` 0, `Max` 1, `Minu` 2, `Maxu` 3, `Add` 4 |
+| `LogicalParam` | The `param` of `LogicalData`: `Xor` 0, `Or` 1, `And` 2, `Swap` 3 |
 
 An enum has no `==`, so compare an opcode with `match`. A port can bring a tag with no variant, for example the tag 3 on D. A `match` on `OpC` or `OpD` thus needs the arm `_`.
 
