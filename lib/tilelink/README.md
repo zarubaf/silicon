@@ -8,9 +8,10 @@
 - A buffer with a queue on each channel.
 - A crossbar of TL-UH from one client to more than one manager.
 - A manager that denies each request, for the addresses that no other manager has.
+- A fragmenter that splits each request of TL-UH into requests of one beat.
 - A helper that binds the manager side of one widget to the client side of the next.
 
-The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packages [`base`](../base/README.md) and [`util`](../util/README.md). This file states the contract of each item from the public TileLink specification, so you do not need the Rocket Chip sources.
+The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packages [`base`](../base/README.md) and [`util`](../util/README.md). This file states the contract of each item from the public TileLink specification, so you do not need the Rocket Chip sources. `Fragmenter` is a port of `src/main/scala/tilelink/Fragmenter.scala` of Rocket Chip, under Apache-2.0, as [`../NOTICE`](../NOTICE) gives.
 
 The version is 0.1.0. The contract of an item can change until the version 1.0.
 
@@ -240,6 +241,31 @@ pub module Error(comptime P: Params)
 - A response with data has each beat that its `size` gives, and each beat has `corrupt` true.
 
 The registers of the response have a reset value, so the data outputs are known after the reset also when `valid` is false.
+
+## `Fragmenter`
+
+```text
+pub enum EarlyAck: UInt[2] { None = 0, AllPuts = 1, PutFulls = 2 }
+pub comptime fn fragmented(P: Params, MaxSize: Nat, Early: EarlyAck) -> Params
+pub module Fragmenter(comptime P: Params, comptime MaxSize: Nat, comptime Early: EarlyAck)
+```
+
+`Fragmenter` is the port of the `TLFragmenter` of Rocket Chip, in the form that each fragmenter of the Chipyard `TinyRocketConfig` has. It connects a client of TL-UH to a manager that takes messages of one beat. It splits each request of more than one beat into fragments of one beat, and it joins the responses of the fragments into the response of the request. `MaxSize` is the largest message in bytes. The ports are `in_a`, `in_a_ready`, `in_d`, and `in_d_ready` at the client, and `out_a`, `out_a_ready`, `out_d`, and `out_d_ready` at the manager. The client side has the `Params` `P`, and the manager side has `fragmented(P, MaxSize, Early)`.
+
+- **Sizes.** A fragment has at most one beat, so the manager side has a `size` field that holds the size of one beat. A request of one beat or less goes through as one fragment with its own size.
+- **Sources.** The manager side has a wider `source`. Below the source of the client, each fragment carries its number, a toggle, and with `PutFulls` a flag of a `PutFullData`. The number has `log2(MaxSize / B)` bits, with `B` the bytes of a beat. The fragments of a request count down to the number 0. The toggle tells the fragments of two requests with one source apart, because the client can use a source again after the first beat of its response.
+- **A.** A request with data sends its beats as its fragments. A request without data, for example a `Get`, goes through a `Repeater` of `util`, which sends it once for each fragment. The address of a fragment is the address of the request plus the bytes before the fragment. A repeated request has a full mask.
+- **D.** Each beat of a response goes to the client with the size of the request and the source of the client. The manager acknowledges each fragment of a put, and the client gets one acknowledge: the first one for the puts of `Early`, and the last one for each other put. `None` names no put, and `AllPuts` names each put.
+
+A `static_assert` rejects a link of TL-C, a beat of one byte, and a `MaxSize` that is not a power of two above one beat.
+
+The port has these limits against the Rocket Chip class. Each fragmenter of `TinyRocketConfig` is in them:
+
+- A fragment is one beat. The minimum size of the class, `minSize`, is the bytes of a beat.
+- The manager takes each operation at the size of one beat, so each fragment of each opcode has one beat.
+- The manager denies no request. The class then passes `denied` and `corrupt` of D through, and so does the port.
+
+`just sec-chipyard` compares the fragmenter with the `TLFragmenter_1` of the reference, the fragmenter of the scratchpad port, in the pair `fragmenter` of [`tests/sec/chipyard/`](../../tests/sec/chipyard). The parameters are `P` with 32 address bits, 32 data bits, 7 source bits, and 3 size bits, `MaxSize` 64, and `PutFulls`. A top selection takes only literals, so the subject is a wrapper in [`tests/sec/designs/fragmenter/`](../../tests/sec/designs/fragmenter). The repeater is flat in the pair: a child with its own proof must have the text of the top of that proof, and the subject of the pair `repeater` is a wrapper of `Repeater`, not `Repeater` itself ([issue #1059](https://github.com/zarubaf/silicon/issues/1059)). The vectors test two more shapes: beats of 8 bytes with `None`, and beats of 2 bytes with `AllPuts`.
 
 ## Tests
 
