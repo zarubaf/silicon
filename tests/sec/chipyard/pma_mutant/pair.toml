@@ -1,6 +1,6 @@
 # A mutant of the wrapper of the `PMAChecker` of the package, against the Chipyard reference. It
 # must fail. The wrapper shows the permission to read as the permission to fetch. An edit changes
-# only a file of the root directory of the subject, the wrapper, not the package (#678).
+# only a file of the root directory of the subject, the wrapper, not the package (#1048).
 # A change of the text of `find` in `pma.si` breaks the edit, and the pair is then an error.
 map = "../pma/map.txt"
 
