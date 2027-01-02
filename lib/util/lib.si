@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The package `util`, version 0.1.0: a counter, a delay line, arbiters, and two queues for ready and
-// valid channels. `README.md` in this directory gives the contract of each item.
+// The package `util`, version 0.1.0: a counter, a delay line, arbiters, two queues, and a repeater
+// for ready and valid channels. `README.md` in this directory gives the contract of each item.
 import base as b;
 
 // The value of a counter in this cycle, and `wrap` when this cycle moves the value from the last
@@ -169,7 +169,8 @@ pub module Queue(comptime T: Type, comptime Depth: Nat, comptime Flow: Bool, com
     count := if (full || head > tail) { size +% Depth } else { size };
 }
 
-// `ShiftQueue`: a port of src/main/scala/util/ShiftQueue.scala of Rocket Chip
+// `ShiftQueue` and `Repeater`: ports of src/main/scala/util/ShiftQueue.scala and
+// src/main/scala/util/Repeater.scala of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d,
 // Apache-2.0).
 
@@ -245,4 +246,34 @@ pub module ShiftQueue(comptime T: Type, comptime N: Nat, comptime Flow: Bool, co
     deq := if (Flow && !slots[0].valid) { enq } else { slots[0] };
     mask := reinterpret(UInt[N], valid);
     count := elements;
+}
+
+// A stage of a ready and valid channel that can send one element again, as the Chisel `Repeater`.
+// With no element held, the repeater passes the channel through. An element that the input
+// transfers with `repeat` true stays in the repeater, which then sends it until a transfer on the
+// output with `repeat` false. The input is not ready while the repeater holds an element.
+pub module Repeater(comptime T: Type) {
+    input repeat: Bool;
+    output full: Bool;
+    input enq: b::Valid[T];
+    output enq_ready: Bool;
+    output deq: b::Valid[T];
+    input deq_ready: Bool;
+    // `full` and `saved` upstream. The flag resets, and the element does not, as upstream.
+    reg held: b::Valid[T] = b::Valid[T] { valid: false, .._ };
+
+    let enq_fire = enq.valid && deq_ready && !held.valid;
+    let deq_fire = (enq.valid || held.valid) && deq_ready;
+
+    held := if (enq_fire && repeat) {
+        b::Valid[T](enq.data, true)
+    } else if (deq_fire && !repeat) {
+        b::Valid[T] { valid: false, ..held }
+    } else {
+        held
+    };
+
+    full := held.valid;
+    enq_ready := deq_ready && !held.valid;
+    deq := if (held.valid) { held } else { enq };
 }
