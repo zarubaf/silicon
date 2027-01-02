@@ -1,11 +1,11 @@
 # The reference of the pairs of this directory: the `Rocket` of the Chipyard configuration
 # `TinyRocketConfig` with its children, and the `PMPChecker_s2`, the `HellaCacheArbiter`, the
-# `AMOALU`, the `PMAChecker`, the `IntXbar_i3_o1`, the `ShiftQueue`, and the
-# `Repeater_TLBundleA_a32d32s7k1z3u` of that configuration, the join of the 18 files below in their
-# order. The repository holds no text of these files (#673), only their names and their SHA-256.
-# `cargo xtask sec --external tests/sec/chipyard` reads them from the directory that the variable
-# `variable` names, and it checks the SHA-256 of each file and of the join before a tool reads
-# them.
+# `AMOALU`, the `PMAChecker`, the `IntXbar_i3_o1`, the `ShiftQueue`, the
+# `Repeater_TLBundleA_a32d32s7k1z3u`, and the `ScratchpadSlavePort` of that configuration, the join
+# of the 19 files below in their order. The repository holds no text of these files (#673), only
+# their names and their SHA-256. `cargo xtask sec --external tests/sec/chipyard` reads them from the
+# directory that the variable `variable` names, and it checks the SHA-256 of each file and of the
+# join before a tool reads them.
 #
 # The recipe that makes the files, on a host with a JDK 17 and the `firtool` below:
 # 1. Clone `repository` at `commit`, and update each submodule that the commit records, with
@@ -17,7 +17,7 @@
 #    `chipyard.harness.TestHarness.TinyRocketConfig/gen-collateral/` of the clone. Point the
 #    variable at it.
 variable = "SILICON_CHIPYARD_REFERENCE"
-joined = "8d6be2aed49446c12fa6e259aa4ed2d97b7707a3cd04785ef776df266ca303ff"
+joined = "83fa65a86a6787131d2c535fc688f061b7853da916d1e624889842d2518dd420"
 
 [source]
 repository = "https://github.com/ucb-bar/chipyard.git"
@@ -96,6 +96,10 @@ sha256 = "b2bde809a269bf7348814b80485f339423614a165e43e685703e9d2bbdf48b44"
 [[file]]
 name = "Repeater_TLBundleA_a32d32s7k1z3u.sv"
 sha256 = "399edef6c15d459bbc490212f13db6a6cf57d4dcda89df277351750ff9fc8e3b"
+
+[[file]]
+name = "ScratchpadSlavePort.sv"
+sha256 = "fc565d45f539c416c255f1a558aa03e08b69dcd16cddb611a8d4862b98f44e41"
 
 # The pair `library` has the `Rocket` of the package as its subject, and the guard does not build
 # it. The pair `proof` runs in each normal run of `cargo xtask sec`, and it proves that subject
