@@ -566,16 +566,17 @@ fn mcause_write(data: config::XWord) -> config::XWord {
     return reinterpret(config::XWord, kept);
 }
 
-// The register `reg_mcountinhibit` keeps the bits 2 to 0 of `mcountinhibit`. A write changes `cy`
-// and `ir`, and `tm` reads 0.
+// The register `reg_mcountinhibit` keeps the bits 2 to 0 of `mcountinhibit` as one word, as the
+// register of the reference does, so its leaf keeps its name in the maps of `tests/sec/`. A write
+// changes `cy` and `ir`, and `tm` reads 0. The other bits read 0.
 fn mcountinhibit_write(data: config::XWord) -> UInt[3] {
     let w = reinterpret(McountinhibitBits, data);
     let kept = McountinhibitBits { cy: w.cy, ir: w.ir, ..McountinhibitBits() };
-    return resize(UInt[3], reinterpret(config::XWord, kept));
+    return reinterpret(config::XWord, kept)[2:0];
 }
 
 fn mcountinhibit_read(r: UInt[3]) -> McountinhibitBits {
-    return reinterpret(McountinhibitBits, resize(config::XWord, r));
+    return reinterpret(McountinhibitBits, 0.u(config::XLEN - 3) ## r);
 }
 
 // A write of the chicken bits changes the bits of `CHICKEN_MASK`.
@@ -1231,7 +1232,8 @@ pub module CSRFile() {
         CSRAddress::Misa => state.reg_misa,
         CSRAddress::Mie => state.reg_mie,
         CSRAddress::Mtvec => tvec,
-        CSRAddress::Mcountinhibit => resize(config::XWord, state.reg_mcountinhibit),
+        CSRAddress::Mcountinhibit =>
+            reinterpret(config::XWord, mcountinhibit_read(state.reg_mcountinhibit)),
         CSRAddress::Mscratch => state.reg_mscratch,
         CSRAddress::Mepc => read_epc(state.reg_misa, state.reg_mepc),
         CSRAddress::Mcause => state.reg_mcause,
