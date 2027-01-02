@@ -1,0 +1,23 @@
+# A mutant of the wrapper of the `ClientXbar` of the package, against the Chipyard reference. It
+# must fail. The wrapper swaps the source ids of the two caches. An edit changes only a file of
+# the root directory of the subject, the wrapper, not the package (#1048).
+# A change of the text of `find` in `master_xbar.si` breaks the edit, and the pair is then an error.
+map = "../master_xbar/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "TLXbar_MasterXbar_RocketTile_i2_o1_a32d64s1k1z4u"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../designs/tile_leaves/"
+deps = "../../../../lib/rocket.deps"
+top = "TileMasterXbar"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "master_xbar.si"
+find = '[tl::Range(1, 1), tl::Range(0, 1)]'
+replace = '[tl::Range(0, 1), tl::Range(1, 1)]'
