@@ -1,6 +1,6 @@
 (deps
   (root (aliases (base 0) (util 1) (tilelink 2) (rocket 3)))
   (package 0 "base" "0.1.0" "path+base" 31df08127deb2c07b28b9b9cfdadbc9dce1b5b236152bf227c29c8cff5ef4e75 "base/lib.si" (aliases))
-  (package 1 "util" "0.1.0" "path+util" 0d1a9eb462eb46992ae0435c3e25f4f3f886f487d3d93b7849f13a662840ce40 "util/lib.si" (aliases (base 0)))
+  (package 1 "util" "0.1.0" "path+util" 9f0a8a901ffe4e027e30ac8494375de0b3a24840ba3a77bbc49bc4cba8e69db2 "util/lib.si" (aliases (base 0)))
   (package 2 "tilelink" "0.1.0" "path+tilelink" 442d16b00ef56827104064fed829ce00529dab572a6dad647f9ee5728acf13f7 "tilelink/lib.si" (aliases (base 0) (util 1)))
   (package 3 "rocket" "0.1.0" "path+rocket" e607f299b78b3fb009efb75b56037acd600bdf4fe270b04b6b4c70a7d65ea581 "rocket/" (aliases (base 0) (util 1) (tilelink 2))))
