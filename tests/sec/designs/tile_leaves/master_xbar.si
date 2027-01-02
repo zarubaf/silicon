@@ -1,0 +1,56 @@
+// The `ClientXbar` of the package `tilelink` as the master crossbar of the tile of
+// `TinyRocketConfig`, for the pair `master_xbar` of `tests/sec/chipyard/`. A top selection takes no
+// list, so this module names the source ranges. It also stands in for the instruction cache, which
+// sends only the refill of one block.
+import base as b;
+import tilelink as tl;
+
+// The client port of each cache. A cache has one source id, a field of no bits upstream, and here a
+// field of one bit that the crossbar does not read.
+const CACHE_TL: tl::Params = tl::Params { address: 32, data: 64, source: 1, sink: 1, size: 4, cached: false };
+// The source ids that diplomacy gives: the id 1 to the data cache, the client 0, and the id 0 to
+// the instruction cache, the client 1.
+const SOURCES: List[tl::Range] = tl::ranges(2, [tl::Range(1, 1), tl::Range(0, 1)]);
+// `maxTransfer` of the system bus.
+const MAX_TRANSFER: Nat = 4096;
+const TILE_TL: tl::Params = tl::merged(CACHE_TL, SOURCES);
+// The base-2 logarithm of the bytes of a block of the instruction cache.
+const BLOCK_LOG: Nat = 6;
+
+module TileMasterXbar() {
+    input dcache_a: b::Valid[tl::A[CACHE_TL]];
+    output dcache_a_ready: Bool;
+    output dcache_d: b::Valid[tl::D[CACHE_TL]];
+    input dcache_d_ready: Bool;
+    // The block address of a refill.
+    input icache_a: b::Valid[UInt[32]];
+    output icache_a_ready: Bool;
+    output icache_d: b::Valid[tl::D[CACHE_TL]];
+    output out_a: b::Valid[tl::A[TILE_TL]];
+    input out_a_ready: Bool;
+    input out_d: b::Valid[tl::D[TILE_TL]];
+    output out_d_ready: Bool;
+    instance xbar = tl::ClientXbar(CACHE_TL, MAX_TRANSFER, SOURCES);
+    // The refill is a `Get` of one block with each byte of the beat, and the cache takes each beat
+    // of the response at once.
+    let refill = tl::A[CACHE_TL] {
+        opcode: tl::OpA::Get,
+        param: 0,
+        size: BLOCK_LOG,
+        source: 0,
+        address: icache_a.data,
+        mask: (1 << (CACHE_TL.data / 8)) - 1,
+        data: 0,
+        corrupt: false,
+    };
+    xbar.in_a := [dcache_a, b::Valid[tl::A[CACHE_TL]](refill, icache_a.valid)];
+    xbar.in_d_ready := [dcache_d_ready, true];
+    xbar.out_a_ready := out_a_ready;
+    xbar.out_d := out_d;
+    dcache_a_ready := xbar.in_a_ready[0];
+    dcache_d := xbar.in_d[0];
+    icache_a_ready := xbar.in_a_ready[1];
+    icache_d := xbar.in_d[1];
+    out_a := xbar.out_a;
+    out_d_ready := xbar.out_d_ready;
+}
