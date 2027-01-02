@@ -175,16 +175,12 @@ unit := match (op) {
 };
 ```
 
-Write a long list on several lines, with each `|` at the start of a line. [`lib/rocket/hellacache.si`](../../lib/rocket/hellacache.si) lists the nine AMO commands:
+Write a long list on several lines, with each `|` at the start of a line. [`lib/rocket/hellacache.si`](../../lib/rocket/hellacache.si) lists the five arithmetic AMO commands:
 
 ```text
-fn is_amo(cmd: MemoryCommand) -> Bool {
+fn is_amo_arithmetic(cmd: MemoryCommand) -> Bool {
     return match (cmd) {
-        MemoryCommand::XaSwap
-            | MemoryCommand::XaAdd
-            | MemoryCommand::XaXor
-            | MemoryCommand::XaOr
-            | MemoryCommand::XaAnd
+        MemoryCommand::XaAdd
             | MemoryCommand::XaMin
             | MemoryCommand::XaMax
             | MemoryCommand::XaMinu
