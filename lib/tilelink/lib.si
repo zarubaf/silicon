@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The package `tilelink`, version 0.1.0: the messages of the five TileLink channels, their
-// opcodes, beat helpers, a buffer, a crossbar of TL-UH, a manager that denies each request, a
+// opcodes, beat helpers, a buffer, two crossbars of TL-UH, a manager that denies each request, a
 // fragmenter, and a helper that binds two widgets. `README.md` gives the contract of each item.
 import base as b;
 import util as u;
@@ -642,4 +642,124 @@ pub module Fragmenter(comptime P: Params, comptime MaxSize: Nat, comptime Early:
 // beat has `fragment_bits(P, MaxSize)` bits, at least 1.
 comptime fn above_one_beat(P: Params, MaxSize: Nat) -> Bool {
     return b::is_power_of_two(MaxSize) && MaxSize > P.data / 8;
+}
+
+// `ClientXbar`: a port of src/main/scala/tilelink/Xbar.scala with its arbiter of
+// src/main/scala/tilelink/Arbiter.scala of Rocket Chip
+// (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d,
+// Apache-2.0), in the form with one manager.
+
+// The `Params` of the manager side of a `ClientXbar` whose clients have `P` and the source ranges
+// `S`: the source holds each id of each range.
+pub comptime fn merged(P: Params, S: List[Range]) -> Params {
+    let mut end = 1;
+    comptime for i in 0..S.len() {
+        end = b::max(end, S[i].base + S[i].size);
+    }
+    return Params { source: b::index_width(end), ..P };
+}
+// The offset of the id `source` in the source range `r`, as `W` bits: its low bits, as upstream
+// trims it. A range is aligned, so the offset and the base have no common bit.
+fn trim(comptime W: Nat, comptime r: Range, comptime V: Nat, source: UInt[V]) -> UInt[W] {
+    return resize(UInt[W], source & (r.size - 1));
+}
+
+// A crossbar of TL-UH from the clients of the source ranges `S` to one manager, the `TLXbar` of
+// Rocket Chip with one manager. `MaxSize` is the largest message of the manager in bytes.
+//
+// A: the requests share the channel to the manager. In an idle cycle in which the manager is ready,
+// a round-robin arbiter picks a winner, and the winner keeps the channel until the last beat of
+// its message. A request carries the id of its source range that has the low bits of its own
+// source.
+//
+// D: a response goes to the client whose source range holds its source, with the low bits of the
+// source. The ready of D is the ready of that client.
+pub module ClientXbar(comptime P: Params, comptime MaxSize: Nat, comptime S: List[Range]) {
+    static_assert(valid_params(P) && !P.cached, "ClientXbar needs valid Params without TL-C");
+    let N = S.len();
+    // One client needs no crossbar, and upstream connects it with no arbiter.
+    static_assert(N >= 2, "ClientXbar needs two or more clients");
+    comptime for i in 0..N {
+        let fits = aligned(S[i]) && S[i].size <= (1 << P.source);
+        static_assert(fits, "source range " + str(i) + " (" + str(S[i].base) + ", " + str(S[i].size) + ") is unaligned or too large");
+    }
+    static_assert(disjoint(S), "ClientXbar needs source ranges that do not overlap");
+    static_assert(above_one_beat(P, MaxSize), "ClientXbar needs a MaxSize of 2^k bytes above one beat");
+    static_assert(b::log2_ceil(MaxSize) <= max_log(P), "ClientXbar needs a MaxSize that the field size can name");
+    let Q = merged(P, S);
+    // The index of the last beat of a message of `MaxSize` bytes.
+    let W = fragment_bits(P, MaxSize);
+    input in_a: [b::Valid[A[P]]; N];
+    output in_a_ready: [Bool; N];
+    output in_d: [b::Valid[D[P]]; N];
+    input in_d_ready: [Bool; N];
+    output out_a: b::Valid[A[Q]];
+    input out_a_ready: Bool;
+    input out_d: b::Valid[D[Q]];
+    output out_d_ready: Bool;
+
+    // `beatsLeft` upstream: the beats of the message on A after this cycle.
+    reg beats_left: UInt[W] = 0;
+    // The last winner and each client above it. The reset masks each client.
+    reg mask: UInt[N] = (1 << N) - 1;
+    // The one-hot winner of the message on A.
+    reg state: [Bool; N] = [comptime for i in 0..N { false }];
+
+    // A: the search goes from the highest client down, first over the clients below the last winner,
+    // then over each client. A client is ready when no valid client comes before it in the search,
+    // also when it is not valid itself.
+    let idle = beats_left == 0;
+    let latch = idle && out_a_ready;
+    let valid = reinterpret(UInt[N], [comptime for i in 0..N { in_a[i].valid }]);
+    let first = valid & ~mask;
+    let readys = [comptime for i in 0..N {
+        (!mask[i] && (first >> (i + 1)) == 0) || (first == 0 && (valid >> (i + 1)) == 0)
+    }];
+    let winner = [comptime for i in 0..N { readys[i] && valid[i] }];
+    // `leftOR` upstream: the winner and each client above it.
+    let won = reinterpret(UInt[N], winner);
+    let won_and_above = reinterpret(UInt[N], [comptime for i in 0..N { won[i:0] != 0 }]);
+    let mux_state = if (idle) { winner } else { state };
+    let allowed = if (idle) { readys } else { state };
+    let a_valid = if (idle) { valid != 0 } else { (reinterpret(UInt[N], state) & valid) != 0 };
+    let a_fire = a_valid && out_a_ready;
+    // `numBeats1` upstream: the beats of each request after its first beat.
+    let beats = [comptime for i in 0..N {
+        resize(UInt[W], last_beat(P, in_a[i].data.size, has_data_a(in_a[i].data.opcode)))
+    }];
+    let request = b::onehot_select([comptime for i in 0..N { in_a[i].data }], mux_state);
+    let ids = [comptime for i in 0..N { trim(Q.source, S[i], in_a[i].data.source) | S[i].base }];
+
+    // D: the source range of a client holds the source of its responses.
+    let response = out_d.data;
+    let hits = [comptime for i in 0..N { decode(Q.source, S[i], response.source) }];
+
+    beats_left := if (latch) { b::onehot_select(beats, winner) } else if (a_fire) { beats_left -% 1 } else { beats_left };
+    mask := if (latch && valid != 0) { won_and_above } else { mask };
+    state := mux_state;
+
+    in_a_ready := [comptime for i in 0..N { out_a_ready && allowed[i] }];
+    out_a := b::Valid[A[Q]](A[Q] {
+        opcode: request.opcode,
+        param: request.param,
+        size: request.size,
+        source: b::onehot_select(ids, mux_state),
+        address: request.address,
+        mask: request.mask,
+        data: request.data,
+        corrupt: request.corrupt,
+    }, a_valid);
+    in_d := [comptime for i in 0..N {
+        b::Valid[D[P]](D[P] {
+            opcode: response.opcode,
+            param: response.param,
+            size: response.size,
+            source: trim(P.source, S[i], response.source),
+            sink: response.sink,
+            denied: response.denied,
+            data: response.data,
+            corrupt: response.corrupt,
+        }, out_d.valid && hits[i])
+    }];
+    out_d_ready := b::any([comptime for i in 0..N { hits[i] && in_d_ready[i] }]);
 }
