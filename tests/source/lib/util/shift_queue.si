@@ -1,4 +1,4 @@
-// The package `util`: `ShiftQueue(UInt[8], 5, true, false)`, the depth and the option `flow` of the fetch queue of the reference. A model of a queue as a list of elements, first in and first out, gives the expected values, not the module or the reference. The vectors fill the queue to full and drain it to empty, pass an element through the empty queue, enqueue and dequeue in one cycle at each fill level, flush and reset the queue with valid entries, and then run random traffic with rare flushes and resets. `mask` shows the valid entries, which are always the first ones.
+// The package `util`: `ShiftQueue(UInt[8], 5, true, false)`, the depth and the option `flow` of the fetch queue of the reference. A model of a queue as a list of elements, first in and first out, gives the expected values, not the module or the reference. The vectors fill the queue to full and drain it to empty, flush a full queue, pass an element through the empty queue, enqueue and dequeue in one cycle at each fill level, flush and reset the queue with valid entries, and then run random traffic with rare flushes and resets. `mask` shows the valid entries, which are always the first ones.
 // TOP Top()
 // DEPS ../../../../lib/util.deps
 import base as b;
@@ -87,11 +87,18 @@ module Top() {
 // STEP in=(clock$0rst false deq_ready false enq.data 42 enq.valid true flush false) out=(count 0 deq_data 42 deq_valid true enq_ready true mask 0)
 // STEP in=(clock$0rst false deq_ready false enq.data 43 enq.valid true flush false) out=(count 1 deq_data 42 deq_valid true enq_ready true mask 1)
 // STEP in=(clock$0rst false deq_ready false enq.data 44 enq.valid true flush false) out=(count 2 deq_data 42 deq_valid true enq_ready true mask 3)
-// STEP in=(clock$0rst false deq_ready true enq.data 45 enq.valid true flush true) out=(count 3 deq_data 42 deq_valid true enq_ready true mask 7)
+// STEP in=(clock$0rst false deq_ready false enq.data 45 enq.valid true flush false) out=(count 3 deq_data 42 deq_valid true enq_ready true mask 7)
+// STEP in=(clock$0rst false deq_ready false enq.data 46 enq.valid true flush false) out=(count 4 deq_data 42 deq_valid true enq_ready true mask 15)
+// STEP in=(clock$0rst false deq_ready false enq.data 47 enq.valid true flush true) out=(count 5 deq_data 42 deq_valid true enq_ready false mask 31)
+// STEP in=(clock$0rst false deq_ready false enq.data 0 enq.valid false flush false) out=(count 0 deq_data 0 deq_valid false enq_ready true mask 0)
+// STEP in=(clock$0rst false deq_ready false enq.data 48 enq.valid true flush false) out=(count 0 deq_data 48 deq_valid true enq_ready true mask 0)
+// STEP in=(clock$0rst false deq_ready false enq.data 49 enq.valid true flush false) out=(count 1 deq_data 48 deq_valid true enq_ready true mask 1)
+// STEP in=(clock$0rst false deq_ready false enq.data 50 enq.valid true flush false) out=(count 2 deq_data 48 deq_valid true enq_ready true mask 3)
+// STEP in=(clock$0rst false deq_ready true enq.data 51 enq.valid true flush true) out=(count 3 deq_data 48 deq_valid true enq_ready true mask 7)
 // STEP in=(clock$0rst false deq_ready true enq.data 0 enq.valid false flush false) out=(count 0 deq_data 0 deq_valid false enq_ready true mask 0)
-// STEP in=(clock$0rst false deq_ready false enq.data 46 enq.valid true flush false) out=(count 0 deq_data 46 deq_valid true enq_ready true mask 0)
-// STEP in=(clock$0rst false deq_ready false enq.data 47 enq.valid true flush false) out=(count 1 deq_data 46 deq_valid true enq_ready true mask 1)
-// STEP in=(clock$0rst true deq_ready false enq.data 48 enq.valid true flush false) out=(count 2 deq_data 46 deq_valid true enq_ready true mask 3)
+// STEP in=(clock$0rst false deq_ready false enq.data 52 enq.valid true flush false) out=(count 0 deq_data 52 deq_valid true enq_ready true mask 0)
+// STEP in=(clock$0rst false deq_ready false enq.data 53 enq.valid true flush false) out=(count 1 deq_data 52 deq_valid true enq_ready true mask 1)
+// STEP in=(clock$0rst true deq_ready false enq.data 54 enq.valid true flush false) out=(count 2 deq_data 52 deq_valid true enq_ready true mask 3)
 // STEP in=(clock$0rst false deq_ready true enq.data 0 enq.valid false flush false) out=(count 0 deq_data 0 deq_valid false enq_ready true mask 0)
 // STEP in=(clock$0rst false deq_ready false enq.data 14 enq.valid false flush false) out=(count 0 deq_data 0 deq_valid false enq_ready true mask 0)
 // STEP in=(clock$0rst false deq_ready true enq.data 80 enq.valid true flush false) out=(count 0 deq_data 80 deq_valid true enq_ready true mask 0)
