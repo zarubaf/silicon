@@ -3,8 +3,8 @@ Third-party notices for lib/
 Some files below lib/ are ports of upstream source code. Each such file
 keeps the license of its upstream file in its SPDX line. A member of
 lib/rocket/ names the upstream project and path in its second line, and
-lib/util/lib.si names them in the comment of the section of its ports. This file lists each
-upstream project with its license texts.
+lib/util/lib.si names them in the comment of the section of its ports.
+This file lists each upstream project with its license texts.
 
 ================================================================================
 Rocket Chip
@@ -55,10 +55,10 @@ only the line
   // See LICENSE.SiFive for license details.
 Thus the port of each is "Apache-2.0", and lib/util/lib.si has that SPDX
 line. The files of lib/rocket/ hold all the other ports, so each such file
-has the SPDX line with the expression "Apache-2.0 AND BSD-3-Clause". lib/rocket/config.si and lib/rocket/isa.si are
-not ports: they are the own text of the project, with the values of the
-configuration and the names of the RISC-V specification, and their SPDX line is
-"Apache-2.0".
+has the SPDX line with the expression "Apache-2.0 AND BSD-3-Clause".
+lib/rocket/config.si and lib/rocket/isa.si are not ports: they are the own
+text of the project, with the values of the configuration and the names of
+the RISC-V specification, and their SPDX line is "Apache-2.0".
 
 --------------------------------------------------------------------------------
 LICENSE.Berkeley
