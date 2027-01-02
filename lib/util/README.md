@@ -169,18 +169,18 @@ The queue keeps its entries in a register array, not in a `mem`. A `mem` gives t
 ## `ShiftQueue`
 
 ```text
-module ShiftQueue(comptime T: Type, comptime N: Nat, comptime Flow: Bool, comptime Pipe: Bool) {
+module ShiftQueue(comptime T: Type, comptime Depth: Nat, comptime Flow: Bool, comptime Pipe: Bool) {
     input enq: b::Valid[T];
     output enq_ready: Bool;
     output deq: b::Valid[T];
     input deq_ready: Bool;
-    output count: UInt[b::index_width(N + 1)];
-    output mask: UInt[N];
+    output count: UInt[b::index_width(Depth + 1)];
+    output mask: UInt[Depth];
     input flush: Bool;
 }
 ```
 
-`ShiftQueue` is a queue of `N` slots with the channels, the options, and the count of `Queue`. Its slots shift: the slot 0 holds the oldest value, and the slots with a value come first. A transfer at the output moves each slot one place to the head. A transfer at the input writes the first empty slot. `mask` has the bit `i` set when the slot `i` holds a value, so its set bits are always the low bits. `N` is at least 1.
+`ShiftQueue` is a queue of `Depth` slots with the channels, the options, and the count of `Queue`. Its slots shift: the slot 0 holds the oldest value, and the slots with a value come first. A transfer at the output moves each slot one place to the head. A transfer at the input writes the first empty slot. `mask` has the bit `i` set when the slot `i` holds a value, so its set bits are always the low bits. `Depth` is at least 1.
 
 This is the `ShiftQueue` of Rocket Chip, with the same names `flow`, `pipe`, `mask`, and `count`. The front end of Rocket has one for its fetch responses, with 5 slots and `flow`. `Queue` reads its head through a multiplexer of the slots. `ShiftQueue` reads the slot 0 only, so its output has no multiplexer. It has more writes: each slot takes the slot after it at each transfer at the output.
 
