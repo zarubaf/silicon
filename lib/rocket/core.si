@@ -44,14 +44,6 @@ pub struct FromFrontend {
     resp: b::Valid[ibuf::FrontendResp],
 }
 
-// The part of `DatapathPTWIO` that the core drives: the status, the PMP entries, and the custom
-// CSRs (`customCSRs.csrs` upstream). TODO(#813): the other fields of the bundle.
-pub struct DatapathPTW {
-    status: csr::MStatus,
-    pmp: [pmp::PMP; config::PMP_ENTRIES],
-    custom_csrs: [csr::CustomCSR; csr::CUSTOM_CSRS],
-}
-
 // The registers that an instruction reads, `id_raddr` upstream: `rs1` and `rs2`.
 const READ_PORTS: Nat = 2;
 // The sources of a bypass, `bypass_sources` upstream: x0, the execute stage, the memory stage, and
@@ -317,7 +309,7 @@ pub module Rocket() {
     input imem_back: FromFrontend;
     output dmem: hellacache::ToHellaCache;
     input dmem_back: hellacache::FromHellaCache;
-    output ptw: DatapathPTW;
+    output ptw: ptw::DatapathPTW;
     output wfi: Bool;
 
     // The inputs of the Chisel class that this port does not have yet, with the values of this
@@ -902,6 +894,6 @@ pub module Rocket() {
         s2_kill: false,
         keep_clock_enabled: ibuf.inst.valid && id_ctrl.mem_val && !csr.csr_stall,
     };
-    ptw := DatapathPTW { status: csr.status, pmp: csr.pmp, custom_csrs: csr.custom_csrs };
+    ptw := ptw::DatapathPTW { status: csr.status, pmp: csr.pmp, custom_csrs: csr.custom_csrs };
     wfi := csr.status.wfi;
 }
