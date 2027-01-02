@@ -1,0 +1,141 @@
+# The `ITLB` of the Chipyard reference against the `TLB()` of the package, for each input. A code
+# pairs with the tag of its enum. The children `pmp` and `pma` are flat on both sides.
+port io_req_bits_vaddr req$vaddr
+port io_resp_paddr resp$paddr
+port io_resp_ae_inst resp$ae$inst
+port io_ptw_status_debug ptw$status$debug
+port io_ptw_pmp_0_cfg_l ptw$pmp$0e$cfg$l
+port io_ptw_pmp_0_cfg_a ptw$pmp$0e$cfg$a$tag
+port io_ptw_pmp_0_cfg_x ptw$pmp$0e$cfg$x
+port io_ptw_pmp_0_cfg_w ptw$pmp$0e$cfg$w
+port io_ptw_pmp_0_cfg_r ptw$pmp$0e$cfg$r
+port io_ptw_pmp_0_addr ptw$pmp$0e$addr
+port io_ptw_pmp_0_mask ptw$pmp$0e$mask
+port io_ptw_pmp_1_cfg_l ptw$pmp$1e$cfg$l
+port io_ptw_pmp_1_cfg_a ptw$pmp$1e$cfg$a$tag
+port io_ptw_pmp_1_cfg_x ptw$pmp$1e$cfg$x
+port io_ptw_pmp_1_cfg_w ptw$pmp$1e$cfg$w
+port io_ptw_pmp_1_cfg_r ptw$pmp$1e$cfg$r
+port io_ptw_pmp_1_addr ptw$pmp$1e$addr
+port io_ptw_pmp_1_mask ptw$pmp$1e$mask
+port io_ptw_pmp_2_cfg_l ptw$pmp$2e$cfg$l
+port io_ptw_pmp_2_cfg_a ptw$pmp$2e$cfg$a$tag
+port io_ptw_pmp_2_cfg_x ptw$pmp$2e$cfg$x
+port io_ptw_pmp_2_cfg_w ptw$pmp$2e$cfg$w
+port io_ptw_pmp_2_cfg_r ptw$pmp$2e$cfg$r
+port io_ptw_pmp_2_addr ptw$pmp$2e$addr
+port io_ptw_pmp_2_mask ptw$pmp$2e$mask
+port io_ptw_pmp_3_cfg_l ptw$pmp$3e$cfg$l
+port io_ptw_pmp_3_cfg_a ptw$pmp$3e$cfg$a$tag
+port io_ptw_pmp_3_cfg_x ptw$pmp$3e$cfg$x
+port io_ptw_pmp_3_cfg_w ptw$pmp$3e$cfg$w
+port io_ptw_pmp_3_cfg_r ptw$pmp$3e$cfg$r
+port io_ptw_pmp_3_addr ptw$pmp$3e$addr
+port io_ptw_pmp_3_mask ptw$pmp$3e$mask
+port io_ptw_pmp_4_cfg_l ptw$pmp$4e$cfg$l
+port io_ptw_pmp_4_cfg_a ptw$pmp$4e$cfg$a$tag
+port io_ptw_pmp_4_cfg_x ptw$pmp$4e$cfg$x
+port io_ptw_pmp_4_cfg_w ptw$pmp$4e$cfg$w
+port io_ptw_pmp_4_cfg_r ptw$pmp$4e$cfg$r
+port io_ptw_pmp_4_addr ptw$pmp$4e$addr
+port io_ptw_pmp_4_mask ptw$pmp$4e$mask
+port io_ptw_pmp_5_cfg_l ptw$pmp$5e$cfg$l
+port io_ptw_pmp_5_cfg_a ptw$pmp$5e$cfg$a$tag
+port io_ptw_pmp_5_cfg_x ptw$pmp$5e$cfg$x
+port io_ptw_pmp_5_cfg_w ptw$pmp$5e$cfg$w
+port io_ptw_pmp_5_cfg_r ptw$pmp$5e$cfg$r
+port io_ptw_pmp_5_addr ptw$pmp$5e$addr
+port io_ptw_pmp_5_mask ptw$pmp$5e$mask
+port io_ptw_pmp_6_cfg_l ptw$pmp$6e$cfg$l
+port io_ptw_pmp_6_cfg_a ptw$pmp$6e$cfg$a$tag
+port io_ptw_pmp_6_cfg_x ptw$pmp$6e$cfg$x
+port io_ptw_pmp_6_cfg_w ptw$pmp$6e$cfg$w
+port io_ptw_pmp_6_cfg_r ptw$pmp$6e$cfg$r
+port io_ptw_pmp_6_addr ptw$pmp$6e$addr
+port io_ptw_pmp_6_mask ptw$pmp$6e$mask
+port io_ptw_pmp_7_cfg_l ptw$pmp$7e$cfg$l
+port io_ptw_pmp_7_cfg_a ptw$pmp$7e$cfg$a$tag
+port io_ptw_pmp_7_cfg_x ptw$pmp$7e$cfg$x
+port io_ptw_pmp_7_cfg_w ptw$pmp$7e$cfg$w
+port io_ptw_pmp_7_cfg_r ptw$pmp$7e$cfg$r
+port io_ptw_pmp_7_addr ptw$pmp$7e$addr
+port io_ptw_pmp_7_mask ptw$pmp$7e$mask
+# The front end asks each fetch with the privilege `status.prv` of the core, and the reference gives
+# its PMP checker the constant 3. This configuration has only machine mode: the pair `csr` claims
+# the constant 3 of `status.prv`. The claim holds only at this value.
+tie subject req$prv$tag 3
+# The size and the command of a fetch are constants of the front end that the reference folded.
+# They reach only the faults of a load and a store, which the reference does not have. Each line
+# gives the input a free value in each cycle, so the claim holds for each value.
+free subject req$size
+free subject req$cmd$tag
+# The TLB reads only `debug` of the status and no custom CSR. The reference has no input for the
+# other fields, and each line gives the input a free value in each cycle.
+free subject ptw$status$cease
+free subject ptw$status$wfi
+free subject ptw$status$isa
+free subject ptw$status$dprv$tag
+free subject ptw$status$dv
+free subject ptw$status$prv$tag
+free subject ptw$status$v
+free subject ptw$status$sd
+free subject ptw$status$zero2
+free subject ptw$status$mpv
+free subject ptw$status$gva
+free subject ptw$status$mbe
+free subject ptw$status$sbe
+free subject ptw$status$sxl
+free subject ptw$status$uxl
+free subject ptw$status$sd_rv32
+free subject ptw$status$zero1
+free subject ptw$status$tsr
+free subject ptw$status$tw
+free subject ptw$status$tvm
+free subject ptw$status$mxr
+free subject ptw$status$sum
+free subject ptw$status$mprv
+free subject ptw$status$xs
+free subject ptw$status$fs
+free subject ptw$status$mpp$tag
+free subject ptw$status$vs
+free subject ptw$status$spp
+free subject ptw$status$mpie
+free subject ptw$status$ube
+free subject ptw$status$spie
+free subject ptw$status$upie
+free subject ptw$status$mie
+free subject ptw$status$hie
+free subject ptw$status$sie
+free subject ptw$status$uie
+free subject ptw$custom_csrs$0e$ren
+free subject ptw$custom_csrs$0e$wen
+free subject ptw$custom_csrs$0e$wdata
+free subject ptw$custom_csrs$0e$value
+free subject ptw$custom_csrs$1e$ren
+free subject ptw$custom_csrs$1e$wen
+free subject ptw$custom_csrs$1e$wdata
+free subject ptw$custom_csrs$1e$value
+free subject ptw$custom_csrs$2e$ren
+free subject ptw$custom_csrs$2e$wen
+free subject ptw$custom_csrs$2e$wdata
+free subject ptw$custom_csrs$2e$value
+free subject ptw$custom_csrs$3e$ren
+free subject ptw$custom_csrs$3e$wen
+free subject ptw$custom_csrs$3e$wdata
+free subject ptw$custom_csrs$3e$value
+# The faults of a load and a store, which the data TLB of `DCache` reads. The front end does not
+# read them, so the reference has no such output. The vectors of `tlb.si` check them.
+drop subject resp$ae$ld
+drop subject resp$ae$st
+drop subject resp$ma$ld
+drop subject resp$ma$st
+# The pipeline finds a misaligned fetch, so `ma.inst` is 0 upstream too. The line claims the value
+# in each step.
+constant subject resp$ma$inst 0
+# The outputs of the reference with no partner. Without virtual memory, the TLB finds no page
+# fault and asks for no walk, and no manager of the configuration caches. Each line claims the
+# constant 0 of the reference in each step.
+constant reference io_resp_pf_inst 0
+constant reference io_resp_cacheable 0
+constant reference io_ptw_req_bits_bits_need_gpa 0
+constant reference io_ptw_req_bits_bits_stage2 0

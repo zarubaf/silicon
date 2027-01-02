@@ -1,0 +1,14 @@
+# The `TLB()` of the package against the `ITLB` of the Chipyard reference, the instruction TLB of
+# the front end, for each input. The children `pmp` and `pma` are flat on both sides: the pairs
+# `pmp` and `pma` prove them, and a flat child keeps this pair usable as a stand-in one level up.
+# The module has no register, so neither side has a clock.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "ITLB"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "TLB()"

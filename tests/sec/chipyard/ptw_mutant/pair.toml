@@ -1,0 +1,18 @@
+# A mutant of the `PTW(2)` of the package, against the Chipyard reference. It must fail. Each
+# requestor gets the state of the core with the debug flag clear.
+# A change of the text of `find` in `ptw.si` breaks the edit, and the pair is then an error.
+map = "../ptw/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "PTW"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "PTW(2)"
+
+[[subject.edit]]
+file = "ptw.si"
+find = 'requestor := [comptime for i in 0..N { dpath }];'
+replace = 'requestor := [comptime for i in 0..N { DatapathPTW { status: csr::MStatus { debug: false, ..dpath.status }, ..dpath } }];'

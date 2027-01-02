@@ -1,12 +1,12 @@
 # The reference of the pairs of this directory: the `Rocket` of the Chipyard configuration
 # `TinyRocketConfig` with its children, and the `PMPChecker_s2`, the `HellaCacheArbiter`, the
 # `AMOALU`, the `PMAChecker`, the `IntXbar_i3_o1`, the `ShiftQueue`, the
-# `Repeater_TLBundleA_a32d32s7k1z3u`, the `ScratchpadSlavePort`, the `TLFragmenter_1`, and the
-# `TLFragmenter_CLINT` with its children of that configuration, the join of the 23 files below in
-# their order. The repository holds no text of these files (#673), only their names and their
-# SHA-256. `cargo xtask sec --external tests/sec/chipyard` reads them from the directory that the
-# variable `variable` names, and it checks the SHA-256 of each file and of the join before a tool
-# reads them.
+# `Repeater_TLBundleA_a32d32s7k1z3u`, the `ScratchpadSlavePort`, the `TLFragmenter_1`, the
+# `TLFragmenter_CLINT` with its children, the `ITLB`, and the `PTW` of that configuration, the join
+# of the 27 files below in their order. The repository holds no text of these files (#673), only
+# their names and their SHA-256. `cargo xtask sec --external tests/sec/chipyard` reads them from the
+# directory that the variable `variable` names, and it checks the SHA-256 of each file and of the
+# join before a tool reads them.
 #
 # The recipe that makes the files, on a host with a JDK 17 and the `firtool` below:
 # 1. Clone `repository` at `commit`, and update each submodule that the commit records, with
@@ -18,7 +18,7 @@
 #    `chipyard.harness.TestHarness.TinyRocketConfig/gen-collateral/` of the clone. Point the
 #    variable at it.
 variable = "SILICON_CHIPYARD_REFERENCE"
-joined = "a2332c5f9e395f48b15c1f2f145ebc95e977328bf2399a4f3719fdbf89774058"
+joined = "822a96f40abab5516440c4074575e515af7cf5956eb7a50e336f6eeb31fc4fc5"
 
 [source]
 repository = "https://github.com/ucb-bar/chipyard.git"
@@ -117,6 +117,22 @@ sha256 = "5a80604917dce8c604f9d4aa4e7b119105e81a501a4c9c7b6885cd253418ee10"
 [[file]]
 name = "TLFragmenter_CLINT.sv"
 sha256 = "f2ca402acede7f2d1a1793c2da4099f38d08b8cc8626dff147d898f07f39dfdf"
+
+[[file]]
+name = "OptimizationBarrier_TLBEntryData.sv"
+sha256 = "e6ad8dff3836ff100c7dafb489540df083009df07442dbe76bbd816dca933d67"
+
+[[file]]
+name = "ITLB.sv"
+sha256 = "94ca23feb32e98ab2a5043336773d5e6aeaf3de141d8b705bc410379498f7fb9"
+
+[[file]]
+name = "Arbiter2_Valid_PTWReq.sv"
+sha256 = "35e5e3ff71c61ea27d9c112ea772874b9ba933dfaac5f9cf4bd0522e8a8a6dd7"
+
+[[file]]
+name = "PTW.sv"
+sha256 = "2e9dd632644d6bc025d407e7113bd444208c721e88e984f9819ac194439d9062"
 
 # The pair `library` has the `Rocket` of the package as its subject, and the guard does not build
 # it. The pair `proof` runs in each normal run of `cargo xtask sec`, and it proves that subject

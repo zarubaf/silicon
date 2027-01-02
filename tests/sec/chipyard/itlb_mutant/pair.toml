@@ -1,0 +1,18 @@
+# A mutant of the `TLB()` of the package, against the Chipyard reference. It must fail. In debug
+# mode too, a fetch from the debug module is an access fault.
+# A change of the text of `find` in `tlb.si` breaks the edit, and the pair is then an error.
+map = "../itlb/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "ITLB"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "TLB()"
+
+[[subject.edit]]
+file = "tlb.si"
+find = 'let deny_access_to_debug = !ptw.status.debug && '
+replace = 'let deny_access_to_debug = '
