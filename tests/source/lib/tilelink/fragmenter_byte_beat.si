@@ -1,0 +1,18 @@
+// The package `tilelink`: `Fragmenter` rejects a beat of one byte, because the offsets of the bytes in a beat then have no bits.
+// TOP M()
+// DEPS ../../../../lib/tilelink.deps
+// expected-error S014 @tilelink/lib.si:543
+// expected-message: static assertion failed: Fragmenter needs a beat of 2 bytes or more
+import base as b;
+import tilelink as tl;
+const P: tl::Params = tl::Params(32, 8, 7, 1, 3, false);
+module M() {
+    input a: b::Valid[tl::A[P]];
+    output ready: Bool;
+    instance fragmenter = tl::Fragmenter(P, 64, tl::EarlyAck::None);
+    fragmenter.in_a := a;
+    fragmenter.in_d_ready := true;
+    fragmenter.out_a_ready := true;
+    fragmenter.out_d := b::Valid[tl::D[tl::fragmented(P, 64, tl::EarlyAck::None)]]();
+    ready := fragmenter.in_a_ready;
+}
