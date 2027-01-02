@@ -1,0 +1,13 @@
+# The `PTW(2)` of the package against the `PTW` of the Chipyard reference, for each input. The
+# child `arb` of the reference stays flat: no cell reads its output. Neither side has a register.
+# The reference has a clock input that no cell reads, and the package has no clock.
+map = "map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "PTW"
+
+[subject]
+file = "../../../../lib/rocket/"
+deps = "../../../../lib/rocket.deps"
+top = "PTW(2)"
