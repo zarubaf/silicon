@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+// The fetch queue of the Chipyard `TinyRocketConfig` as the package `util` gives it: the Chisel
+// `Frontend` has `ShiftQueue(new FrontendResp, 5, flow = true)`. A top selection takes no type,
+// so this root directory names the type for the pair `shift_queue` of `tests/sec/chipyard/`.
+import base as b;
+import util as util;
+import rocket as r;
+module FetchQueue() {
+    input enq: b::Valid[r::FrontendResp];
+    output enq_ready: Bool;
+    output deq: b::Valid[r::FrontendResp];
+    input deq_ready: Bool;
+    output count: UInt[3];
+    output mask: UInt[5];
+    input flush: Bool;
+    instance fq = util::ShiftQueue(r::FrontendResp, 5, true, false);
+    fq.enq := enq;
+    fq.deq_ready := deq_ready;
+    fq.flush := flush;
+    enq_ready := fq.enq_ready;
+    deq := fq.deq;
+    count := fq.count;
+    mask := fq.mask;
+}

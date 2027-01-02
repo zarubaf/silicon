@@ -1,0 +1,65 @@
+# The `ShiftQueue` of the Chipyard reference against `FetchQueue`, the `ShiftQueue` of the package
+# `util` with the element `FrontendResp` of the package `rocket`. A `shared` line pairs each of the
+# 35 registers of the reference with its leaf: the flag and the 6 fields of the element of each slot.
+port io_enq_ready enq_ready
+port io_enq_valid enq$valid
+port io_enq_bits_pc enq$data$pc
+port io_enq_bits_data enq$data$data
+port io_enq_bits_xcpt_pf_inst enq$data$xcpt$pf
+port io_enq_bits_xcpt_ae_inst enq$data$xcpt$ae
+port io_enq_bits_replay enq$data$replay
+port io_deq_ready deq_ready
+port io_deq_valid deq$valid
+port io_deq_bits_pc deq$data$pc
+port io_deq_bits_data deq$data$data
+port io_deq_bits_xcpt_pf_inst deq$data$xcpt$pf
+port io_deq_bits_xcpt_gf_inst deq$data$xcpt$gf
+port io_deq_bits_xcpt_ae_inst deq$data$xcpt$ae
+port io_deq_bits_replay deq$data$replay
+port io_mask mask
+shared valid_0 fq.reg$$slots$0e$valid
+shared valid_1 fq.reg$$slots$1e$valid
+shared valid_2 fq.reg$$slots$2e$valid
+shared valid_3 fq.reg$$slots$3e$valid
+shared valid_4 fq.reg$$slots$4e$valid
+shared elts_0_pc fq.reg$$slots$0e$data$pc
+shared elts_0_data fq.reg$$slots$0e$data$data
+shared elts_0_xcpt_pf_inst fq.reg$$slots$0e$data$xcpt$pf
+shared elts_0_xcpt_gf_inst fq.reg$$slots$0e$data$xcpt$gf
+shared elts_0_xcpt_ae_inst fq.reg$$slots$0e$data$xcpt$ae
+shared elts_0_replay fq.reg$$slots$0e$data$replay
+shared elts_1_pc fq.reg$$slots$1e$data$pc
+shared elts_1_data fq.reg$$slots$1e$data$data
+shared elts_1_xcpt_pf_inst fq.reg$$slots$1e$data$xcpt$pf
+shared elts_1_xcpt_gf_inst fq.reg$$slots$1e$data$xcpt$gf
+shared elts_1_xcpt_ae_inst fq.reg$$slots$1e$data$xcpt$ae
+shared elts_1_replay fq.reg$$slots$1e$data$replay
+shared elts_2_pc fq.reg$$slots$2e$data$pc
+shared elts_2_data fq.reg$$slots$2e$data$data
+shared elts_2_xcpt_pf_inst fq.reg$$slots$2e$data$xcpt$pf
+shared elts_2_xcpt_gf_inst fq.reg$$slots$2e$data$xcpt$gf
+shared elts_2_xcpt_ae_inst fq.reg$$slots$2e$data$xcpt$ae
+shared elts_2_replay fq.reg$$slots$2e$data$replay
+shared elts_3_pc fq.reg$$slots$3e$data$pc
+shared elts_3_data fq.reg$$slots$3e$data$data
+shared elts_3_xcpt_pf_inst fq.reg$$slots$3e$data$xcpt$pf
+shared elts_3_xcpt_gf_inst fq.reg$$slots$3e$data$xcpt$gf
+shared elts_3_xcpt_ae_inst fq.reg$$slots$3e$data$xcpt$ae
+shared elts_3_replay fq.reg$$slots$3e$data$replay
+shared elts_4_pc fq.reg$$slots$4e$data$pc
+shared elts_4_data fq.reg$$slots$4e$data$data
+shared elts_4_xcpt_pf_inst fq.reg$$slots$4e$data$xcpt$pf
+shared elts_4_xcpt_gf_inst fq.reg$$slots$4e$data$xcpt$gf
+shared elts_4_xcpt_ae_inst fq.reg$$slots$4e$data$xcpt$ae
+shared elts_4_replay fq.reg$$slots$4e$data$replay
+# The reference has no input for the flag `gf` of an element: the `Frontend` gives it the constant 0,
+# and the text of the reference holds that 0. The line ties the input to it.
+tie subject enq$data$xcpt$gf 0
+# The reference has no input `flush`: the `Frontend` resets its fetch queue for a redirect, and the
+# port empties the queue with `flush` in its place. The line ties the input to 0, so the claim holds
+# only for a queue with no flush. The reset of the reference is free after cycle 0, so the claim
+# covers a reset in each cycle. The vectors of `tests/source/lib/util/` test the flush.
+tie subject flush 0
+# The reference has no output `io_count`: the `Frontend` does not read it, so `firtool` removed it.
+# No output of the reference is left out.
+drop subject count
