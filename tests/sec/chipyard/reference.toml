@@ -106,19 +106,22 @@ proof = "tests/sec/rocket_records"
 # a pair file, or the inventory needs a new run and a new record. `result` must equal the summary
 # of that inventory.
 [run]
-date = "2027-01-01"
-commit = "fc5a2fbdc8a290eb87b36687e4b705a85de43983"
-result = "30 pairs: 11 PASS, 19 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
-files = "653891804172b59e8d436bf118391545313ef836237f75c8b96526d5b0b8b7b3"
+date = "2027-01-02"
+commit = "f027edd16519ef1ca5c9df31fa31c5a930392347"
+result = "36 pairs: 14 PASS, 22 FAIL, 0 UNKNOWN, 0 EXEMPT with no evidence"
+files = "06b29412977651571a00b7d710d69b7ef2471b71dc85b3cc6ebe4d5a33fde5d1"
 
 [run.subjects]
 alu = "c2fb53c0f32bd9b3204f774ae7938cb94b6cef3d86674c68bfcde5742e7aa35d"
+amoalu = "9875bf2c28f93de8c217770c0d81b554e9710163bccbd7997ec6286c9610f4b5"
 arbiter = "7065b9308e8572b249b1d24c34639317dba0f80599dc3033275ffd79c359441d"
 breakpoint = "97b1ca66325539f1070f57e92dbe3780e3b6124b8d51006fe42f51a829f6cd7c"
 csr = "1d2f08e42f76840c0893a8cbd44cac37291d9ecbcabb87e64314ddadbfe6a47f"
 csr_core = "1d2f08e42f76840c0893a8cbd44cac37291d9ecbcabb87e64314ddadbfe6a47f"
 frozen = "ed446d416977ed945ee11692c4191cff82c4ae109e92e77af685618b487f8186"
 ibuf = "7972f57ab4830e29121e0facc6c55006f645aecb8026d830f4cd1bcd4581b611"
+intxbar = "401d9906df393cf151b4b3617aa99b7490d31f1c11224ee4002e99e38de490c9"
 muldiv = "5230c7d1f18d043b97f0baf8abff6901b9a1098a5d0ef7efca718a8f431372f9"
+pma = "a701fb4e1972601f44bd3fa6f7b00e2b1984ea544c865baf2c3bd0ec18ced617"
 pmp = "0bd51194f982ffb76b2cefe6494191ae38713cc916117f612d161ce5c1385d5b"
 rvc = "db299f3e3a77bd9ba0c45ff83a02ff84804416b5d0cd146932b95fa51876c90e"
