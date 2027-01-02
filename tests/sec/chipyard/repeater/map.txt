@@ -1,0 +1,36 @@
+# The `Repeater_TLBundleA_a32d32s7k1z3u` of the Chipyard reference against `FragmenterRepeater`, the
+# `Repeater` of the package `util` with the A message of TileLink. A code pairs with the tag of its
+# enum. A `shared` line pairs each of the 7 registers of the reference with its leaf.
+port io_repeat repeat
+port io_full full
+port io_enq_ready enq_ready
+port io_enq_valid enq$valid
+port io_deq_ready deq_ready
+port io_deq_valid deq$valid
+port io_enq_bits_opcode enq$data$opcode$tag
+port io_enq_bits_param enq$data$param
+port io_enq_bits_size enq$data$size
+port io_enq_bits_source enq$data$source
+port io_enq_bits_address enq$data$address
+port io_enq_bits_mask enq$data$mask
+port io_deq_bits_opcode deq$data$opcode$tag
+port io_deq_bits_param deq$data$param
+port io_deq_bits_size deq$data$size
+port io_deq_bits_source deq$data$source
+port io_deq_bits_address deq$data$address
+port io_deq_bits_mask deq$data$mask
+shared full repeater.reg$$held$valid
+shared saved_opcode repeater.reg$$held$data$opcode$tag
+shared saved_param repeater.reg$$held$data$param
+shared saved_size repeater.reg$$held$data$size
+shared saved_source repeater.reg$$held$data$source
+shared saved_address repeater.reg$$held$data$address
+shared saved_mask repeater.reg$$held$data$mask
+# The fragmenter of the reference takes the data of a request from its own input, not through the
+# repeater, so `firtool` removed `data` and `corrupt` from the repeater. Each line gives the input
+# a free value in each cycle, and the two registers that hold them have no line.
+free subject enq$data$data
+free subject enq$data$corrupt
+# The reference has no output for these fields. No output of the reference is left out.
+drop subject deq$data$data
+drop subject deq$data$corrupt

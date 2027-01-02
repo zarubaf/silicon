@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+// The repeater of the fragmenter of the scratchpad port of the Chipyard `TinyRocketConfig` as the
+// package `util` gives it: a `Repeater` of the A message of TileLink with an address of 32 bits,
+// data of 32 bits, a source of 7 bits, and a size of 3 bits. A top selection takes no type, so this
+// root directory names the type for the pair `repeater` of `tests/sec/chipyard/`.
+import base as b;
+import util as util;
+import tilelink as tl;
+const P: tl::Params = tl::Params { address: 32, data: 32, source: 7, sink: 1, size: 3, cached: false };
+module FragmenterRepeater() {
+    input repeat: Bool;
+    output full: Bool;
+    input enq: b::Valid[tl::A[P]];
+    output enq_ready: Bool;
+    output deq: b::Valid[tl::A[P]];
+    input deq_ready: Bool;
+    instance repeater = util::Repeater(tl::A[P]);
+    repeater.repeat := repeat;
+    repeater.enq := enq;
+    repeater.deq_ready := deq_ready;
+    full := repeater.full;
+    enq_ready := repeater.enq_ready;
+    deq := repeater.deq;
+}

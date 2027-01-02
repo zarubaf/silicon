@@ -1,0 +1,24 @@
+# A mutant of the wrapper of the fetch queue, against the Chipyard reference. It must fail. The
+# wrapper selects the queue with no option `flow`, so an element does not pass through the empty
+# queue. An edit changes only a file of the root directory of the subject, the wrapper, not the
+# package (#1048).
+# A change of the text of `find` in `queue.si` breaks the edit, and the pair is then an error.
+map = "../shift_queue/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "ShiftQueue"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../designs/fetch_queue/"
+deps = "../../../../lib/rocket.deps"
+top = "FetchQueue"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "queue.si"
+find = 'util::ShiftQueue(r::FrontendResp, 5, true, false)'
+replace = 'util::ShiftQueue(r::FrontendResp, 5, false, false)'
