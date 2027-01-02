@@ -42,6 +42,9 @@ const USE_COMPRESSED: Bool = true;
 const USE_MULDIV: Bool = true;
 // Whether the core has a custom extension, `customIsaExt`. `misa` shows it as the extension X.
 const CUSTOM_ISA_EXTENSION: Bool = true;
+// Whether the core translates virtual addresses with page tables, `usingVM`. Without it, the TLBs
+// only check physical addresses, and the page-table walker walks no table.
+const USE_VM: Bool = false;
 
 // The types that follow from the values above. `XWord` has `XLEN` bits, the width of a register.
 // It is not `Word`: a word of the RISC-V specification has 32 bits at each XLEN.

@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+// A member of the package `rocket`. Each section names its upstream file of Rocket Chip
+// (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
+import tilelink as tl;
+
+// `TLB`: a port of src/main/scala/rocket/TLB.scala (Apache-2.0 AND BSD-3-Clause).
+
+// A request to the TLB: the virtual address, the base-2 logarithm of the bytes of the access, the
+// memory command, and the privilege of the access. Without virtual memory, the request has no
+// `passthrough` and no `v`.
+pub struct TLBReq {
+    vaddr: config::PAddr,
+    size: hellacache::Size,
+    cmd: hellacache::MemoryCommand,
+    prv: isa::Privilege,
+}
+
+// One flag for each kind of access: a load, a store, and a fetch.
+pub struct TLBExceptions {
+    ld: Bool,
+    st: Bool,
+    inst: Bool,
+}
+
+// The response of the TLB: the physical address, the access faults, and the misaligned accesses.
+// Without virtual memory, the TLB never misses and finds no page fault. No manager caches (see the
+// guard of `TLB`). Thus the response has no `miss`, `pf`, `gf`, `cacheable`, `must_alloc`, and
+// `prefetchable`: each is 0.
+pub struct TLBResp {
+    paddr: config::PAddr,
+    ae: TLBExceptions,
+    ma: TLBExceptions,
+}
+
+comptime fn has_cacheable(R: List[pma::PMARegion]) -> Bool {
+    let mut any = false;
+    comptime for i in 0..R.len() {
+        any = any || R[i].props.cacheable;
+    }
+    return any;
+}
+
+// The TLB of a configuration without virtual memory. Each virtual address is its physical address,
+// and the TLB checks the access against the PMP entries and the physical memory attributes. The
+// front end asks for a fetch, and the data cache for a load or a store. An access fails when the
+// PMP or the attributes of its region do not allow it. Outside debug mode, each access to the
+// debug module fails too. A misaligned access to a region with side effects, and each LR and SC,
+// is an access fault: an LR or an SC needs a cacheable region.
+//
+// Upstream, `cacheable` and the checks of an AMO, a partial write, and an LR or an SC also depend
+// on whether a region is cacheable and on the kind of the data cache. With no cacheable region,
+// these rules give one result for each data cache, and the guard keeps to that case.
+pub module TLB() domains() {
+    input req: TLBReq;
+    // `io.ptw` upstream: the TLB reads the status and the PMP entries.
+    input ptw: ptw::DatapathPTW;
+    output resp: TLBResp;
+    static_assert(!config::USE_VM, "TLB has no virtual memory: config::USE_VM must be false");
+    static_assert(!has_cacheable(config::ADDRESS_MAP), "TLB needs a config::ADDRESS_MAP with no cacheable region");
+
+    instance pmp = pmp::PMPChecker(config::PMP_ENTRIES);
+    instance pma = pma::PMAChecker(config::PADDR_BITS, config::ADDRESS_MAP);
+
+    let paddr = req.vaddr;
+    pmp.prv := req.prv;
+    pmp.pmp := ptw.pmp;
+    pmp.addr := paddr;
+    pma.paddr := paddr;
+
+    let deny_access_to_debug = !ptw.status.debug && tl::decode(config::PADDR_BITS, config::DEBUG_MODULE, paddr);
+    let prot_r = pma.resp.r && !deny_access_to_debug && pmp.allowed.r;
+    let prot_w = pma.resp.w && !deny_access_to_debug && pmp.allowed.w;
+    let prot_x = pma.resp.x && !deny_access_to_debug && pmp.allowed.x;
+
+    let misaligned = (req.vaddr & ((1.u(config::PADDR_BITS) << req.size) -% 1)) != 0;
+    let lrsc = match (req.cmd) { hellacache::MemoryCommand::Xlr | hellacache::MemoryCommand::Xsc => true, _ => false };
+    let cmd_lrsc = config::USE_ATOMICS && lrsc;
+    let cmd_amo_logical = config::USE_ATOMICS && hellacache::is_amo_logical(req.cmd);
+    let cmd_amo_arithmetic = config::USE_ATOMICS && hellacache::is_amo_arithmetic(req.cmd);
+    let cmd_put_partial = match (req.cmd) { hellacache::MemoryCommand::Pwr => true, _ => false };
+    let cmd_read = hellacache::is_read(req.cmd);
+    let cmd_write = hellacache::is_write(req.cmd);
+    // A flush and `Wok` (`M_WOK`) write nothing, but they need the permission to write.
+    let checks_write = match (req.cmd) {
+        hellacache::MemoryCommand::FlushAll | hellacache::MemoryCommand::Wok => true,
+        _ => false,
+    };
+    let cmd_write_perms = cmd_write || checks_write;
+
+    let ae_array = misaligned && pma.resp.eff || cmd_lrsc;
+    let ae = TLBExceptions {
+        ld: cmd_read && (ae_array || !prot_r),
+        st: cmd_write_perms && (ae_array || !prot_w)
+            || cmd_put_partial && !pma.resp.pp
+            || cmd_amo_logical && !pma.resp.al
+            || cmd_amo_arithmetic && !pma.resp.aa,
+        inst: !prot_x,
+    };
+    // The pipeline finds a misaligned fetch, so `ma.inst` is 0, as upstream.
+    let ma = TLBExceptions { ld: misaligned && cmd_read, st: misaligned && cmd_write, inst: false };
+
+    resp := TLBResp { paddr, ae, ma };
+}
