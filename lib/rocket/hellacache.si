@@ -45,22 +45,27 @@ pub enum MemoryCommand: UInt[5] {
     Hfenceg = 22,
 }
 
-// Whether the command `cmd` is an AMO, reads memory, or writes memory: `isAMO`, `isRead`, and
-// `isWrite` upstream. An AMO reads and writes, and so does SC. A code with no variant does
-// neither.
-fn is_amo(cmd: MemoryCommand) -> Bool {
+// Whether the command `cmd` is a logical AMO, an arithmetic AMO, an AMO, a read of memory, or a
+// write of memory: `isAMOLogical`, `isAMOArithmetic`, `isAMO`, `isRead`, and `isWrite` upstream.
+// An AMO reads and writes, and so does SC. A code with no variant does neither.
+fn is_amo_logical(cmd: MemoryCommand) -> Bool {
     return match (cmd) {
-        MemoryCommand::XaSwap
-            | MemoryCommand::XaAdd
-            | MemoryCommand::XaXor
-            | MemoryCommand::XaOr
-            | MemoryCommand::XaAnd
+        MemoryCommand::XaSwap | MemoryCommand::XaXor | MemoryCommand::XaOr | MemoryCommand::XaAnd => true,
+        _ => false,
+    };
+}
+fn is_amo_arithmetic(cmd: MemoryCommand) -> Bool {
+    return match (cmd) {
+        MemoryCommand::XaAdd
             | MemoryCommand::XaMin
             | MemoryCommand::XaMax
             | MemoryCommand::XaMinu
             | MemoryCommand::XaMaxu => true,
         _ => false,
     };
+}
+fn is_amo(cmd: MemoryCommand) -> Bool {
+    return is_amo_logical(cmd) || is_amo_arithmetic(cmd);
 }
 fn is_read(cmd: MemoryCommand) -> Bool {
     return match (cmd) {
