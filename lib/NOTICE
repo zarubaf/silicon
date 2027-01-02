@@ -31,6 +31,7 @@ Ported files:
   lib/rocket/amoalu.si     <-  src/main/scala/rocket/AMOALU.scala
   lib/rocket/pma.si        <-  src/main/scala/rocket/PMA.scala
   lib/rocket/interrupts.si <-  src/main/scala/interrupts/Xbar.scala
+  lib/rocket/scratchpad.si <-  src/main/scala/rocket/ScratchpadSlavePort.scala
 
 The upstream files Multiplier.scala, ALU.scala, HellaCache.scala,
 HellaCacheArbiter.scala, CSR.scala, Counters.scala, RocketCore.scala,
@@ -44,8 +45,8 @@ PMA.scala, and the three files of instructions have them in the other order). Th
 LICENSE.Berkeley. Thus its port is "BSD-3-Clause". The text of
 LICENSE.Berkeley is a BSD license with three clauses. BSD-3-Clause is the
 nearest SPDX identifier; its disclaimer has other words.
-Breakpoint.scala, RVC.scala, PMP.scala, IBuf.scala, and interrupts/Xbar.scala
-have only the line
+Breakpoint.scala, RVC.scala, PMP.scala, IBuf.scala, ScratchpadSlavePort.scala,
+and interrupts/Xbar.scala have only the line
   // See LICENSE.SiFive for license details.
 Thus the port of each is "Apache-2.0". The files of lib/rocket/ hold all the
 ports, so each such file has the SPDX line with the expression
