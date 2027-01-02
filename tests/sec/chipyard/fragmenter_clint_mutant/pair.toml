@@ -1,0 +1,24 @@
+# A mutant of the wrapper of the fragmenter of the CLINT, against the Chipyard reference. It must
+# fail. The wrapper gives the manager the ready of the client on A only when D is ready too. An
+# edit changes only a file of the root directory of the subject, the wrapper, not the package
+# (#1048). A change of the text of `find` in `fragmenter.si` breaks the edit, and the pair is then
+# an error.
+map = "../fragmenter_clint/map.txt"
+
+[reference]
+file = "../reference.toml"
+top = "TLFragmenter_CLINT"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../designs/fragmenter_clint/"
+deps = "../../../../lib/tilelink.deps"
+top = "ClintFragmenter"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[[subject.edit]]
+file = "fragmenter.si"
+find = 'fragmenter.out_a_ready := out_a_ready;'
+replace = 'fragmenter.out_a_ready := out_a_ready && in_d_ready;'

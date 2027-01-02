@@ -1,0 +1,64 @@
+# The `TLFragmenter_CLINT` of the Chipyard reference, the fragmenter of the CLINT, against
+# `ClintFragmenter`, the `Fragmenter` of the package `tilelink` with the `Params` of that port and
+# no early acknowledge. A code pairs with the tag of its enum.
+port auto_anon_in_a_ready in_a_ready
+port auto_anon_in_a_valid in_a$valid
+port auto_anon_in_a_bits_opcode in_a$data$opcode$tag
+port auto_anon_in_a_bits_param in_a$data$param
+port auto_anon_in_a_bits_size in_a$data$size
+port auto_anon_in_a_bits_source in_a$data$source
+port auto_anon_in_a_bits_address in_a$data$address
+port auto_anon_in_a_bits_mask in_a$data$mask
+port auto_anon_in_a_bits_data in_a$data$data
+port auto_anon_in_a_bits_corrupt in_a$data$corrupt
+port auto_anon_in_d_ready in_d_ready
+port auto_anon_in_d_valid in_d$valid
+port auto_anon_in_d_bits_opcode in_d$data$opcode$tag
+port auto_anon_in_d_bits_size in_d$data$size
+port auto_anon_in_d_bits_source in_d$data$source
+port auto_anon_in_d_bits_data in_d$data$data
+port auto_anon_out_a_ready out_a_ready
+port auto_anon_out_a_valid out_a$valid
+port auto_anon_out_a_bits_opcode out_a$data$opcode$tag
+port auto_anon_out_a_bits_param out_a$data$param
+port auto_anon_out_a_bits_size out_a$data$size
+port auto_anon_out_a_bits_source out_a$data$source
+port auto_anon_out_a_bits_address out_a$data$address
+port auto_anon_out_a_bits_mask out_a$data$mask
+port auto_anon_out_a_bits_data out_a$data$data
+port auto_anon_out_a_bits_corrupt out_a$data$corrupt
+port auto_anon_out_d_ready out_d_ready
+port auto_anon_out_d_valid out_d$valid
+port auto_anon_out_d_bits_opcode out_d$data$opcode$tag
+port auto_anon_out_d_bits_size out_d$data$size
+port auto_anon_out_d_bits_source out_d$data$source
+port auto_anon_out_d_bits_data out_d$data$data
+# A `shared` line pairs each register of the fragmenter, as in the pair `fragmenter`.
+shared acknum fragmenter.reg$$d_state$acknum
+shared dOrig fragmenter.reg$$d_state$orig
+shared dToggle fragmenter.reg$$d_state$toggle
+shared gennum fragmenter.reg$$a_state$gennum
+shared aToggle_r fragmenter.reg$$a_state$toggle
+# The repeater is flat for the reason of the pair `fragmenter` (#1059). Its request keeps `corrupt`
+# here, so 8 lines pair its registers. The register of `data` has no line: the reference has none.
+shared repeater.full fragmenter.repeater.reg$$held$valid
+shared repeater.saved_opcode fragmenter.repeater.reg$$held$data$opcode$tag
+shared repeater.saved_param fragmenter.repeater.reg$$held$data$param
+shared repeater.saved_size fragmenter.repeater.reg$$held$data$size
+shared repeater.saved_source fragmenter.repeater.reg$$held$data$source
+shared repeater.saved_address fragmenter.repeater.reg$$held$data$address
+shared repeater.saved_mask fragmenter.repeater.reg$$held$data$mask
+shared repeater.saved_corrupt fragmenter.repeater.reg$$held$data$corrupt
+# The reference has a monitor, a checker with no output. Its registers have no line.
+# The reference has no port for these inputs: each one reaches only an output that the reference
+# does not have either. Each line gives the input a free value in each cycle.
+free subject out_d$data$param
+free subject out_d$data$sink
+free subject out_d$data$denied
+free subject out_d$data$corrupt
+# The reference has no output for these fields: the CLINT reads none of them. No output of the
+# reference is left out.
+drop subject in_d$data$param
+drop subject in_d$data$sink
+drop subject in_d$data$denied
+drop subject in_d$data$corrupt
