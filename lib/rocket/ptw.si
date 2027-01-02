@@ -2,13 +2,25 @@
 // A member of the package `rocket`. Each section names its upstream file of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
 
-// The bundles of the page-table walker: a port of src/main/scala/rocket/PTW.scala
-// (Apache-2.0 AND BSD-3-Clause).
+// `PTW`: a port of src/main/scala/rocket/PTW.scala (Apache-2.0 AND BSD-3-Clause).
 
 // The part of `DatapathPTWIO` that the core drives: the status, the PMP entries, and the custom
-// CSRs (`customCSRs.csrs` upstream). TODO(#813): the other fields of the bundle.
+// CSRs (`customCSRs.csrs` upstream). Without virtual memory, a TLB gets the same fields from the
+// walker: its `TLBPTWIO` has no other field with a value that is not constant.
+// TODO(#813): the other fields of the bundle.
 pub struct DatapathPTW {
     status: csr::MStatus,
     pmp: [pmp::PMP; config::PMP_ENTRIES],
     custom_csrs: [csr::CustomCSR; csr::CUSTOM_CSRS],
+}
+
+// The page-table walker of `N` TLBs, `n` upstream. Without virtual memory there is no page table:
+// no TLB misses, so no TLB asks for a walk. What stays of the walker is the copy of the state of the
+// core that each TLB checks an access against.
+pub module PTW(comptime N: Nat) domains() {
+    input dpath: DatapathPTW;
+    output requestor: [DatapathPTW; N];
+    static_assert(!config::USE_VM, "PTW has no page-table walk: config::USE_VM must be false");
+
+    requestor := [comptime for i in 0..N { dpath }];
 }
