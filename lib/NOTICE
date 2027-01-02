@@ -3,7 +3,8 @@ Third-party notices for lib/
 Some files below lib/ are ports of upstream source code. Each such file
 keeps the license of its upstream file in its SPDX line. A member of
 lib/rocket/ names the upstream project and path in its second line, and
-lib/util/lib.si names them in the comment of the section of its ports.
+lib/util/lib.si and lib/tilelink/lib.si name them in the comment of the
+section of their ports.
 This file lists each upstream project with its license texts.
 
 ================================================================================
@@ -35,6 +36,7 @@ Ported files:
   lib/util/lib.si          <-  src/main/scala/util/ShiftQueue.scala
   lib/util/lib.si          <-  src/main/scala/util/Repeater.scala
   lib/rocket/scratchpad.si <-  src/main/scala/rocket/ScratchpadSlavePort.scala
+  lib/tilelink/lib.si      <-  src/main/scala/tilelink/Fragmenter.scala
 
 The upstream files Multiplier.scala, ALU.scala, HellaCache.scala,
 HellaCacheArbiter.scala, CSR.scala, Counters.scala, RocketCore.scala,
@@ -50,12 +52,13 @@ LICENSE.Berkeley. Thus its port is "BSD-3-Clause". The text of
 LICENSE.Berkeley is a BSD license with three clauses. BSD-3-Clause is the
 nearest SPDX identifier; its disclaimer has other words.
 Breakpoint.scala, RVC.scala, PMP.scala, IBuf.scala, ScratchpadSlavePort.scala,
-interrupts/Xbar.scala, util/ShiftQueue.scala, and util/Repeater.scala have
-only the line
+interrupts/Xbar.scala, util/ShiftQueue.scala, util/Repeater.scala, and
+tilelink/Fragmenter.scala have only the line
   // See LICENSE.SiFive for license details.
-Thus the port of each is "Apache-2.0", and lib/util/lib.si has that SPDX
-line. The files of lib/rocket/ hold all the other ports, so each such file
-has the SPDX line with the expression "Apache-2.0 AND BSD-3-Clause".
+Thus the port of each is "Apache-2.0", and lib/util/lib.si and
+lib/tilelink/lib.si have that SPDX line. The files of lib/rocket/ hold
+all the other ports, so each such file has the SPDX line with the
+expression "Apache-2.0 AND BSD-3-Clause".
 lib/rocket/config.si and lib/rocket/isa.si are not ports: they are the own
 text of the project, with the values of the configuration and the names of
 the RISC-V specification, and their SPDX line is "Apache-2.0".

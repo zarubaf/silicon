@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The package `tilelink`, version 0.1.0: the messages of the five TileLink channels, their
-// opcodes, beat helpers, a buffer, a crossbar of TL-UH, a manager that denies each request, and
-// a helper that binds two widgets. `README.md` in this directory gives the contract of each item.
+// opcodes, beat helpers, a buffer, a crossbar of TL-UH, a manager that denies each request, a
+// fragmenter, and a helper that binds two widgets. `README.md` gives the contract of each item.
 import base as b;
 import util as u;
 
@@ -458,4 +458,170 @@ pub module Xbar(comptime P: Params, comptime R: List[Range]) {
     d_fire := arbitration.out.valid && in_d_ready;
     d_message := arbitration.out.data;
     owner := if (d_fire && d_beat.first) { arbitration.chosen } else { owner };
+}
+
+// `Fragmenter`: a port of src/main/scala/tilelink/Fragmenter.scala of Rocket Chip
+// (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d,
+// Apache-2.0).
+
+// The puts whose client takes the acknowledge of the first fragment, `EarlyAck` upstream. The
+// manager acknowledges each fragment of a put, and the client gets one of these acknowledges: the
+// first one for such a put, and the last one for each other put.
+pub enum EarlyAck: UInt[2] {
+    None = 0,
+    AllPuts = 1,
+    PutFulls = 2,
+}
+// A fragment is one beat, so a message of `MaxSize` bytes has fragments with a number of
+// `fragment_bits` bits. Below the source of the client, a fragment carries its number, a toggle,
+// and with `PutFulls` a flag of a `PutFullData`.
+comptime fn fragment_bits(P: Params, MaxSize: Nat) -> Nat {
+    return b::log2_ceil(MaxSize) - beat_log(P);
+}
+comptime fn added_bits(P: Params, MaxSize: Nat, Early: EarlyAck) -> Nat {
+    let full = match (Early) { EarlyAck::PutFulls => 1, _ => 0 };
+    return fragment_bits(P, MaxSize) + 1 + full;
+}
+// The `Params` of the manager side of a `Fragmenter` whose client side has `P`: a wider source,
+// and a size of one beat at most.
+pub comptime fn fragmented(P: Params, MaxSize: Nat, Early: EarlyAck) -> Params {
+    return Params { source: P.source + added_bits(P, MaxSize, Early), size: b::index_width(beat_log(P) + 1), ..P };
+}
+// The offsets of the bytes of a message of `2^x` bytes, `UIntToOH1` upstream: the `x` low bits of
+// `W` bits are 1.
+fn low_mask(comptime W: Nat, comptime S: Nat, x: UInt[S]) -> UInt[W] {
+    let ones: UInt[W] = (1 << W) - 1;
+    return ~(ones << x);
+}
+
+// The state of the responses on D: the beats of the message after this beat (`acknum` upstream),
+// the size of the message (`dOrig`), and the toggle of the fragments (`dToggle`).
+struct DState(comptime C: Nat, comptime Z: Nat) {
+    acknum: UInt[C],
+    orig: UInt[Z],
+    toggle: Bool,
+}
+// The state of the requests on A: the number of the last fragment, 0 before the first fragment
+// (`gennum` upstream), and the toggle of the request (the register of `aToggle`).
+struct AState(comptime C: Nat) {
+    gennum: UInt[C],
+    toggle: Bool,
+}
+
+// A fragmenter of TL-UH for a manager that takes one beat: it splits each request of more than one
+// beat into fragments of one beat, and it joins their responses into the response of the request.
+// `MaxSize` is the largest message in bytes. The manager takes each operation at the size of one
+// beat and denies no request, as the manager of each fragmenter of the supported configuration.
+//
+// A request goes through a `Repeater` of `util`. The beats of a request with data go through as
+// their fragments. A request without data stays in the repeater, which sends it once for each
+// fragment. The number of a fragment counts down to 0, and it is the low part of the source of
+// the fragment, so each response names its fragment. The first response beat of a message starts
+// the count of the beats and fixes the size of the message, and each beat goes to the client with
+// that size and the source of the client. Of the acknowledges of a put, the client gets one.
+//
+// The source of a request is free again at the first beat of its response. The fragments of a new
+// request with that source can then meet the fragments of the old one in flight, so a toggle
+// tells them apart: the requests on A take the opposite of the toggle that D joins.
+pub module Fragmenter(comptime P: Params, comptime MaxSize: Nat, comptime Early: EarlyAck) {
+    static_assert(valid_params(P) && !P.cached, "Fragmenter needs valid Params without TL-C");
+    static_assert(beat_log(P) >= 1, "Fragmenter needs a beat of 2 bytes or more");
+    static_assert(b::is_power_of_two(MaxSize) && MaxSize > P.data / 8, "Fragmenter needs a MaxSize of 2^k bytes above one beat");
+    let Q = fragmented(P, MaxSize, Early);
+    let L = beat_log(P);
+    let F = fragment_bits(P, MaxSize);
+    input in_a: b::Valid[A[P]];
+    output in_a_ready: Bool;
+    output in_d: b::Valid[D[P]];
+    input in_d_ready: Bool;
+    output out_a: b::Valid[A[Q]];
+    input out_a_ready: Bool;
+    input out_d: b::Valid[D[Q]];
+    output out_d_ready: Bool;
+    reg d_state: DState[F, P.size] = DState[F, P.size] { acknum: 0, orig: _, toggle: false };
+    reg a_state: AState[F] = AState[F] { gennum: 0, toggle: _ };
+
+    // D: the low bits of the source of a response name its fragment.
+    let response = out_d.data;
+    let d_fragnum = response.source[F - 1:0];
+    let d_first = d_state.acknum == 0;
+    // The bit 0 of a D opcode tells that the message has data. Upstream reads the bit, also of a
+    // tag with no variant.
+    let d_has_data = reinterpret(UInt[3], response.opcode)[0];
+    // The offsets of the bytes of this fragment and of the fragments after it are the low 1 bits,
+    // and their count is the size of the message (`OH1ToUInt` upstream).
+    let offsets = d_fragnum ## low_mask(L, response.size);
+    let lowest_zero = (offsets ## true) & ~(false ## offsets);
+    let d_first_size = resize(UInt[P.size], b::onehot_to_index(reinterpret([Bool; F + L + 1], lowest_zero)));
+    // Each fragment has one data beat or one acknowledge, so the count starts at the number of the
+    // first fragment, and an acknowledge of a fragment of less than one beat ends the message.
+    let decrement = d_has_data || response.size == L;
+    let early = match (Early) {
+        EarlyAck::AllPuts => true,
+        EarlyAck::PutFulls => response.source[F + 1],
+        _ => false,
+    };
+    let drop = !d_has_data && !(if (early) { d_first } else { d_fragnum == 0 });
+    let d_ready = in_d_ready || drop;
+    let d_fire = out_d.valid && d_ready;
+
+    // A: the repeater holds a request without data for its later fragments.
+    instance repeater = u::Repeater(A[P]);
+    repeater.enq := in_a;
+    repeater.deq_ready := out_a_ready;
+    let request = repeater.deq.data;
+    let a_first = a_state.gennum == 0;
+    // One bit for each beat of the message after the first beat.
+    let beats = low_mask(F + L, request.size)[F + L - 1:L];
+    let a_fragnum = if (a_first) { beats } else { a_state.gennum -% 1 };
+    let toggle = if (a_first) { d_state.toggle } else { a_state.toggle };
+    let put_full = match (request.opcode) {
+        OpA::PutFullData => true,
+        OpA::PutPartialData
+            | OpA::ArithmeticData
+            | OpA::LogicalData
+            | OpA::Get
+            | OpA::Intent
+            | OpA::AcquireBlock
+            | OpA::AcquirePerm => false,
+    };
+    // Without `PutFulls`, the width of the added bits leaves out the flag.
+    let added = resize(UInt[added_bits(P, MaxSize, Early)], put_full ## !toggle ## a_fragnum);
+    repeater.repeat := !has_data_a(request.opcode) && a_fragnum != 0;
+    let fragment = A[Q] {
+        opcode: request.opcode,
+        param: request.param,
+        size: if (request.size > L) { L } else { resize(UInt[Q.size], request.size) },
+        source: request.source ## added,
+        // The offset of a fragment in its message: the beats before it.
+        address: request.address | (resize(UInt[P.address], beats & ~a_fragnum) << L),
+        // The repeater holds no data, and a request that it repeats has the full mask.
+        mask: if (repeater.full) { (1 << (P.data / 8)) - 1 } else { in_a.data.mask },
+        data: in_a.data.data,
+        corrupt: request.corrupt,
+    };
+    let message = D[P] {
+        opcode: response.opcode,
+        param: response.param,
+        size: if (d_first) { d_first_size } else { d_state.orig },
+        source: response.source[Q.source - 1:Q.source - P.source],
+        sink: response.sink,
+        denied: response.denied,
+        data: response.data,
+        corrupt: response.corrupt,
+    };
+
+    d_state := if (d_fire && d_first) {
+        DState[F, P.size] { acknum: d_fragnum, orig: d_first_size, toggle: response.source[F] }
+    } else if (d_fire) {
+        DState[F, P.size] { acknum: d_state.acknum -% (if (decrement) { 1 } else { 0 }), ..d_state }
+    } else {
+        d_state
+    };
+    a_state := AState[F] { gennum: if (repeater.deq.valid && out_a_ready) { a_fragnum } else { a_state.gennum }, toggle };
+
+    in_a_ready := repeater.enq_ready;
+    in_d := b::Valid[D[P]](message, out_d.valid && !drop);
+    out_a := b::Valid[A[Q]](fragment, repeater.deq.valid);
+    out_d_ready := d_ready;
 }
