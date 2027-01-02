@@ -174,77 +174,64 @@ pub module Queue(comptime T: Type, comptime Depth: Nat, comptime Flow: Bool, com
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d,
 // Apache-2.0).
 
-// The flag of the slot after the slot `i`: a slot after the last one is empty.
-fn valid_after(comptime T: Type, comptime N: Nat, slots: [b::Valid[T]; N], comptime i: Nat) -> Bool {
-    comptime if (i + 1 == N) {
-        return false;
+// The slot `j - 1`, `paddedValid` upstream: a slot before the first one is full, and a slot after
+// the last one is empty. Both hold `x`. The shift by one keeps the index a `Nat`.
+fn padded(comptime T: Type, comptime N: Nat, slots: [b::Valid[T]; N], comptime j: Nat, x: T) -> b::Valid[T] {
+    comptime if (j == 0) {
+        return b::Valid[T](x, true);
     }
-    return slots[i + 1].valid;
-}
-// The flag of the slot before the slot `i`: a slot before the first one is full.
-fn valid_before(comptime T: Type, comptime N: Nat, slots: [b::Valid[T]; N], comptime i: Nat) -> Bool {
-    comptime if (i == 0) {
-        return true;
+    comptime if (j == N + 1) {
+        return b::Valid[T](x, false);
     }
-    return slots[i - 1].valid;
-}
-// The element of the slot after the slot `i` when that slot holds one, else `x`.
-fn data_after(comptime T: Type, comptime N: Nat, slots: [b::Valid[T]; N], comptime i: Nat, x: T) -> T {
-    comptime if (i + 1 == N) {
-        return x;
-    }
-    return if (slots[i + 1].valid) { slots[i + 1].data } else { x };
+    return slots[j - 1];
 }
 
-// A queue of `N` elements of the type `T`, first in and first out, as the Chisel `ShiftQueue`. The
-// slot 0 holds the oldest element, and the valid slots come first. A dequeue moves each slot one
-// place to the head, so the head is always the slot 0 and needs no multiplexer. An enqueue writes
-// the first empty slot, or the last valid one when a dequeue frees a place in the same cycle. `mask`
-// has the bit `i` set when the slot `i` holds an element, and `count` is the number of elements.
-// `Flow` and `Pipe` have the meaning of `Queue`.
+// A queue of `Depth` elements of the type `T`, first in and first out, as the Chisel
+// `ShiftQueue`. The slot 0 holds the oldest element, and the valid slots come first. A dequeue
+// moves each slot one place to the head, so the head is always the slot 0 and needs no
+// multiplexer. An enqueue writes the first empty slot, or the last valid one when a dequeue frees a
+// place in the same cycle. `mask` has the bit `i` set when the slot `i` holds an element, and
+// `count` is the number of elements. `Flow` and `Pipe` have the meaning of `Queue`.
 //
 // `flush` empties the queue in the next cycle, as a reset does: it clears each valid flag and no
 // element. The Chisel users of the queue reset it for such an event, and a module here cannot
 // compute the reset of a child.
-pub module ShiftQueue(comptime T: Type, comptime N: Nat, comptime Flow: Bool, comptime Pipe: Bool) {
+pub module ShiftQueue(comptime T: Type, comptime Depth: Nat, comptime Flow: Bool, comptime Pipe: Bool) {
     input enq: b::Valid[T];
     output enq_ready: Bool;
     output deq: b::Valid[T];
     input deq_ready: Bool;
-    output count: UInt[b::index_width(N + 1)];
-    output mask: UInt[N];
+    output count: UInt[b::index_width(Depth + 1)];
+    output mask: UInt[Depth];
     input flush: Bool;
-    static_assert(N >= 1, "ShiftQueue needs N of at least 1");
+    static_assert(Depth >= 1, "ShiftQueue needs Depth of at least 1");
     // `valid` and `elts` upstream. The flags reset, and the elements do not, as upstream.
-    reg slots: [b::Valid[T]; N] = [comptime for i in 0..N { b::Valid[T] { valid: false, .._ } }];
+    reg slots: [b::Valid[T]; Depth] = [comptime for i in 0..Depth { b::Valid[T] { valid: false, .._ } }];
 
-    let ready = if (Pipe) { !slots[N - 1].valid || deq_ready } else { !slots[N - 1].valid };
+    let ready = if (Pipe) { !slots[Depth - 1].valid || deq_ready } else { !slots[Depth - 1].valid };
     let enq_fire = enq.valid && ready;
-    let mut next = [b::Valid[T]; N]();
-    let mut valid = [Bool; N]();
-    comptime for i in 0..N {
-        let after = valid_after(slots, i);
+    let mut next = [b::Valid[T]; Depth]();
+    let mut valid = [Bool; Depth]();
+    let mut elements: UInt[b::index_width(Depth + 1)] = 0;
+    comptime for i in 0..Depth {
+        let after = padded(slots, i + 2, enq.data);
         // With a dequeue, the slot takes the slot after it, or the new element when it is the last
         // valid one or, without `Flow`, the head.
-        let shift = after || enq_fire && ((i == 0 && !Flow) || slots[i].valid);
-        let fill = enq_fire && valid_before(slots, i);
+        let shift = after.valid || enq_fire && ((i == 0 && !Flow) || slots[i].valid);
+        let fill = enq_fire && padded(slots, i, enq.data).valid;
         let write = if (deq_ready) { shift } else { fill && !slots[i].valid };
-        let data = if (write) { data_after(slots, i, enq.data) } else { slots[i].data };
+        let data = if (!write) { slots[i].data } else if (after.valid) { after.data } else { enq.data };
         let flag = if (deq_ready) { shift } else { fill || slots[i].valid };
         next[i] = b::Valid[T](data, flag && !flush);
         valid[i] = slots[i].valid;
-    }
-    let C = b::index_width(N + 1);
-    let mut elements: UInt[C] = 0;
-    comptime for i in 0..N {
-        elements = elements +% (if (valid[i]) { 1 } else { 0 });
+        elements = elements +% (if (slots[i].valid) { 1 } else { 0 });
     }
 
     slots := next;
 
     enq_ready := ready;
     deq := if (Flow && !slots[0].valid) { enq } else { slots[0] };
-    mask := reinterpret(UInt[N], valid);
+    mask := reinterpret(UInt[Depth], valid);
     count := elements;
 }
 
@@ -262,7 +249,8 @@ pub module Repeater(comptime T: Type) {
     // `full` and `saved` upstream. The flag resets, and the element does not, as upstream.
     reg held: b::Valid[T] = b::Valid[T] { valid: false, .._ };
 
-    let enq_fire = enq.valid && deq_ready && !held.valid;
+    let ready = deq_ready && !held.valid;
+    let enq_fire = enq.valid && ready;
     let deq_fire = (enq.valid || held.valid) && deq_ready;
 
     held := if (enq_fire && repeat) {
@@ -274,6 +262,6 @@ pub module Repeater(comptime T: Type) {
     };
 
     full := held.valid;
-    enq_ready := deq_ready && !held.valid;
+    enq_ready := ready;
     deq := if (held.valid) { held } else { enq };
 }
