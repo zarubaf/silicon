@@ -37,6 +37,8 @@ Ported files:
   lib/util/lib.si          <-  src/main/scala/util/Repeater.scala
   lib/rocket/scratchpad.si <-  src/main/scala/rocket/ScratchpadSlavePort.scala
   lib/tilelink/lib.si      <-  src/main/scala/tilelink/Fragmenter.scala
+  lib/tilelink/lib.si      <-  src/main/scala/tilelink/Xbar.scala
+  lib/tilelink/lib.si      <-  src/main/scala/tilelink/Arbiter.scala
 
 The upstream files Multiplier.scala, ALU.scala, HellaCache.scala,
 HellaCacheArbiter.scala, CSR.scala, Counters.scala, RocketCore.scala,
@@ -52,8 +54,9 @@ LICENSE.Berkeley. Thus its port is "BSD-3-Clause". The text of
 LICENSE.Berkeley is a BSD license with three clauses. BSD-3-Clause is the
 nearest SPDX identifier; its disclaimer has other words.
 Breakpoint.scala, RVC.scala, PMP.scala, IBuf.scala, ScratchpadSlavePort.scala,
-interrupts/Xbar.scala, util/ShiftQueue.scala, util/Repeater.scala, and
-tilelink/Fragmenter.scala have only the line
+interrupts/Xbar.scala, util/ShiftQueue.scala, util/Repeater.scala,
+tilelink/Fragmenter.scala, tilelink/Xbar.scala, and tilelink/Arbiter.scala
+have only the line
   // See LICENSE.SiFive for license details.
 Thus the port of each is "Apache-2.0", and lib/util/lib.si and
 lib/tilelink/lib.si have that SPDX line. The files of lib/rocket/ hold
