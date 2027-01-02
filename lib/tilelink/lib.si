@@ -478,9 +478,24 @@ pub enum EarlyAck: UInt[2] {
 comptime fn fragment_bits(P: Params, MaxSize: Nat) -> Nat {
     return b::log2_ceil(MaxSize) - beat_log(P);
 }
+comptime fn full_flag(Early: EarlyAck) -> Bool {
+    return match (Early) { EarlyAck::PutFulls => true, _ => false };
+}
 comptime fn added_bits(P: Params, MaxSize: Nat, Early: EarlyAck) -> Nat {
-    let full = match (Early) { EarlyAck::PutFulls => 1, _ => 0 };
-    return fragment_bits(P, MaxSize) + 1 + full;
+    return fragment_bits(P, MaxSize) + 1 + (if (full_flag(Early)) { 1 } else { 0 });
+}
+// The bits of a fragment below the source of the client.
+fn added_source(comptime P: Params, comptime MaxSize: Nat, comptime Early: EarlyAck, put_full: Bool, toggle: Bool, fragnum: UInt[fragment_bits(P, MaxSize)]) -> UInt[added_bits(P, MaxSize, Early)] {
+    comptime if (full_flag(Early)) {
+        return put_full ## toggle ## fragnum;
+    }
+    return toggle ## fragnum;
+}
+// The bit 0 of a D opcode, which TileLink defines as the flag of a message with data. It differs
+// from `has_data_d` for the tags 3 and 7, which have no variant: the Rocket Chip edge reads the
+// bit, and a port can bring such a tag (#934).
+fn data_bit_d(op: OpD) -> Bool {
+    return reinterpret(UInt[3], op)[0];
 }
 // The `Params` of the manager side of a `Fragmenter` whose client side has `P`: a wider source,
 // and a size of one beat at most.
@@ -538,16 +553,15 @@ pub module Fragmenter(comptime P: Params, comptime MaxSize: Nat, comptime Early:
     input out_a_ready: Bool;
     input out_d: b::Valid[D[Q]];
     output out_d_ready: Bool;
-    reg d_state: DState[F, P.size] = DState[F, P.size] { acknum: 0, orig: _, toggle: false };
+    let Ack = DState[F, P.size];
+    reg d_state: Ack = Ack { acknum: 0, orig: _, toggle: false };
     reg a_state: AState[F] = AState[F] { gennum: 0, toggle: _ };
 
     // D: the low bits of the source of a response name its fragment.
     let response = out_d.data;
     let d_fragnum = response.source[F - 1:0];
     let d_first = d_state.acknum == 0;
-    // The bit 0 of a D opcode tells that the message has data. Upstream reads the bit, also of a
-    // tag with no variant.
-    let d_has_data = reinterpret(UInt[3], response.opcode)[0];
+    let d_has_data = data_bit_d(response.opcode);
     // The offsets of the bytes of this fragment and of the fragments after it are the low 1 bits,
     // and their count is the size of the message (`OH1ToUInt` upstream).
     let offsets = d_fragnum ## low_mask(L, response.size);
@@ -585,14 +599,12 @@ pub module Fragmenter(comptime P: Params, comptime MaxSize: Nat, comptime Early:
             | OpA::AcquireBlock
             | OpA::AcquirePerm => false,
     };
-    // Without `PutFulls`, the width of the added bits leaves out the flag.
-    let added = resize(UInt[added_bits(P, MaxSize, Early)], put_full ## !toggle ## a_fragnum);
     repeater.repeat := !has_data_a(request.opcode) && a_fragnum != 0;
     let fragment = A[Q] {
         opcode: request.opcode,
         param: request.param,
         size: if (request.size > L) { L } else { resize(UInt[Q.size], request.size) },
-        source: request.source ## added,
+        source: request.source ## added_source(P, MaxSize, Early, put_full, !toggle, a_fragnum),
         // The offset of a fragment in its message: the beats before it.
         address: request.address | (resize(UInt[P.address], beats & ~a_fragnum) << L),
         // The repeater holds no data, and a request that it repeats has the full mask.
@@ -612,9 +624,9 @@ pub module Fragmenter(comptime P: Params, comptime MaxSize: Nat, comptime Early:
     };
 
     d_state := if (d_fire && d_first) {
-        DState[F, P.size] { acknum: d_fragnum, orig: d_first_size, toggle: response.source[F] }
+        Ack { acknum: d_fragnum, orig: d_first_size, toggle: response.source[F] }
     } else if (d_fire) {
-        DState[F, P.size] { acknum: d_state.acknum -% (if (decrement) { 1 } else { 0 }), ..d_state }
+        Ack { acknum: d_state.acknum -% (if (decrement) { 1 } else { 0 }), ..d_state }
     } else {
         d_state
     };
